@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.46 - 2026-11-28
+
+### Changed
+
+- **Faster channel changes.** The first video is ready about 2.5 to 3 seconds after a channel is asked for, down from 5 to 7. The converter starts on the station's first full picture (it used to start wherever the tuner's stream began and wait for ffprobe), ffmpeg takes a short look at the stream instead of five seconds, and a live or recording copy opens with four one-second segments before its usual four-second ones. A station that sends a full picture only every second or two (9.1 here) takes that much longer; no player can start sooner.
+
+### Fixed
+
+- Live TV and recordings on some 720p channels failed on the graphics chip ("Access unit too large"): the captions of every picture the decoder could not show at the start were piled onto the first one it could. The stream is now fed from its first full picture.
+- A failure of the graphics chip moves only that recording to software; it used to move every recording until a restart. A conversion that fails because ffmpeg's quick look at the stream was too short starts again once with a full look.
+
 ## 1.5.45 - 2026-11-28
 
 ### Fixed

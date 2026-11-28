@@ -14,6 +14,8 @@ if "lavfi" in args:                 # the hardware encoder probe
 playlist = args[-1]
 out = os.path.dirname(playlist)
 if os.environ.get("FAKE_FFMPEG_FAIL"):
+    # What a real ffmpeg would say on its way out, for code that reads it.
+    sys.stderr.write(os.environ.get("FAKE_FFMPEG_SAY", "") + "\n")
     sys.exit(3)
 
 with open(playlist, "w") as pl:

@@ -16,6 +16,16 @@ tested with clips made from a real broadcast (see "Checking it again").
 
 ## How the copy is made
 
+- **Start.** A tuner's stream begins in the middle of a group of pictures.
+  The copy is made from the first packet that opens a sequence (an MPEG-2
+  sequence header, an H.264 or HEVC parameter set), with the stream's PAT and
+  PMT in front, read by `app/tsstart.py`. The same bytes give the picture's
+  height and whether it is interlaced, and the first sound track's codec, so
+  ffmpeg starts at once with a short look at its input. The broadcast file
+  itself is untouched. Live and recording copies open with four one-second
+  segments, then four-second ones, so a channel change has video in about
+  2.5 to 3 seconds.
+
 - **Sound.** The first sound track is turned into stereo AAC, whatever it was.
   When it is AC-3 (every ATSC 1.0 station), it is also kept untouched, as the
   first track, ahead of the stereo one: an Apple TV passes 5.1 to a receiver,

@@ -562,9 +562,12 @@ def test_a_broadcast_ffprobe_cannot_read_counts_as_progressive(tmp_path, monkeyp
 
 
 def test_hardware_that_fails_mid_recording_gives_way_to_software(tuner, monkeypatch, caplog):
+    """For that recording only: the next one tries the chip again."""
     monkeypatch.setattr(recorder, "_vaapi", True)
     db.set_setting("recorder_encoder", "auto")
     monkeypatch.setenv("FAKE_FFMPEG_FAIL", "1")
+    monkeypatch.setenv("FAKE_FFMPEG_SAY", "[AVHWDeviceContext] Failed to initialise VAAPI "
+                                          "connection: -1 (unknown libva error).")
     now = int(time.time())
     rec_id = recorder.book(_airing("a1", "g1", "5.1", now - 60))
     recorder.tick()
@@ -576,6 +579,60 @@ def test_hardware_that_fails_mid_recording_gives_way_to_software(tuner, monkeypa
     assert job.converter.enc == "software"
     assert "hardware encoding failed" in caplog.text
     _until(lambda: recorder.view_info(recorder.get(rec_id)["uid"])["segments"] > 0)
+    other = recorder.book(_airing("a2", "g2", "9.1", now - 60))
+    recorder.tick()
+    assert _until(lambda: recorder._jobs.get(other)).converter.enc == "vaapi"
+
+
+def test_a_broadcast_the_chip_cannot_take_moves_only_that_recording_to_software(
+        tuner, monkeypatch, caplog):
+    """Oversized captions made the encoder say "Access unit too large". A
+    restart on the chip would meet them again at the same place, so the
+    recording goes on in software; it used to switch every recording."""
+    monkeypatch.setattr(recorder, "_vaapi", True)
+    db.set_setting("recorder_encoder", "auto")
+    monkeypatch.setenv("FAKE_FFMPEG_FAIL", "1")
+    monkeypatch.setenv("FAKE_FFMPEG_SAY", "[h264_vaapi @ 0x1] Access unit too large: "
+                                          "8192 < 11344.")
+    now = int(time.time())
+    rec_id = recorder.book(_airing("a1", "g1", "5.1", now - 60))
+    recorder.tick()
+    job = _until(lambda: recorder._jobs.get(rec_id))
+    _until(lambda: job.converter.failed())
+    monkeypatch.delenv("FAKE_FFMPEG_FAIL")
+    recorder.tick()
+    assert job.converter.enc == "software"
+    assert recorder._vaapi is True
+
+
+def test_a_quick_look_that_was_too_short_is_tried_once_more_with_a_full_look(
+        tuner, monkeypatch):
+    monkeypatch.setattr(recorder, "_vaapi", True)
+    db.set_setting("recorder_encoder", "auto")
+    monkeypatch.setenv("FAKE_FFMPEG_FAIL", "1")
+    monkeypatch.setenv("FAKE_FFMPEG_SAY", "[hls @ 0x1] sample rate not set")
+    now = int(time.time())
+    rec_id = recorder.book(_airing("a1", "g1", "5.1", now - 60))
+    recorder.tick()
+    job = _until(lambda: recorder._jobs.get(rec_id))
+    _until(lambda: job.converter.failed())
+    recorder.tick()
+    assert job.converter.enc == "vaapi" and job.converter.quick is False
+    _until(lambda: job.converter.failed())
+    monkeypatch.delenv("FAKE_FFMPEG_FAIL")
+    recorder.tick()                     # failed again, not quick: software
+    assert job.converter.enc == "software"
+
+
+def test_only_forced_keyframes_cut_a_live_copy():
+    """-hls_init_time never gives way in an event playlist, so the encoders'
+    own keyframes would cut the whole copy short."""
+    for enc, laced in (("vaapi", True), ("vaapi", False), ("software", False)):
+        args = recorder.convert_args(enc, "/x", laced)
+        assert args[args.index("-g") + 1] == "999999"
+        assert ("-sc_threshold" in args) == (enc == "software")
+        ondemand = recorder.convert_args(enc, "/x", laced, src="/s.ts", start_seg=3)
+        assert "-g" not in ondemand and "-hls_init_time" not in ondemand
 
 
 # ---------- a native install: no /library mount, folders are absolute ----------

@@ -15,6 +15,7 @@ made again from the first byte.
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -23,7 +24,7 @@ import uuid
 
 import httpx
 
-from . import db, paths, recart, tuner
+from . import db, paths, recart, tsstart, tuner
 
 log = logging.getLogger("couchelephant.recorder")
 
@@ -253,11 +254,43 @@ def keeps_surround(path: str) -> bool:
 
 
 TS_ROOM = 1.0
+# ffmpeg's words when its look at the stream ended before it knew a stream.
+_SHORT_LOOK = re.compile(r"sample rate not set|incorrect codec parameters"
+                         r"|Could not find codec parameters"
+                         r"|unspecified (sample rate|pixel format|size)", re.I)
+# A channel change: the first segments are this many, a second each.
+QUICK_SEGMENTS = 4
+# How much of a stream that starts on a sequence header ffmpeg reads to learn
+# its shape: at most this long (microseconds), and at least this many bytes,
+# more when the first sound frame is further in. ffmpeg stops as soon as it
+# knows every stream, so these are limits, not waits. Shorter ones failed on
+# real stations ("sample rate not set").
+QUICK_ANALYZE_US = 1_000_000
+QUICK_PROBE_BYTES = 1_000_000
+# How long, and how far, the converter looks for the start of a sequence
+# before it feeds the broadcast from its first byte, as it used to.
+START_WAIT_SECONDS = 3
+START_SCAN_BYTES = 8 * 1024 * 1024
+
+
+def head_interlaced(head) -> bool | None:
+    """Interlaced or not, from the sequence header (the rule interlaced()
+    applies to ffprobe's answer), or None when it does not say."""
+    if not head or head.video != "mpeg2" or not head.height:
+        return None
+    if head.height in (1080, 1088, 576, 480):
+        return True
+    if head.height == 720:
+        return False
+    if head.progressive is not None:
+        return not head.progressive
+    return None
 
 
 def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
                  src: str | None = None, start_seg: int = 0, v0: float = 0.0,
-                 playlist: str = "ff.m3u8", surround: bool = False) -> list[str]:
+                 playlist: str = "ff.m3u8", surround: bool = False,
+                 quick_probe: int = 0) -> list[str]:
     """The ffmpeg command that turns a broadcast on stdin into the viewing copy.
 
     A keyframe is forced every segment length, by time and not by frame count,
@@ -265,7 +298,15 @@ def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
     The broadcast's captions ride inside the video and come through the
     encoder, so a player can turn them on.
     """
-    keyframes = f"expr:gte(t,n_forced*{SEGMENT_SECONDS})"
+    if src:
+        keyframes = f"expr:gte(t,n_forced*{SEGMENT_SECONDS})"
+    else:
+        # Live and recording copies open with QUICK_SEGMENTS one-second
+        # segments, so a player has a whole segment a second after the first
+        # picture, then go on at SEGMENT_SECONDS. (On demand keeps its fixed
+        # grid: its segment numbers are times.)
+        keyframes = (f"expr:gte(t,if(lt(n_forced,{QUICK_SEGMENTS}),n_forced,"
+                     f"(n_forced-{QUICK_SEGMENTS - 1})*{SEGMENT_SECONDS}))")
     args = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y"]
     if enc == "vaapi":
         args += ["-vaapi_device", VAAPI_DEVICE]
@@ -279,6 +320,14 @@ def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
             args += ["-ss", f"{start_seg * SEGMENT_SECONDS + v0:.6f}"]
         args += ["-i", src]
     else:
+        if quick_probe:
+            # The stream starts on a sequence header with its table of
+            # contents in front (tsstart), and quick_probe bytes reach past
+            # the first sound frame, so every stream's shape is known in that
+            # much. Left at its default ffmpeg can read five seconds of
+            # broadcast before it encodes a picture.
+            args += ["-analyzeduration", str(QUICK_ANALYZE_US),
+                     "-probesize", str(quick_probe)]
         args += ["-i", "pipe:0"]
     # The broadcast's own timing, picture for picture, on every path. Left to
     # itself the HLS output runs at a constant rate: it filled a gap in the
@@ -313,6 +362,14 @@ def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
         args += ["-vf", "bwdif=mode=send_frame:deint=interlaced",
                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
                  "-maxrate", "8M", "-bufsize", "16M", "-pix_fmt", "yuv420p"]
+    if not src:
+        # Only the forced keyframes (above) may start a segment: the encoders'
+        # own (VAAPI every 120 pictures, x264 at every scene cut) would cut
+        # the whole copy into short segments, since -hls_init_time never
+        # gives way to -hls_time in an event playlist.
+        args += ["-g", "999999"]
+        if enc != "vaapi":
+            args += ["-sc_threshold", "0"]
     if src:
         # Picture times at the same fine grid in every run: left alone the
         # encoder's clock is the frame rate's, and a 29.97 picture rounds
@@ -333,7 +390,7 @@ def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
                  "-hls_segment_filename", os.path.join(out_dir, "seg%05d.ts"),
                  os.path.join(out_dir, playlist)]
         return args
-    args += ["-f", "hls", "-hls_time", str(SEGMENT_SECONDS),
+    args += ["-f", "hls", "-hls_time", str(SEGMENT_SECONDS), "-hls_init_time", "1",
              "-hls_playlist_type", "event",
              "-hls_flags", "independent_segments+program_date_time",
              "-hls_segment_filename", os.path.join(out_dir, "seg%05d.ts"),
@@ -495,12 +552,15 @@ def _size(path: str) -> int:
 class Converter:
     """ffmpeg, fed the broadcast file as it grows, writing the viewing copy."""
 
-    def __init__(self, src: str, out_dir: str, growing, enc: str | None = None):
+    def __init__(self, src: str, out_dir: str, growing, enc: str | None = None,
+                 quick: bool = True):
         self.src, self.out_dir, self.growing = src, out_dir, growing
+        self.quick = quick          # may ffmpeg's look at the stream be short
         self.enc = enc or encoder()
         self.proc: subprocess.Popen | None = None
         self.returncode: int | None = None
         self._stop = False
+        self.start_at, self.prefix = 0, b""
         self._thread = threading.Thread(target=self._feed, daemon=True)
 
     def start(self):
@@ -516,44 +576,96 @@ class Converter:
             f.write(uuid.uuid4().hex[:12])
         self._thread.start()
 
+    def _find_start(self):
+        """The start of the first sequence in the broadcast (tsstart.Head),
+        or None when there is none to find in time."""
+        scan = tsstart.Scanner()
+        read = 0
+        until = time.time() + START_WAIT_SECONDS
+        try:
+            with open(self.src, "rb") as f:
+                while not self._stop and read < START_SCAN_BYTES:
+                    chunk = f.read(64 * 1024)
+                    if chunk:
+                        read += len(chunk)
+                        head = scan.feed(chunk)
+                        if head:
+                            return head
+                        if scan.unreadable:
+                            break       # a table this reader cannot read
+                        continue
+                    if not self.growing() or time.time() >= until:
+                        break
+                    time.sleep(0.01)
+        except OSError:
+            pass
+        # A start whose sound did not come in time: fed from there, but
+        # ffmpeg is left to find the sound its own way (no quick_probe).
+        return scan.found
+
     def _launch(self) -> bool:
         """Start ffmpeg once there is enough broadcast to know its shape."""
-        # The sound's codec needs AUDIO_PROBE_BYTES of broadcast to start
-        # with (asked again below if that missed the track list); only the
-        # hardware path asks whether it is interlaced, which needs more. Both
-        # wait a moment at most.
-        need = PROBE_BYTES if self.enc == "vaapi" else AUDIO_PROBE_BYTES
-        until = time.time() + PROBE_WAIT_SECONDS
-        while (_size(self.src) < need and self.growing()
-               and time.time() < until and not self._stop):
-            time.sleep(0.05)
-        laced = interlaced(self.src) if self.enc == "vaapi" else False
-        codec = audio_codec(self.src)
-        until = time.time() + AUDIO_PROBE_SECONDS
-        while (not codec and self.growing() and _size(self.src) < PROBE_BYTES
-               and time.time() < until and not self._stop):
-            time.sleep(0.1)
+        head = self._find_start()
+        self.start_at, self.prefix = (head.offset, head.psi) if head else (0, b"")
+        if head is None and not self._stop:
+            log.info("no sequence start found in %s, converting from its first byte",
+                     self.src)
+        laced = False
+        if self.enc == "vaapi" and not self._stop:
+            laced = head_interlaced(head)
+            if laced is None:
+                # The old way: ffprobe on a megabyte of broadcast.
+                until = time.time() + PROBE_WAIT_SECONDS
+                while (_size(self.src) < PROBE_BYTES and self.growing()
+                       and time.time() < until and not self._stop):
+                    time.sleep(0.05)
+                laced = interlaced(self.src)
+        quick_probe = 0
+        if (head and self.quick and not head.audio_unknown
+                and (head.audio_at or not head.has_audio)):
+            quick_probe = max(QUICK_PROBE_BYTES,
+                              (head.audio_at or head.offset) - head.offset + len(head.psi)
+                              + 64 * 1024)
+        codec = head.audio if head else ""
+        if not codec and not self._stop:
+            # The stream's table did not name the sound for certain: ask
+            # ffprobe, and again while the broadcast grows (the table comes
+            # round at most every 0.4 s).
+            until = time.time() + PROBE_WAIT_SECONDS
+            while (_size(self.src) < AUDIO_PROBE_BYTES and self.growing()
+                   and time.time() < until and not self._stop):
+                time.sleep(0.05)
             codec = audio_codec(self.src)
+            until = time.time() + AUDIO_PROBE_SECONDS
+            while (not codec and self.growing() and _size(self.src) < PROBE_BYTES
+                   and time.time() < until and not self._stop):
+                time.sleep(0.1)
+                codec = audio_codec(self.src)
         surround = codec in SURROUND
         if self._stop:
             return False
-        log = open(os.path.join(self.out_dir, "ffmpeg.log"), "wb")
+        ff_log = open(os.path.join(self.out_dir, "ffmpeg.log"), "wb")
         self.proc = subprocess.Popen(convert_args(self.enc, self.out_dir, laced,
-                                                  surround=surround),
-                                     stdin=subprocess.PIPE, stdout=log, stderr=log)
-        log.close()
+                                                  surround=surround, quick_probe=quick_probe),
+                                     stdin=subprocess.PIPE, stdout=ff_log, stderr=ff_log)
+        ff_log.close()
         return True
 
     def _feed(self):
         while not os.path.exists(self.src):
             if self._stop or not self.growing():
                 return
-            time.sleep(0.2)
+            time.sleep(0.02)
         if not self._launch():
             return
         proc = self.proc
         try:
             with open(self.src, "rb") as f:
+                # From the start of the first sequence, with the stream's
+                # table of contents in front (tsstart).
+                f.seek(self.start_at)
+                if self.prefix:
+                    proc.stdin.write(self.prefix)
                 while not self._stop:
                     chunk = f.read(256 * 1024)
                     if chunk:
@@ -566,7 +678,7 @@ class Converter:
                             proc.stdin.write(chunk)
                         break
                     else:
-                        time.sleep(0.2)
+                        time.sleep(0.02)
         except (BrokenPipeError, OSError, ValueError):
             pass
         finally:
@@ -610,6 +722,8 @@ class Job:
         self.converter: Converter | None = None
         self.convert_starts = 0
         self.capturing = False
+        self.software = False       # the chip failed on this recording
+        self.quick = True           # a quick start has not failed on it
 
     def start_capture(self, picker):
         self.capture = Capture(picker, broadcast_path(self.uid), self.id)
@@ -617,19 +731,29 @@ class Job:
         self.capture.start()
 
     def start_converter(self, src: str | None = None):
-        global _vaapi
         was = self.converter
-        if was and was.failed() and was.enc == "vaapi":
-            # The graphics chip passed its test and then failed on a real
-            # broadcast. Said in the log, with ffmpeg's own words, and the
-            # processor does the work from here on: for this recording and for
-            # every one after it, until the container restarts.
-            log.warning("hardware encoding failed for recording %s, using software "
-                        "from now on: %s", self.id, was.last_words())
-            _vaapi = False
+        if was and was.failed():
+            said = was.last_words()
+            if was.quick and _SHORT_LOOK.search(said):
+                # ffmpeg's short look at the stream was not enough: once more
+                # with its full look, on the same encoder.
+                log.warning("conversion of recording %s failed after a quick start, "
+                            "starting again with a full look: %s", self.id, said)
+                self.quick = False
+            elif was.enc == "vaapi":
+                # The graphics chip failed on this broadcast, whatever the
+                # reason (the chip, or a broadcast it cannot take: a restart
+                # would meet it again at the same place). This recording goes
+                # on in software; the next one tries the chip again. (It used
+                # to switch every recording to software until a restart.)
+                log.warning("hardware encoding failed for recording %s, using software "
+                            "for it: %s", self.id, said)
+                self.software = True
         self.convert_starts += 1
         self.converter = Converter(src or broadcast_path(self.uid),
-                                   view_dir(self.uid), lambda: self.capturing)
+                                   view_dir(self.uid), lambda: self.capturing,
+                                   enc="software" if self.software else None,
+                                   quick=self.quick)
         self.converter.start()
 
     def stop_capture(self):

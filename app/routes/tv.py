@@ -1664,6 +1664,7 @@ def master_playlist(uid: str, start: str = "", at: str = ""):
 
 
 _SEGMENT_LINE = re.compile(r"^(seg[0-9]{5}\.ts)$", re.M)
+_TARGET_LINE = re.compile(r"^#EXT-X-TARGETDURATION:([0-9]+)$", re.M)
 
 
 @router.get("/hls/{uid}/index.m3u8")
@@ -1693,6 +1694,11 @@ def playlist(uid: str, start: str = "", at: str = ""):
         # the playlist itself saying "start at the first second", which every
         # player obeys. Asked for by the address, so "Join live" still can.
         text = text.replace("#EXTM3U\n", "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n", 1)
+    # The copy opens with one-second segments, so ffmpeg's target duration
+    # starts at 1 and grows. A player holds the target it first read, so it
+    # is given the longest a segment will be from the start.
+    text = _TARGET_LINE.sub(
+        lambda m: f"#EXT-X-TARGETDURATION:{max(int(m.group(1)), recorder.SEGMENT_SECONDS)}", text)
     token = recorder.copy_token(uid)
     if token:
         # A copy made again has segments with the old names; a player keeps
