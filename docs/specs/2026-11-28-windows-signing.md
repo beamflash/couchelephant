@@ -24,7 +24,10 @@ any one of them unsigned can be blocked.
   changes and SmartScreen reputation starts again.
 - GitHub reaches Azure with no stored secret: app registration
   `couchelephant-github-signing` trusts GitHub's OIDC token for subject
-  `repo:beamflash/couchelephant:environment:signing` and holds only the
+  `repo:beamflash/couchelephant:environment:signing` and, because this repo
+  uses GitHub's immutable subject format, also
+  `repo:beamflash@279131547/couchelephant@1466229567:environment:signing`.
+  It holds only the
   "Artifact Signing Certificate Profile Signer" role on the account.
 - GitHub environment `signing` admits only `v*` tags and holds the three
   Azure ids as variables.
@@ -39,8 +42,10 @@ On a release tag only (other runs build the same installer unsigned):
    already signed keep theirs.
 2. The Artifact Signing action signs that list (SHA256, Microsoft's RFC 3161
    timestamp, so signatures stay valid after the certificate's short life).
-3. Inno Setup builds the installer from the signed files; the action signs
-   the installer.
+3. Inno Setup builds the installer from the signed files. Its `SignTool`
+   (`packaging/windows/inno_sign.ps1`, the same signing module, Azure CLI
+   credential only) signs the uninstaller it writes and then the finished
+   installer, and stops the build if either comes back unsigned.
 4. `packaging/windows/check_signed.ps1` fails the build unless every program
    file has a valid signature, the ones we signed carry a timestamp, and the
    installer, `couchelephant.exe`, `CouchElephantTray.exe` and the service
@@ -49,6 +54,4 @@ On a release tag only (other runs build the same installer unsigned):
 
 ## Left as it is
 
-- Inno Setup's uninstaller (`unins000.exe`) is written at install time and is
-  not signed.
 - macOS signing (Developer ID, notarisation) is the other half of piece 1.

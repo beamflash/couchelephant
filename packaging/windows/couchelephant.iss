@@ -23,6 +23,12 @@ Compression=lzma2
 SolidCompression=yes
 UninstallDisplayName=CouchElephant
 WizardStyle=modern
+; A release build passes /DSignIt and the "azsign" tool (inno_sign.ps1), so
+; the installer and the uninstaller it writes are signed too.
+#ifdef SignIt
+SignTool=azsign
+SignedUninstaller=yes
+#endif
 
 [Files]
 Source: "..\..\dist\couchelephant\*"; DestDir: "{app}\couchelephant"; Flags: recursesubdirs ignoreversion

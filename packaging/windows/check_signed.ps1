@@ -8,7 +8,7 @@ foreach ($p in $Paths) {
     foreach ($f in Get-ChildItem -Path $p -Recurse -File -Include *.exe, *.dll, *.pyd) {
         $s = Get-AuthenticodeSignature $f.FullName
         if ($s.Status -ne "Valid") { $bad += "$($s.Status): $($f.FullName)"; continue }
-        if ($s.SignerCertificate.Subject -like "*CN=$Signer,*") {
+        if ($s.SignerCertificate.GetNameInfo('SimpleName', $false) -eq $Signer) {
             $ours++
             if (-not $s.TimeStamperCertificate) { $bad += "no timestamp: $($f.FullName)" }
         }
@@ -20,7 +20,7 @@ $mustBeOurs = @(Get-ChildItem dist/CouchElephant-Setup-*.exe) + @(
     "packaging/windows/WinSW-x64.exe")
 foreach ($f in $mustBeOurs) {
     $s = Get-AuthenticodeSignature $f
-    if ($s.Status -ne "Valid" -or $s.SignerCertificate.Subject -notlike "*CN=$Signer,*") {
+    if ($s.Status -ne "Valid" -or $s.SignerCertificate.GetNameInfo('SimpleName', $false) -ne $Signer) {
         $bad += "not signed by ${Signer}: $f ($($s.Status))"
     }
 }
