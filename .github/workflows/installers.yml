@@ -233,9 +233,14 @@ jobs:
             runner: macos-15-intel
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    # The Developer ID secrets live in the signing environment, which only
+    # version tags may use. Other builds stay unsigned.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'signing' || '' }}
     env:
       PY_VERSION: 3.12.10
       PY_SHA256: 8373e58da4ea146b3eb1c1f9834f19a319440b6b679b06050b1f9ee3237aa8e4
+      # The name on the Developer ID certificate.
+      SIGNER: Robert Brown
       # Signing steps run only when the Developer ID secrets exist.
       HAVE_SIGNING: ${{ secrets.MACOS_DEVID_P12 != '' && secrets.MACOS_DEVID_P12_PASSWORD != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER != '' && secrets.ASC_KEY_P8 != '' }}
     steps:
@@ -334,6 +339,44 @@ jobs:
         run: |
           [ -n "${SIGN_IDENTITY:-}" ] || { echo "::error::SIGN_IDENTITY is empty"; exit 1; }
           codesign --force --timestamp --sign "$SIGN_IDENTITY" dist/CouchElephant-*.dmg
+
+      # A signed dmg that is not notarized still gets a warning when it is
+      # opened, so the dmg gets its own ticket too.
+      - name: Notarize the dmg
+        if: env.HAVE_SIGNING == 'true'
+        shell: bash --noprofile --norc -euo pipefail {0}
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.ASC_ISSUER }}
+        run: |
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
+          trap 'rm -f "$RUNNER_TEMP/asc.p8"' EXIT
+          for dmg in dist/CouchElephant-*.dmg; do
+            xcrun notarytool submit "$dmg" --key "$RUNNER_TEMP/asc.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER" --wait
+            xcrun stapler staple "$dmg"
+          done
+
+      # Proves what a Mac will see: Gatekeeper accepts the dmg and the app,
+      # both carry a stapled ticket, and both are signed with our Developer ID.
+      - name: Check the dmg and app pass Gatekeeper
+        if: env.HAVE_SIGNING == 'true'
+        shell: bash --noprofile --norc -euo pipefail {0}
+        run: |
+          for dmg in dist/CouchElephant-*.dmg; do
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+            codesign -dvv "$dmg" 2>&1 | grep "^Authority=Developer ID Application: $SIGNER (" >/dev/null \
+              || { echo "::error::$dmg is not signed with our Developer ID"; exit 1; }
+            mnt="$(mktemp -d)"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
+            app="$mnt/CouchElephant.app"
+            spctl --assess --type execute --verbose=2 "$app"
+            xcrun stapler validate "$app"
+            codesign -dvv "$app" 2>&1 | grep "^Authority=Developer ID Application: $SIGNER (" >/dev/null \
+              || { hdiutil detach "$mnt" >/dev/null; echo "::error::the app is not signed with our Developer ID"; exit 1; }
+            hdiutil detach "$mnt" >/dev/null
+          done
 
       - name: Say so when the build is unsigned
         if: env.HAVE_SIGNING != 'true'

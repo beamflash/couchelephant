@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.48 - 2026-11-28
+
+### Changed
+
+- **The Mac app is signed and notarized.** The dmg and the app carry Apple's Developer ID signature (Robert Brown) and a notarization ticket. macOS opens CouchElephant with no "cannot be checked for malicious software" warning, and nothing needs approving in System Settings.
+
 ## 1.5.47 - 2026-11-28
 
 ### Changed
