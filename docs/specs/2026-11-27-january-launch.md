@@ -61,3 +61,19 @@ Jellyfin integration (in `docs/PENDING.md`).
 
 - Check that the viewing copy keeps 5.1 sound.
 - Time a channel change against Channels.
+
+## Work queue after the 2026-11-30 weekly reset
+
+Set 2026-11-29. Start at the top.
+
+1. **Mode 3 build** (piece 3). Plan `docs/plans/2026-11-29-mode-3-no-plex.md`,
+   27 tasks, 5 releases (1.5.49 to 1.5.53). Subagent-driven, Opus review per
+   release. Check robby@beamflash.com for the Schedules Direct reply before
+   the phase 4 release.
+2. **Plan piece 4** from `2026-11-29-plex-recordings.md` once the owner has
+   checked its choices; build after Mode 3 phase 2 (can run beside phases 3-5,
+   different files).
+3. **Plan piece 5** from `2026-11-29-multiview.md` once the owner has checked
+   its choices; start with the Apple TV decode-limit test on his device.
+4. Small fix: "database is locked" lines in the startup burst after a cold
+   boot (seen 2026-11-29, 12 lines, none after).
