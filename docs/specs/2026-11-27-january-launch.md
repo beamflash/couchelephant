@@ -70,10 +70,35 @@ Set 2026-11-29. Start at the top.
    27 tasks, 5 releases (1.5.49 to 1.5.53). Subagent-driven, Opus review per
    release. Check robby@beamflash.com for the Schedules Direct reply before
    the phase 4 release.
-2. **Plan piece 4** from `2026-11-29-plex-recordings.md` once the owner has
+2. **Apple TV guide cursor bug** (owner report 2026-11-29, after Mode 3 per
+   the owner). Symptoms: where programmes start at different times in
+   neighbouring rows, up/down jumps about an hour ahead, the cursor leaves the
+   screen and the view jumps to the top, and the grid slides left under the
+   channel column. Code read 2026-11-29 (`clients/apple/TV/GuideView.swift`):
+   - Up/down is left to the tvOS focus engine, which picks the nearest cell by
+     frame. A long cell (a 3-hour block) pulls focus to its far end, and the
+     scroll view then scrolls to show that cell: the hour jump.
+   - Two things scroll the grid at once: the system's focus scrolling and
+     `FocusClear`'s `position.scrollTo(x:)` on a two-way ScrollView (line
+     ~657). Setting only x on a 2D `ScrollPosition` likely resets y: the jump
+     to the top. Confirm first.
+   - The channel column is pinned by offsetting it by `scrolled` inside the
+     scrolled content, so the focus engine sees it at moved positions; with the
+     fights above, rows end up under the column.
+   - `scrolled` changes every scroll frame and rebuilds `programLeft` for every
+     programme: slow, and it adds to the lag.
+   Fix direction: own the movement. Keep one "cursor time"; up/down picks the
+   cell in the next row that covers that time (as Channels and YouTube TV do);
+   left/right moves one cell and sets the cursor time to that cell's start
+   (clamped to the visible start). One scroll driver for both x and y. The
+   channel column outside the horizontal scroll, synced only vertically.
+   XCUITest with rows whose start times differ, on the Apple TV simulator, then
+   the real Apple TV. Owner's photos are in the 2026-11-29 session uploads (not
+   in the repo: they show the family's room).
+3. **Plan piece 4** from `2026-11-29-plex-recordings.md` once the owner has
    checked its choices; build after Mode 3 phase 2 (can run beside phases 3-5,
    different files).
-3. **Plan piece 5** from `2026-11-29-multiview.md` once the owner has checked
+4. **Plan piece 5** from `2026-11-29-multiview.md` once the owner has checked
    its choices; start with the Apple TV decode-limit test on his device.
-4. Small fix: "database is locked" lines in the startup burst after a cold
+5. Small fix: "database is locked" lines in the startup burst after a cold
    boot (seen 2026-11-29, 12 lines, none after).
