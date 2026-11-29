@@ -145,7 +145,8 @@ jobs:
           $iscc = @("/DMyAppVersion=$version")
           if ($env:SIGN -eq 'true') {
             # Inno calls this for the uninstaller and the finished installer.
-            $iscc += "/DSignIt", "/Sazsign=pwsh -NoProfile -File `"$pwd\packaging\windows\inno_sign.ps1`" `$f"
+            # $q is Inno's quote: a literal " is mangled on the way to ISCC.
+            $iscc += "/DSignIt", "/Sazsign=pwsh -NoProfile -File `$q$pwd\packaging\windows\inno_sign.ps1`$q `$f"
           }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" @iscc packaging\windows\couchelephant.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
