@@ -354,12 +354,24 @@ the answers. All are the designer's calls unless marked as the owner's.
    pages and the apps works with no Plex (no Plex call). Passes gain keep
    rules: keep all (default), keep the last N, delete N days after watched.
    One-off recordings: keep all, or delete N days after watched (house knob).
-   A recording handed to Plex follows Plex, as today.
-4. **Schedules Direct purge.** Removing the SD source deletes SD guide rows,
-   SD guide channels and every cached SD picture, including pictures copied
-   onto recordings (they fall back to the drawn title card). Recordings, their
-   titles, episode text and library file names stay: they are the user's own
-   recordings. (Owner to confirm, see the hand-over note.)
+   A recording handed to Plex follows Plex, as today. In this piece (designer's
+   recommendation; the owner OKs it with the spec). Every manual delete gets the red confirm step from
+   point 4. A pass with a keep rule says on its page what it will delete next.
+4. **Schedules Direct purge (owner agreed 2026-11-29).** Removing the SD source
+   deletes everything that came from it: the stored login and lineups, SD guide
+   rows, SD guide channels and channel links, and every cached SD picture,
+   including pictures copied onto recordings (they fall back to the drawn
+   title card). Future bookings found only through the SD guide are cancelled.
+   No hidden or stale SD config stays behind. Recordings, their titles,
+   episode text and library file names stay: they are the user's own
+   recordings. Passes stay and match again by title once another guide covers
+   the channel.
+   **Red confirm step** (owner rule: ample warning and a red "are you sure"):
+   before anything is deleted, a dialog lists the real counts, for example
+   "Removes 3 lineups, 14 days of guide, 2,140 pictures, and cancels 6
+   upcoming recordings. Your 41 recordings stay." The user must click a red
+   Remove button. The same pattern applies to removing any guide source or
+   playlist.
 5. **Passes across a source change.** A pass keeps working when its channel
    moves to another guide source: matching falls back to series title plus
    channel when the series key no longer matches. A pass that finds no airing
