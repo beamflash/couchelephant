@@ -716,3 +716,23 @@ Each step ships on its own if it is complete and tested.
 - The wording of the notices, inside the rules above.
 - Whether to try an HLS discontinuity for a gapless switch (keep only if
   better on every client).
+
+## Addendum: facts checked on the owner's Plex, 2026-11-29
+
+- `.grab` exists at the root of each DVR library folder: `video/tv/.grab` and
+  `video/movie/.grab` (empty when nothing records). Names inside are still
+  unseen; check during the first real test recording.
+- A finished Plex DVR recording on this Plex: container `mpegts`, MPEG-2
+  video, AC-3 5.1, file
+  `tv/NFL Football (2002)/Season 2026/NFL Football (2002) - 2026-11-15 06 00 00 - Kansas City Chiefs at Atlanta Falcons.ts`.
+  `/library/metadata/{ratingKey}` gives `Media/Part/file`.
+- The owner's DVR has commercial detection OFF (`comskipEnabled=false`) and
+  no post-processing script. So on this Plex the final file keeps the
+  recording's timeline, and the sound-matching map is for other houses.
+- Plex's support page (read 2026-11-29 with siteread): commercial removal is
+  "destructive", alters the recorded file, and "requires a Plex Media Server
+  capable of transcoding", so removal re-encodes. A server pref
+  `DvrComskipKeepOriginal` (default False) can keep the original file; when it
+  is True, CouchElephant can map against the original instead.
+- `/media/subscriptions/scheduled` returned `complete` items with no
+  `Metadata.title`; titles come from `plex_grabs` as today.
