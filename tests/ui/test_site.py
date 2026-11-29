@@ -65,7 +65,7 @@ def test_mac_apple_silicon(browser):
     text, href = hero(page)
     assert "macOS" in text
     assert href == BASE + "CouchElephant-9.9.9-macos-arm64.dmg"
-    assert "right-click CouchElephant and choose Open." in page.locator("#hero-note").inner_text()
+    assert "drag CouchElephant to Applications." in page.locator("#hero-note").inner_text()
     ctx.close()
 
 
@@ -128,7 +128,7 @@ def test_no_script_points_at_every_download(browser):
     link = page.locator("noscript a[href='https://github.com/beamflash/couchelephant/releases/latest']")
     assert link.count() == 1
     assert page.locator("#hero-button").is_hidden()
-    assert "right-click CouchElephant and choose Open." in page.locator("noscript").inner_text()
+    assert "drag CouchElephant to Applications." in page.locator("noscript").inner_text()
     assert "curl -fsSL https://couchelephant.app/install.sh" in page.content()
     ctx.close()
 
