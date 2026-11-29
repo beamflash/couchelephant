@@ -30,7 +30,7 @@ echo "ok: menu bar only (LSUIElement)"
 # REQUIRE_SIGNED=1 comes from a build that had the signing secrets: then a missing
 # or rejected signature is a failure, not something to skip.
 signed=0
-if codesign -dv "$app" 2>&1 | grep -q 'Authority=Developer ID Application'; then signed=1; fi
+if codesign -dvv "$app" 2>&1 | grep 'Authority=Developer ID Application' >/dev/null; then signed=1; fi
 if [ "${REQUIRE_SIGNED:-0}" = 1 ]; then
   [ "$signed" = 1 ] || { echo "FAILED: signing was expected but the app has no Developer ID signature"; exit 1; }
   spctl --assess --type execute --verbose=2 "$app" \
