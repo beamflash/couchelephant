@@ -11,8 +11,9 @@ touch your media files.
 ## Install it
 
 Get the installer for Windows, macOS or Linux from
-[couchelephant.app](https://couchelephant.app). On Linux, this picks the right
-package for you:
+[couchelephant.app](https://couchelephant.app). The Windows installer and
+everything it installs are signed (publisher Robert Brown). On Linux, this
+picks the right package for you:
 
 ```bash
 curl -fsSL https://couchelephant.app/install.sh | sudo sh

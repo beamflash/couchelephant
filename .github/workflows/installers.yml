@@ -51,6 +51,17 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
+    # A release tag signs every program with Azure Artifact Signing. The
+    # "signing" environment admits only v* tags and holds the Azure ids;
+    # Azure trusts GitHub's token for that environment, so no secret exists.
+    # Other runs build the same installer unsigned.
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      SIGN: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      SIGNER: Robert Brown
     steps:
       - uses: actions/checkout@v7
 
@@ -92,6 +103,35 @@ jobs:
           $got = (Get-FileHash packaging/windows/WinSW-x64.exe -Algorithm SHA256).Hash.ToLower()
           if ($got -ne $env:WINSW_SHA256) { throw "WinSW hash mismatch: $got" }
 
+      - name: List the programs to sign
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: packaging/windows/sign_list.ps1 -Out sign-list.txt -Paths dist/couchelephant, dist/CouchElephantTray, packaging/windows/WinSW-x64.exe
+
+      - name: Sign in to Azure
+        if: env.SIGN == 'true'
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # The server, the tray, the service wrapper and every library they
+      # load, so Smart App Control and SmartScreen trust all of it.
+      - name: Sign the programs
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: https://wcus.codesigning.azure.net/
+          signing-account-name: beamflash-signing
+          certificate-profile-name: couchelephant
+          files-catalog: sign-list.txt
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: CouchElephant
+          description-url: https://couchelephant.app
+
       - name: Install Inno Setup
         run: choco install innosetup --version=6.7.1 --no-progress -y
 
@@ -101,6 +141,27 @@ jobs:
           $version = (Select-String -Path app/version.py -Pattern '^VERSION = "(.+)"').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$version" packaging\windows\couchelephant.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: https://wcus.codesigning.azure.net/
+          signing-account-name: beamflash-signing
+          certificate-profile-name: couchelephant
+          files-folder: dist
+          files-folder-filter: exe
+          files-folder-depth: 0
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: CouchElephant Setup
+          description-url: https://couchelephant.app
+
+      - name: Check every program is signed
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: packaging/windows/check_signed.ps1 -Signer $env:SIGNER -Paths dist/couchelephant, dist/CouchElephantTray, packaging/windows/WinSW-x64.exe
 
       - name: Test the installer
         shell: pwsh

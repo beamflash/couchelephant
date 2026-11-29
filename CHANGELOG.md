@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.47 - 2026-11-28
+
+### Changed
+
+- **The Windows installer and server are signed.** The installer, the server, the tray app, the service wrapper, and every program file they load carry a Microsoft-trusted signature (publisher Robert Brown), with a timestamp. Windows no longer shows "unknown publisher", and Smart App Control does not block the server.
+
 ## 1.5.46 - 2026-11-28
 
 ### Changed
