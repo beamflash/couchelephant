@@ -54,7 +54,7 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
   <noscript>
     <p>Every download is on the <a href="https://github.com/beamflash/couchelephant/releases/latest">latest release page</a>:
     a Windows installer, a macOS disk image, and Linux packages.</p>
-    <p class="note">On a Mac, the first time, right-click CouchElephant and choose Open.</p>
+    <p class="note">On a Mac, open the disk image and drag CouchElephant to Applications.</p>
   </noscript>
   <a class="big" id="hero-button" href="https://github.com/beamflash/couchelephant/releases/latest" hidden></a>
   <p class="note" id="hero-note" hidden></p>
@@ -212,7 +212,7 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
       }
       if (sys.mac) {
         var other = sys.intel ? "macArm" : "macIntel";
-        $("hero-note").textContent = "The first time, right-click CouchElephant and choose Open.";
+        $("hero-note").textContent = "Open the disk image and drag CouchElephant to Applications.";
         $("hero-note").hidden = false;
         if (found[other]) {
           var p = document.createElement("p");
