@@ -35,6 +35,8 @@ Facts the owner confirmed on 2026-11-27, so later specs build on them:
    $10 a month, asked with the exact amount before any charge), macOS through
    Apple Developer ID and notarisation. Started first because Azure checks the
    publisher's identity, which can take days.
+   **Done:** Windows in 1.5.47 (`2026-11-28-windows-signing.md`), macOS in
+   1.5.48 (`2026-11-28-macos-signing.md`).
 2. **Several HDHomeRun boxes** (Feature 1). Spec: `2026-11-27-several-tuners.md`.
 3. **Mode 3, no Plex.** A guide source that is not Plex (Schedules Direct, then
    XMLTV), CouchElephant's own tuner discovery, its own library. IPTV
