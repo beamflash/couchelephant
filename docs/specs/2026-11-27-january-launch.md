@@ -95,10 +95,22 @@ Set 2026-11-29. Start at the top.
    XCUITest with rows whose start times differ, on the Apple TV simulator, then
    the real Apple TV. Owner's photos are in the 2026-11-29 session uploads (not
    in the repo: they show the family's room).
-3. **Plan piece 4** from `2026-11-29-plex-recordings.md` once the owner has
+3. **Apple TV Top Shelf shows no pictures** (owner report 2026-11-29, still
+   blank after the 1.5.34+ TestFlight builds). Code read 2026-11-29: the Top
+   Shelf extension downloads each picture with the key into its own Caches
+   folder (`TopShelf/ContentProvider.swift`, `imageFolder`) and hands the
+   system a file URL there. Likely cause: the Home Screen process that draws
+   the shelf cannot read files inside the extension's private sandbox. This is
+   the fallback already named on 2026-11-26: put the pictures in an App Group
+   container both share (add `com.apple.security.application-groups` to
+   TV.entitlements and TopShelf.entitlements, and to the App ID), or serve
+   them from a URL the system can fetch. Also check the extension gets rows at
+   all (address and key in the shared keychain group). Verify on the REAL
+   Apple TV: a simulator pass proves nothing here.
+4. **Plan piece 4** from `2026-11-29-plex-recordings.md` once the owner has
    checked its choices; build after Mode 3 phase 2 (can run beside phases 3-5,
    different files).
-4. **Plan piece 5** from `2026-11-29-multiview.md` once the owner has checked
+5. **Plan piece 5** from `2026-11-29-multiview.md` once the owner has checked
    its choices; start with the Apple TV decode-limit test on his device.
-5. Small fix: "database is locked" lines in the startup burst after a cold
+6. Small fix: "database is locked" lines in the startup burst after a cold
    boot (seen 2026-11-29, 12 lines, none after).
