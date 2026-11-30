@@ -77,9 +77,23 @@ def test_a_disabled_source_is_skipped(monkeypatch):
 def test_the_plex_kind_calls_full_sync_once(monkeypatch):
     calls = []
     monkeypatch.setattr(sync, "full_sync", lambda: calls.append(1) or (True, "4 programs"))
+    guides.ensure_plex_source()
+    with db.tx() as c:
+        c.execute("UPDATE guide_sources SET next_run_at = 0")
     out = guides.run_due(now=10)
     assert calls == [1]
     assert [(ok, d) for _, ok, d in out] == [(True, "4 programs")]
+
+
+def test_a_source_a_few_seconds_early_still_runs(monkeypatch):
+    # The loop wakes a hair before next_run_at; it must not lose the cycle.
+    db.set_setting("plex_url", "")
+    _fake_kind(monkeypatch, "fake", lambda: (True, "ok"))
+    sid = _add("fake")
+    with db.tx() as c:
+        c.execute("UPDATE guide_sources SET next_run_at = 1005 WHERE id = ?", (sid,))
+    assert [i for i, _, _ in guides.run_due(now=1000)] == [sid]
+    assert guides.run_due(now=1100) == [], "a whole interval away is still not due"
 
 
 def test_sync_loop_still_runs_passes_after_a_good_sync(monkeypatch):

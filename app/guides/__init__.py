@@ -9,6 +9,10 @@ log = logging.getLogger("couchelephant.guides")
 
 KINDS: dict[str, type] = {}
 
+# The loop sleeps a whole interval after a sync that started a moment before
+# next_run_at was set, so it wakes a hair early. Due means due within this.
+SLACK = 60
+
 
 def plex_set_up() -> bool:
     return bool(db.get_setting("plex_url") and db.get_setting("plex_token"))
@@ -68,7 +72,7 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
         log.exception("could not list the guide sources")
         return out
     for row in rows:
-        if (row["next_run_at"] or 0) > now:
+        if (row["next_run_at"] or 0) > now + SLACK:
             continue
         cls = KINDS.get(row["kind"])
         if cls is None:
@@ -77,11 +81,15 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
         try:
             if not src.active(row):
                 continue
-            ok, detail = src.run(row)
             wait = src.interval_seconds(row)
+        except Exception:
+            log.exception("guide source %s failed", row["name"])
+            continue
+        try:
+            ok, detail = src.run(row)
         except Exception as e:
             log.exception("guide source %s failed", row["name"])
-            ok, detail, wait = False, f"failed ({type(e).__name__})", 3600
+            ok, detail = False, f"failed ({type(e).__name__})"
         with db.tx() as c:
             c.execute("UPDATE guide_sources SET last_ok_at = ?, last_error = ?, "
                       "next_run_at = ? WHERE id = ?",
