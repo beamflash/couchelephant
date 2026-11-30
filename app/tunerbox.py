@@ -269,9 +269,33 @@ def _read_lineup(box) -> list:
     return rows
 
 
+def is_m3u(box) -> bool:
+    return (box["kind"] or "hdhr") == "m3u"
+
+
+def _playlist_id(box):
+    try:
+        return int(str(box["address"]).split(":", 1)[1])
+    except (IndexError, ValueError):
+        return None
+
+
+def _m3u_lineup(box) -> list[dict]:
+    """A playlist's enabled channels, in a lineup's own words. The URL is the
+    entry's secret one and goes only to the recorder."""
+    pid = _playlist_id(box)
+    got = db.query("SELECT vcn, name, url FROM playlist_channels WHERE playlist_id = ? "
+                   "AND enabled = 1 AND vcn IS NOT NULL AND "
+                   "EXISTS (SELECT 1 FROM playlists WHERE id = ? AND enabled = 1)",
+                   (pid, pid))
+    return [{"GuideNumber": r["vcn"], "GuideName": r["name"], "URL": r["url"]} for r in got]
+
+
 def lineup(box) -> tuple[list[dict], bool]:
     """(channels, stale). Kept ten minutes. When a box stops answering its last
     good lineup is kept for an hour and marked stale. Never raises."""
+    if is_m3u(box):
+        return _m3u_lineup(box), False
     now = time.time()
     key = box["id"]
     with _lock:
@@ -354,6 +378,9 @@ def statuses(boxes) -> dict:
     out, need = {}, []
     with _lock:
         for b in boxes:
+            if is_m3u(b):
+                out[b["id"]] = None         # a playlist has no status page
+                continue
             c = _statuses.get(b["id"])
             if c and c["addr"] == b["address"] and \
                     now - c["at"] < (STATUS_TTL if c["rows"] is not None else STATUS_FAIL_TTL):
@@ -513,7 +540,7 @@ def _sweep_due() -> bool:
         return True
     return since >= 3600 and not any(
         b["last_seen"] and time.time() - b["last_seen"] < 3600
-        for b in rows(enabled_only=True))
+        for b in rows(enabled_only=True) if not is_m3u(b))
 
 
 def sync_channels() -> int:
@@ -527,6 +554,8 @@ def sync_channels() -> int:
     new = 0
     with db.tx() as c:
         for box in rows(enabled_only=True):
+            if is_m3u(box):
+                continue        # playlist.py makes its own channels
             got, _stale = lineup(box)
             for ch in got:
                 vcn = str(ch.get("GuideNumber") or "").strip()
@@ -578,7 +607,7 @@ def discover(plex=None) -> dict:
             if box_id:
                 reached.add(box_id)
     db.set_setting("tuner_broadcast_ok", "1" if ok else "0")
-    rest = [b for b in rows() if b["id"] not in reached]
+    rest = [b for b in rows() if b["id"] not in reached and not is_m3u(b)]
     if rest:
         with ThreadPoolExecutor(max_workers=len(rest)) as pool:
             reached.update(i for i in pool.map(_touch, rest) if i)

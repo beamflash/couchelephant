@@ -1,5 +1,5 @@
-"""The tuner side of the app. HDHomeRun only, and everything that knows that is
-here and in `tunerbox.py`.
+"""The tuner side of the app. HDHomeRun boxes and M3U playlists, and everything
+that knows that is here and in `tunerbox.py`.
 
 A channel is a plain HTTP stream at `<box>:5004/auto/v<number>` (or the URL the
 box's own lineup gives), so there is no driver and nothing to install. Several
@@ -9,7 +9,7 @@ one place that can limit how many may be used.
 import threading
 import time
 
-from . import tunerbox
+from . import db, tunerbox
 
 NO_ADDRESS = "No tuner address is set. Add one in Settings, Recording, CouchElephant DVR."
 
@@ -95,6 +95,16 @@ def _hand_built(box, vcn: str) -> str:
 
 def _carry(boxes, vcn: str):
     """The boxes that carry a channel: ([(box, stale, url)], refusals)."""
+    lists = [b for b in boxes if tunerbox.is_m3u(b)]
+    if lists:
+        carry, refusals = _carry([b for b in boxes if not tunerbox.is_m3u(b)], vcn) \
+            if len(lists) < len(boxes) else ([], [])
+        for b in lists:
+            row = next((r for r in tunerbox.lineup(b)[0]
+                        if str(r.get("GuideNumber")) == str(vcn)), None)
+            if row:
+                carry.append((b, False, row["URL"]))
+        return carry, refusals
     lineups = tunerbox.lineups(boxes)
     if not any(rows for rows, _ in lineups.values()):
         # Nobody could say. Every box is tried at the usual address, so a box
@@ -126,6 +136,8 @@ def _carry(boxes, vcn: str):
 def _answered(box, stale_ok: bool = False) -> bool:
     """The box spoke within the hour, its lineup is not stale (unless
     `stale_ok`) and its last status read got an answer."""
+    if tunerbox.is_m3u(box):
+        return True
     return bool(box["last_seen"] and box["last_seen"] >= time.time() - 3600
                 and (stale_ok or not tunerbox.lineup_is_stale(box))
                 and not tunerbox.unreachable(box))
@@ -163,12 +175,26 @@ def pick(vcn: str) -> list:
     if not carry:
         raise TunerError(refusals[0] if refusals else f"No tuner carries channel {vcn}.")
     sts = tunerbox.statuses([b for b, _, _ in carry])
+    prefer = {"hdhr": "hdhr", "iptv": "m3u"}.get(db.get_setting("prefer_kind") or "")
     keyed = []
     for i, (b, stale, url) in enumerate(carry):
         st = sts[b["id"]]
-        keyed.append(((stale, st is None, -_free_on(b, st), len(_held_on(b["id"])), i), b, url))
+        full = tunerbox.is_m3u(b) and _free_on(b, st) == 0
+        if full:
+            continue            # our own limit: no point in trying it
+        want = 0 if prefer is None or (b["kind"] or "hdhr") == prefer else 1
+        keyed.append(((want, stale, st is None, -_free_on(b, st),
+                       len(_held_on(b["id"])), i), b, url))
+    if not keyed:
+        raise NoTunerFree("Every tuner is in use.")
     keyed.sort(key=lambda k: k[0])
     return [(b, url) for _, b, url in keyed]
+
+
+def carrying(vcn: str) -> set[int]:
+    """The ids of every box that carries a channel, full or not."""
+    boxes = allowed_boxes()
+    return {b["id"] for b, _, _ in _carry(boxes, vcn)[0]} if boxes else set()
 
 
 def check(vcn: str) -> None:
@@ -193,7 +219,7 @@ def total() -> int:
     """Tuners across every enabled box that answered within the last hour."""
     cutoff = time.time() - 3600
     return sum(_count(b) for b in allowed_boxes()
-               if b["last_seen"] and b["last_seen"] >= cutoff)
+               if tunerbox.is_m3u(b) or (b["last_seen"] and b["last_seen"] >= cutoff))
 
 
 def refused_channels() -> set[str]:

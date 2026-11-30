@@ -1120,7 +1120,7 @@ def _make_room(now, vcn):
     try:
         if tuner.free(vcn) > 0:
             return
-        boxes = {b["id"] for b, _ in tuner.pick(vcn)}
+        boxes = tuner.carrying(vcn)
     except tuner.TunerError:
         return
     for job_id, job in list(_jobs.items()):

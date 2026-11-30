@@ -640,6 +640,8 @@ def tx():
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS will not
 # add them to a database that already exists, so they are applied by hand.
 MIGRATIONS = [
+    # hdhr (an HDHomeRun box) or m3u (a playlist kept in step by playlist.py).
+    ("tuner_boxes", "kind", "TEXT DEFAULT 'hdhr'"),
     ("tv_devices", "allow_delete", "INTEGER DEFAULT 0"),
     ("tv_devices", "allow_settings", "INTEGER DEFAULT 0"),
     ("recordings", "section", "TEXT"),

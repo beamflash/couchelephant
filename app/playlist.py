@@ -286,9 +286,29 @@ def _fail(playlist_id, name, text):
     return {"ok": False, "error": text}
 
 
+def _sync_box(playlist_id: int) -> None:
+    """Keep the playlist's row in the tuner table in step: one stream per
+    max_streams, off when the playlist is off, gone when it is gone."""
+    addr = f"playlist:{playlist_id}"
+    pl = db.one("SELECT * FROM playlists WHERE id = ?", (playlist_id,))
+    with db.tx() as c:
+        if pl is None:
+            c.execute("DELETE FROM tuner_boxes WHERE address = ? AND kind = 'm3u'", (addr,))
+            return
+        n = max(1, int(pl["max_streams"] or 1))
+        on = 1 if pl["enabled"] else 0
+        cur = c.execute("UPDATE tuner_boxes SET name = ?, tuner_count = ?, enabled = ? "
+                        "WHERE address = ? AND kind = 'm3u'", (pl["name"], n, on, addr))
+        if not cur.rowcount:
+            c.execute("INSERT INTO tuner_boxes (address, name, tuner_count, found_by, kind, "
+                      "enabled, added_at) VALUES (?, ?, ?, 'playlist', 'm3u', ?, ?)",
+                      (addr, pl["name"], n, on, int(time.time())))
+
+
 def refresh(playlist_id: int) -> dict:
     """Fetch, parse, upsert, number. A bad download changes nothing but the
     playlist's error text."""
+    _sync_box(playlist_id)
     pl = db.one("SELECT * FROM playlists WHERE id = ?", (playlist_id,))
     if pl is None:
         return {"ok": False, "error": "no such playlist"}
