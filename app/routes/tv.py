@@ -49,7 +49,7 @@ from .. import (
     tls,
     tuner,
 )
-from ..guides import HIDDEN_OFF, SHOWN, plex_set_up
+from ..guides import HIDDEN_OFF, SHOWN, plex_set_up, shown_ch
 from . import guide as guide_routes
 from . import passes as pass_routes
 from . import record
@@ -808,7 +808,7 @@ def tv_guide(request: Request, hours: int = GUIDE_HOURS, tab: str = ""):
     skip = _unwatchable()
     booked = _booked_slots(now)
     chans = db.query("SELECT vcn, call_sign, title, logo_path FROM channels "
-                     "WHERE COALESCE(hidden, 0) = 0")
+                     "WHERE " + shown_ch("channels."))
     rows = db.query(
         """SELECT a.id, a.channel_vcn, a.begins_at, a.ends_at, a.premiere,
                   COALESCE(a.drm, 0) AS drm, p.title, p.grandparent_title, p.section

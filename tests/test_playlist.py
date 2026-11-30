@@ -6,7 +6,7 @@ import os
 import httpx
 import pytest
 
-from app import db, logring, playlist, reportbuild
+from app import db, guides, logring, playlist, reportbuild
 
 SAMPLE = os.path.join(os.path.dirname(__file__), "data", "sample.m3u")
 
@@ -209,7 +209,10 @@ def test_a_removed_entry_is_turned_off_and_its_channel_goes(no_plex, tmp_path):
     e = _entries(pid)
     assert e["A"]["enabled"] == 1 and e["B"]["enabled"] == 0
     assert db.one("SELECT 1 FROM channels WHERE vcn = ?", (b_vcn,)) is None
-    assert db.one("SELECT hidden FROM channels WHERE vcn = ?", (c_vcn,))["hidden"] == 1
+    # Kept for the recording, left out of listings by query; hidden stays the person's.
+    assert db.one("SELECT hidden FROM channels WHERE vcn = ?", (c_vcn,))["hidden"] == 0
+    assert db.one("SELECT 1 FROM channels c WHERE c.vcn = ? AND NOT " + guides.dead_ch("c."),
+                  (c_vcn,)) is None
 
 
 def test_a_changed_number_leaves_no_ghost_channel(no_plex, tmp_path):

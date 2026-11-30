@@ -47,9 +47,7 @@ log = logging.getLogger("couchelephant.settings")
 # ---------- settings ----------
 
 # A playlist channel counts only while its playlist and the entry are on.
-_LIVE = ("NOT (COALESCE(c.made_by, '') = 'm3u' AND NOT EXISTS (SELECT 1 FROM playlist_channels p "
-         "JOIN playlists l ON l.id = p.playlist_id WHERE p.vcn = c.vcn AND p.enabled = 1 "
-         "AND l.enabled = 1))")
+_LIVE = "NOT " + guides.dead_ch("c.")
 
 
 def _channel_rows():
@@ -886,6 +884,10 @@ def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
     row = db.one("SELECT made_by FROM channels WHERE vcn = ?", (vcn,))
     if not row:
         return _no("No such channel.", 404)
+    if row["made_by"] == "m3u" and db.one(
+            "SELECT 1 FROM playlist_channels e JOIN playlists l ON l.id = e.playlist_id "
+            "WHERE e.vcn = ? AND l.enabled = 0", (vcn,)):
+        return _no("Turn on its playlist first.")
     sets = {}
     if number is not None:
         number = number.strip()

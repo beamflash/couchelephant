@@ -381,16 +381,16 @@ def _in_use(c, vcn):
 
 def _write_channels(playlist_id):
     """Channel rows for the enabled entries. A Plex house keeps Plex's own
-    channels and gets none from a playlist."""
+    channels and gets none from a playlist. `hidden` is the person's choice:
+    it is never written here. A playlist that is off is hidden by the
+    listings' own test, so nothing is rewritten when it goes off or comes back."""
     from .guides import plex_set_up
     if plex_set_up():
         return
     now = int(time.time())
     with db.tx() as c:
-        # A playlist that is off shows nothing, like a guide source that is off.
-        rows = c.execute("SELECT e.* FROM playlist_channels e JOIN playlists p ON "
-                         "p.id = e.playlist_id WHERE e.playlist_id = ? AND e.enabled = 1 "
-                         "AND p.enabled = 1", (playlist_id,)).fetchall()
+        rows = c.execute("SELECT * FROM playlist_channels WHERE playlist_id = ? "
+                         "AND enabled = 1", (playlist_id,)).fetchall()
         for r in rows:
             if not r["vcn"]:
                 continue
@@ -399,23 +399,22 @@ def _write_channels(playlist_id):
                 "made_by, hidden, updated_at) VALUES (?, ?, ?, ?, ?, 'm3u', 0, ?) "
                 "ON CONFLICT(vcn) DO UPDATE SET call_sign = excluded.call_sign, "
                 "title = excluded.title, thumb_url = excluded.thumb_url, "
-                "tvg_id = excluded.tvg_id, hidden = 0, updated_at = excluded.updated_at "
+                "tvg_id = excluded.tvg_id, updated_at = excluded.updated_at "
                 "WHERE channels.made_by = 'm3u'",
                 (r["vcn"], r["name"], r["name"], r["logo_url"], r["tvg_id"], now))
-        # A number nobody holds any more (moved, switched off, gone): remove
-        # the row, or hide it when something still points at it.
+        # A number nobody holds any more (moved, switched off, gone): the row
+        # goes when nothing leans on it. One the person set up, or that a
+        # booking uses, stays and is left out of listings by the same test.
         live = {r["vcn"] for r in c.execute(
-            "SELECT e.vcn FROM playlist_channels e JOIN playlists p ON p.id = e.playlist_id "
-            "WHERE e.enabled = 1 AND p.enabled = 1 AND e.vcn IS NOT NULL")}
-        for r in c.execute("SELECT vcn, user_number FROM channels "
-                           "WHERE made_by = 'm3u'").fetchall():
+            "SELECT vcn FROM playlist_channels WHERE enabled = 1 AND vcn IS NOT NULL")}
+        for r in c.execute("SELECT * FROM channels WHERE made_by = 'm3u'").fetchall():
             if r["vcn"] in live:
                 continue
             # The number lives on the entry; a left-behind row never keeps it.
             c.execute("UPDATE channels SET user_number = NULL WHERE vcn = ?", (r["vcn"],))
-            if _in_use(c, r["vcn"]):
-                c.execute("UPDATE channels SET hidden = 1 WHERE vcn = ?", (r["vcn"],))
-            else:
+            mine = (r["hidden"] or r["guide_channel_id"] or r["custom_logo"]
+                    or r["language_override"] or r["prefer"])
+            if not (mine or _in_use(c, r["vcn"])):
                 c.execute("DELETE FROM channels WHERE vcn = ?", (r["vcn"],))
 
 

@@ -199,8 +199,8 @@ def test_a_disabled_playlist_hides_its_channels_everywhere(client, no_plex):
     client.post(f"/api/playlists/{pid}", data={"enabled": "0"})
     assert not _channel_seen(client, vcn)
     assert "News One HD" not in client.get("/api/tv/settings/channels").text
-    row = db.one("SELECT hidden FROM channels WHERE vcn = ?", (vcn,))
-    assert row is None or row["hidden"] == 1
+    # Hidden by the query, not by a rewrite of the row.
+    assert db.one("SELECT hidden FROM channels WHERE vcn = ?", (vcn,))["hidden"] == 0
     assert "News One HD" not in client.get("/api/grid").text
     client.post(f"/api/playlists/{pid}", data={"enabled": "1"})
     assert _channel_seen(client, vcn)
@@ -240,3 +240,59 @@ def test_a_due_playlist_makes_the_loop_run_passes(client, no_plex):
         c.execute("UPDATE playlists SET last_ok_at = 1 WHERE id = ?", (pid,))
     done = guides.run_due()
     assert any(ok for _id, ok, _d in done)
+
+
+def _vcn(name):
+    return db.one("SELECT vcn FROM playlist_channels WHERE name = ?", (name,))["vcn"]
+
+
+def test_a_channel_the_user_hid_stays_hidden_through_refreshes(client, no_plex):
+    pid = _add(client).json()["playlist"]["id"]
+    a = _vcn("News One HD")
+    client.post(f"/api/channels/{a}", data={"hidden": "1"})
+    client.post(f"/api/playlists/{pid}/refresh")
+    client.post(f"/api/playlists/{pid}/refresh")
+    assert db.one("SELECT hidden FROM channels WHERE vcn = ?", (a,))["hidden"] == 1
+
+
+def test_disable_then_enable_keeps_what_the_user_set(client, no_plex):
+    pid = _add(client).json()["playlist"]["id"]
+    a, b = _vcn("News One HD"), _vcn("Comedy")
+    client.post(f"/api/channels/{a}", data={"hidden": "1"})
+    client.post(f"/api/channels/{b}", data={"prefer": "iptv"})
+    with db.tx() as c:
+        c.execute("UPDATE channels SET custom_logo = '/x/logo.png', "
+                  "language_override = 'es' WHERE vcn = ?", (b,))
+        c.execute("INSERT INTO guide_sources (kind, name) VALUES ('xmltv', 'G')")
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name) VALUES (1, 'g', 'G')")
+        c.execute("UPDATE channels SET guide_channel_id = 1, guide_link_by = 'user' "
+                  "WHERE vcn = ?", (b,))
+    client.post(f"/api/playlists/{pid}", data={"enabled": "0"})
+    client.post(f"/api/playlists/{pid}", data={"enabled": "1"})
+    assert db.one("SELECT hidden FROM channels WHERE vcn = ?", (a,))["hidden"] == 1
+    got = db.one("SELECT * FROM channels WHERE vcn = ?", (b,))
+    assert (got["hidden"], got["prefer"], got["custom_logo"], got["language_override"],
+            got["guide_channel_id"]) == (0, "iptv", "/x/logo.png", "es", 1)
+    assert _channel_seen(client, b) and not any(
+        c["vcn"] == a and not c["hidden"] for c in client.get("/api/channels").json()["channels"])
+
+
+def test_a_disabled_playlist_is_absent_from_every_listing(client, no_plex):
+    import time
+    pid = _add(client).json()["playlist"]["id"]
+    vcn = _vcn("News One HD")
+    now = int(time.time())
+    with db.tx() as c:
+        c.execute("INSERT INTO programs (guid, title) VALUES ('xmltv:1:a', 'Show')")
+        c.execute("INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at) "
+                  "VALUES (?, 'xmltv:1:a', ?, ?, ?)", (f"xmltv:1:a#{vcn}@{now}", vcn, now, now + 900))
+    urls = ("/api/channels", "/api/grid", "/api/tv/guide", "/api/record/options",
+            "/api/tv/record/options", "/api/tv/settings/channels")
+    on = {u: client.get(u).text for u in urls}
+    assert "News One HD" in on["/api/channels"]
+    client.post(f"/api/playlists/{pid}", data={"enabled": "0"})
+    for u in urls:
+        assert "News One HD" not in client.get(u).text, u
+    assert client.post(f"/api/channels/{vcn}", data={"hidden": "1"}).json()["error"] == \
+        "Turn on its playlist first."
+    assert client.post(f"/api/channels/{vcn}", data={"hidden": "1"}).status_code == 400

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .. import db, filters, passes, recorder, smartfilter
-from ..guides import SHOWN
+from ..guides import SHOWN, shown_ch
 from . import record
 from ._shared import _logo_map, page, templates, tz
 
@@ -139,7 +139,7 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
             or chlimit > MAX_VCNS:
         raise HTTPException(400, "too many channels asked for")
     csql = ["SELECT vcn, call_sign, logo_path FROM channels WHERE vcn IS NOT NULL "
-            "AND COALESCE(hidden, 0) = 0"]
+            "AND " + shown_ch("channels.")]
     cargs = []
     if channel:
         csql.append("AND vcn = ?")

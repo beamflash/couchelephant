@@ -26,8 +26,23 @@ HIDDEN_OFF = ("(p.source_id IS NULL OR p.source_id NOT IN "
               "(SELECT id FROM guide_sources WHERE enabled = 0))")
 # A hidden channel is left out of every listing and new booking. Passes that
 # already exist keep recording on it, so the pass queries use HIDDEN_OFF only.
+def dead_ch(alias: str = "") -> str:
+    """A playlist channel whose playlist or entry is off. It is left out of
+    listings by this test, never by changing the row: `hidden` is only ever the
+    person's own choice. `alias` is the channels table's name, with a dot."""
+    return (f"(COALESCE({alias}made_by, '') = 'm3u' AND NOT EXISTS (SELECT 1 FROM "
+            f"playlist_channels pc JOIN playlists pl ON pl.id = pc.playlist_id "
+            f"WHERE pc.vcn = {alias}vcn AND pc.enabled = 1 AND pl.enabled = 1))")
+
+
+def shown_ch(alias: str = "") -> str:
+    """Hidden by the person, or off with its playlist, tested on a channels row."""
+    return f"COALESCE({alias}hidden, 0) = 0 AND NOT {dead_ch(alias)}"
+
+
 HIDDEN_CH = ("(a.channel_vcn IS NULL OR a.channel_vcn NOT IN "
-             "(SELECT vcn FROM channels WHERE COALESCE(hidden, 0) = 1))")
+             "(SELECT channels.vcn FROM channels WHERE COALESCE(channels.hidden, 0) = 1 OR "
+             + dead_ch("channels.") + "))")
 SHOWN = HIDDEN_OFF + " AND " + HIDDEN_CH
 
 

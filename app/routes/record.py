@@ -9,7 +9,7 @@ from fastapi import APIRouter, Form
 from fastapi.responses import JSONResponse
 
 from .. import db, folders, passes, recorder, smartfilter, sync, tuner
-from ..guides import HIDDEN_OFF, SHOWN, plex_set_up
+from ..guides import HIDDEN_OFF, SHOWN, plex_set_up, shown_ch
 from ..plex import PlexError
 from ._shared import plex_session
 
@@ -228,7 +228,7 @@ async def api_record_options(airing_id: str):
     # CBS and FOX" is how people say it; channels are the finer grain.
     nets, chans = {}, []
     for c in db.query("SELECT vcn, call_sign, network FROM channels "
-                      "WHERE COALESCE(hidden, 0) = 0 "
+                      "WHERE " + shown_ch("channels.") + " "
                       "ORDER BY CAST(vcn AS REAL), vcn"):
         if c["network"]:
             nets.setdefault(c["network"], []).append(c["vcn"])

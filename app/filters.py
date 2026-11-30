@@ -5,12 +5,13 @@ anything drawn from the data. They arrive as two comma-separated lists,
 include and exclude, and exclude always wins.
 """
 from . import db
-from .guides import HIDDEN_OFF, SHOWN
+from .guides import HIDDEN_OFF, SHOWN, dead_ch, shown_ch
 
 # A programme counts only while some showing of it is on a channel not hidden.
 ON_SHOWN_CHANNEL = ("EXISTS (SELECT 1 FROM airings a WHERE a.program_guid = p.guid AND "
                     "(a.channel_vcn IS NULL OR a.channel_vcn NOT IN "
-                    "(SELECT vcn FROM channels WHERE COALESCE(hidden, 0) = 1)))")
+                    "(SELECT channels.vcn FROM channels WHERE COALESCE(channels.hidden, 0) = 1 OR "
+                    + dead_ch("channels.") + ")))")
 
 FLAGS = [
     ("live", "Live broadcast", "a.premiere = 1"),
@@ -97,7 +98,7 @@ def facets() -> list[dict]:
                   COUNT(a.id) AS n
            FROM channels c LEFT JOIN airings a ON a.channel_vcn = c.vcn
                 AND a.program_guid IN (SELECT p.guid FROM programs p WHERE """ + HIDDEN_OFF + """)
-           WHERE COALESCE(c.hidden, 0) = 0
+           WHERE """ + shown_ch("c.") + """
            GROUP BY c.vcn HAVING n > 0 ORDER BY CAST(c.vcn AS REAL)""", "channel")
     logos = {r["vcn"]: bool(r["logo_path"]) for r in db.query(
         "SELECT vcn, logo_path FROM channels")}
