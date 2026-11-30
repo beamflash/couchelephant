@@ -1008,11 +1008,15 @@ def tidy_keep(now: int | None = None) -> list[int]:
     follows Plex, and anything moving, recording, being played or still being
     converted is left for the next round.
     """
-    from . import handover, ondemand, passes
+    from . import handover, library, ondemand, passes
     now = now or int(time.time())
     gone = []
     for rec in passes.keep_due(now):
         if rec["state"] != "finished" or busy(rec["id"]):
+            continue
+        # Still waiting to move into Plex: its handover is set up and it is not
+        # filed in the library yet, so it is not ours to delete.
+        if not library.off_by_config(rec) and not library._filed(rec):
             continue
         if (rec["watched_at"] or 0) > now - IN_USE_SECONDS or ondemand.running(rec["uid"]):
             continue

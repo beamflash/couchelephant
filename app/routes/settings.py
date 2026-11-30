@@ -399,6 +399,9 @@ def guide_source_add(request: Request, kind: str = Form("xmltv"), name: str = Fo
         return no
     if kind != "xmltv":
         return _no("Only XMLTV guides can be added here.")
+    # TODO(Task 18): allow this in a Plex house once cancel-and-rebook exists.
+    if guides.plex_set_up():
+        return _no("Adding a guide to a Plex house comes in a later version.")
     try:
         hrs = _int_in(hours, 1, 168, "Refresh hours", 12)
         off = _int_in(offset_hours, -24, 24, "The time fix", 0)
@@ -478,6 +481,9 @@ def guide_source_refresh(request: Request, source_id: int):
         return _no("No such guide source.", 404)
     if not row["enabled"]:
         return _no("Turn this guide source on first.")
+    cls = guides.KINDS.get(row["kind"])
+    if cls is None or not cls().active(row):
+        return _no("This guide is not active.")
     try:
         ok, detail = guides.refresh(source_id)
     except guides.Busy as e:
@@ -1072,6 +1078,8 @@ async def _save_and_sync(url, token, timezone=None, preferred_language=None):
     # Preview mode starts on for a new install. A configured one keeps its choice.
     if first_run:
         db.set_setting("dry_run", "1")
+    # Plex is set in one step: that is the house set up.
+    db.set_setting("setup_done", "1")
     # Pull the guide now rather than waiting for the loop's next turn. Without
     # this a new install lands on an empty grid and has no idea whether it is
     # broken or just early.
@@ -1411,7 +1419,13 @@ def api_notices():
 
 @router.post("/sync")
 async def sync_now():
-    await asyncio.to_thread(sync.full_sync)
+    if guides.plex_set_up():
+        await asyncio.to_thread(sync.full_sync)
+    else:
+        try:
+            await asyncio.to_thread(guides.refresh_all)
+        except guides.Busy as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=409)
     await asyncio.to_thread(passes.run_passes)
     return RedirectResponse("/", status_code=303)
 

@@ -196,6 +196,9 @@ def client():
     with TestClient(app, base_url="http://testserver") as c:
         # Same-origin by default, so the guard does not reject every call.
         c.headers.update({"Origin": "http://testserver", "Host": "testserver"})
+        # The app's start-up saw the suite's Plex and marked the house set up.
+        # A test starts from a fresh install, so it starts without the mark.
+        db.set_setting("setup_done", "")
         yield c
 
 

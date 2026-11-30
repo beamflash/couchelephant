@@ -51,7 +51,7 @@ from .routes import (
 )
 from .routes import passes as pass_routes
 from .routes import update as update_routes
-from .routes._shared import ASSET_V, BASE, VERSION, current_user  # noqa: F401
+from .routes._shared import ASSET_V, BASE, VERSION, current_user, setup_done  # noqa: F401
 from .routes.account import _configured
 
 log = logging.getLogger("couchelephant")
@@ -177,7 +177,7 @@ async def _first_run(request: Request, call_next):
     path = request.scope["path"]
     if (not _is_open(path) and not path.startswith("/settings")
             and not path.startswith("/api/") and not path.startswith("/partial/")
-            and request.method == "GET" and not _configured()):
+            and request.method == "GET" and not _configured() and not setup_done()):
         return RedirectResponse("/welcome", status_code=303)
     return await call_next(request)
 

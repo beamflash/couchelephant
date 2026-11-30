@@ -131,7 +131,10 @@ TRANSIENT_SETTINGS = frozenset(("backingstore_status",
                                 # decision of this user's worth carrying.
                                 "epg_refreshed_at", "guide_ends_at",
                                 # When the recording-details sweep last ran here.
-                                "recart_checked_at"))
+                                "recart_checked_at",
+                                # Marked here when the house is first set up and
+                                # again by db.init, so it never needs to travel.
+                                "setup_done"))
 
 # What a restore must never bring back. These rebuild from Plex on the next
 # sync, and a stale copy is worse than an empty one.

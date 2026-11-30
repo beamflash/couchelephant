@@ -228,6 +228,7 @@ async def api_record_options(airing_id: str):
     # CBS and FOX" is how people say it; channels are the finer grain.
     nets, chans = {}, []
     for c in db.query("SELECT vcn, call_sign, network FROM channels "
+                      "WHERE COALESCE(hidden, 0) = 0 "
                       "ORDER BY CAST(vcn AS REAL), vcn"):
         if c["network"]:
             nets.setdefault(c["network"], []).append(c["vcn"])

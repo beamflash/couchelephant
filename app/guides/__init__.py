@@ -115,6 +115,24 @@ def refresh(source_id: int) -> tuple[bool, str]:
         RUN_LOCK.release()
 
 
+def refresh_all() -> list[tuple[int, bool, str]]:
+    """Run every enabled, active source now, due or not, under the one lock.
+    Raises Busy when another run is going."""
+    if not RUN_LOCK.acquire(blocking=False):
+        raise Busy("A guide refresh is already running")
+    try:
+        out = []
+        for row in sources(enabled_only=True):
+            cls = KINDS.get(row["kind"])
+            if cls is None or not cls().active(row):
+                continue
+            ok, detail = _run_row(row, int(time.time()), cls().interval_seconds(row))
+            out.append((row["id"], ok, detail))
+        return out
+    finally:
+        RUN_LOCK.release()
+
+
 def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
     """Run every enabled source that is due. One failing never stops the
     next, and nothing here raises."""

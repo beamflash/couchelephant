@@ -1175,6 +1175,8 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
                     c.execute(
                         "INSERT INTO channels (vcn, identifier, updated_at) VALUES (?,?,?) "
                         "ON CONFLICT(vcn) DO UPDATE SET made_by=NULL, "
+                        "hidden = CASE WHEN channels.made_by = 'tuner' THEN 0 "
+                        "ELSE channels.hidden END, "
                         "identifier=excluded.identifier, updated_at=excluded.updated_at",
                         (vcn, ch.get("channelKey"), now))
                     n += 1
@@ -1359,6 +1361,10 @@ def _attempt_sync() -> tuple[int, str, bool]:
 
 def full_sync() -> tuple[int, str]:
     """One pass over everything. Returns a short human-readable summary."""
+    # No Plex at all means nothing to sync: no log row, no notice. A half-set
+    # Plex (an address and no token) is a fault, and says so below.
+    if not db.get_setting("plex_url") and not db.get_setting("plex_token"):
+        return 1, "Plex is not set up."
     started = _now()
     deadline = started + STARTUP_GRACE
     while True:

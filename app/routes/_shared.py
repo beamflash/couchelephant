@@ -186,6 +186,12 @@ def house_configured() -> bool:
     return bool(tunerbox.rows(enabled_only=True) and guides.sources(enabled_only=True))
 
 
+def setup_done() -> bool:
+    """True once the house has been set up. Losing a tuner or a guide later
+    does not make it a new house: Welcome stays closed."""
+    return db.get_setting("setup_done") == "1"
+
+
 def page(request, name, **ctx):
     user = ctx.get("user") or current_user(request)
     ctx.setdefault("user", user)

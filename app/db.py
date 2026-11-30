@@ -795,6 +795,11 @@ def init() -> None:
     # The old tuner address settings become rows of the box table.
     from . import tunerbox
     tunerbox.migrate_settings()
+    # A house that is already set up never sees Welcome, whatever it loses later.
+    from . import guides
+    if guides.plex_set_up() or (tunerbox.rows(enabled_only=True)
+                                and guides.sources(enabled_only=True)):
+        set_setting("setup_done", "1")
 
 
 def _seed_guide_sources(conn):

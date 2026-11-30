@@ -8,7 +8,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import auth, db, exposure, folders, guides, language, ratelimit, recorder, tunerbox
-from ._shared import ZONES, current_user, house_configured, page
+from ._shared import ZONES, current_user, house_configured, page, setup_done
 from .settings import _may_change, _save_and_sync, _test_plex, _writable
 
 router = APIRouter()
@@ -21,7 +21,7 @@ _configured = house_configured
 
 @router.get("/welcome", response_class=HTMLResponse)
 def welcome(request: Request):
-    if _configured():
+    if _configured() or setup_done():
         return RedirectResponse("/", status_code=303)
     return page(request, "welcome.html", zones=ZONES, nav="",
                 languages=language.LANGUAGES)
@@ -32,7 +32,7 @@ async def welcome_save(plex_url: str = Form(""), plex_token: str = Form(""),
                        timezone: str = Form("UTC"), preferred_language: str = Form("en")):
     """Test first, then save. A wrong address saved quietly is what makes the
     first five minutes confusing."""
-    if _configured():
+    if _configured() or setup_done():
         return JSONResponse({"ok": False, "detail": "CouchElephant is already set up. "
                              "Change Plex under Settings."}, status_code=403)
     if timezone not in ZONES:
@@ -63,7 +63,7 @@ def _closed():
 async def welcome_no_plex(timezone: str = Form("UTC"), preferred_language: str = Form("en")):
     """The first step of setup without Plex. Tuners, a guide and the library
     folder each have a route of their own and follow from here."""
-    if _configured():
+    if _configured() or setup_done():
         return _closed()
     if timezone not in ZONES:
         return JSONResponse({"ok": False, "detail": "That timezone is not on the list."})
@@ -85,6 +85,9 @@ def library_folder(request: Request, folder: str = Form("")):
     folder = folder.strip()
     if folder.strip("/.") == "" and folder:
         return JSONResponse({"ok": False, "error": "Pick a folder, not the whole disk."})
+    # Check the name before anything is made on disk.
+    if ".." in folder.replace("\\", "/").split("/"):
+        return JSONResponse({"ok": False, "error": "A folder name cannot go up a level."})
     path = os.path.join(recorder.REC_DIR, folder) if folder else os.path.join(
         recorder.REC_DIR, "library")
     try:
@@ -104,7 +107,7 @@ def library_folder(request: Request, folder: str = Form("")):
 @router.post("/welcome/no-plex/find")
 def welcome_find(request: Request):
     """Look for tuner boxes on the network now. Not in a house with Plex."""
-    if guides.plex_set_up():
+    if guides.plex_set_up() or setup_done():
         return _closed()
     if not _may_change(request):
         return JSONResponse({"ok": False, "error": "Only an administrator may do this."},
@@ -130,11 +133,13 @@ def _pull():
 def welcome_pull(request: Request):
     """Pull the guide now, through the same run the loop uses, and answer at
     once. The guide page reads the progress. Not in a house with Plex."""
-    if guides.plex_set_up():
+    if guides.plex_set_up() or setup_done():
         return _closed()
     if not _may_change(request):
         return JSONResponse({"ok": False, "error": "Only an administrator may do this."},
                             status_code=403)
+    # The last step of setup: from here the house is set up for good.
+    db.set_setting("setup_done", "1")
     threading.Thread(target=_pull, daemon=True, name="first-guide-pull").start()
     return JSONResponse({"ok": True})
 

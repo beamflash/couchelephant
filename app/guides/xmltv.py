@@ -42,6 +42,7 @@ class _QuietHere(logging.Filter):
 
 BATCH = 1000
 MAX_DOWNLOAD_SECONDS = 1800
+MAX_DOWNLOAD_BYTES = 2 * 1024 ** 3
 
 
 class Failed(Exception):
@@ -346,7 +347,11 @@ def _fetch(location: str):
                 timeout=httpx.Timeout(30.0, read=60.0)) as r:
             if r.status_code != 200:
                 raise Failed(f"download failed (HTTP {r.status_code})")
+            size = 0
             for chunk in r.iter_raw(1 << 20):
+                size += len(chunk)
+                if size > MAX_DOWNLOAD_BYTES:
+                    raise Failed("the guide file is larger than 2 GB")
                 out.write(chunk)
                 if time.time() - started > MAX_DOWNLOAD_SECONDS:
                     raise Failed("download failed (too slow)")

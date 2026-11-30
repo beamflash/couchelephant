@@ -11,7 +11,7 @@ import os
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
-from .. import auth, db, demo, handover, language, notify, passes, recorder, sync, tunerbox
+from .. import auth, db, demo, guides, handover, language, notify, passes, recorder, sync, tunerbox
 from ..guides import plex_set_up
 from . import settings as web
 from ._shared import ZONES, current_user
@@ -152,7 +152,13 @@ def _start(coro):
 
 
 async def _sync_in_background():
-    await asyncio.to_thread(sync.full_sync)
+    if plex_set_up():
+        await asyncio.to_thread(sync.full_sync)
+    else:
+        try:
+            await asyncio.to_thread(guides.refresh_all)
+        except guides.Busy:
+            return
     await asyncio.to_thread(passes.run_passes)
 
 
@@ -161,6 +167,9 @@ async def sync_now(request: Request):
     """Started, not waited for: a full sync takes longer than an app waits."""
     if not may_change(request):
         return _refused()
+    if not plex_set_up() and guides.RUN_LOCK.locked():
+        return JSONResponse({"ok": False, "message": "A guide refresh is already running."},
+                            status_code=409)
     _start(_sync_in_background())
     return {"ok": True, "message": "Sync started. The guide updates in a minute or two."}
 
