@@ -425,13 +425,17 @@ async def sync_loop():
     """Periodic guide refresh plus pass evaluation."""
     await asyncio.sleep(3)
     while True:
+        minutes = 60
         try:
-            minutes = int(db.get_setting("sync_minutes") or 60)
-        except ValueError:
-            minutes = 60
-        done = await asyncio.to_thread(guides.run_due)
-        if any(ok for _id, ok, _detail in done):
-            await asyncio.to_thread(passes.run_passes)
+            try:
+                minutes = int(db.get_setting("sync_minutes") or 60)
+            except ValueError:
+                pass
+            done = await asyncio.to_thread(guides.run_due)
+            if any(ok for _id, ok, _detail in done):
+                await asyncio.to_thread(passes.run_passes)
+        except Exception as e:
+            log.exception("sync loop: %s", e)
         await asyncio.sleep(max(5, minutes) * 60)
 
 

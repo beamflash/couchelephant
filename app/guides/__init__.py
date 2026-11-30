@@ -55,9 +55,8 @@ def ensure_plex_source() -> None:
     if not plex_set_up():
         return
     with db.tx() as c:
-        if not c.execute("SELECT 1 FROM guide_sources WHERE kind = 'plex'").fetchone():
-            c.execute("INSERT INTO guide_sources (kind, name, settings, added_at) "
-                      "VALUES ('plex', 'Plex', '{}', ?)", (int(time.time()),))
+        c.execute("INSERT OR IGNORE INTO guide_sources (kind, name, settings, added_at) "
+                  "VALUES ('plex', 'Plex', '{}', ?)", (int(time.time()),))
 
 
 def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
@@ -72,8 +71,6 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
         log.exception("could not list the guide sources")
         return out
     for row in rows:
-        if (row["next_run_at"] or 0) > now + SLACK:
-            continue
         cls = KINDS.get(row["kind"])
         if cls is None:
             continue
@@ -82,6 +79,10 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
             if not src.active(row):
                 continue
             wait = src.interval_seconds(row)
+            # Past one interval ahead means the clock went back: due.
+            if (row["next_run_at"] or 0) <= now + wait + SLACK and \
+                    (row["next_run_at"] or 0) > now + SLACK:
+                continue
         except Exception:
             log.exception("guide source %s failed", row["name"])
             continue
@@ -90,11 +91,14 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
         except Exception as e:
             log.exception("guide source %s failed", row["name"])
             ok, detail = False, f"failed ({type(e).__name__})"
-        with db.tx() as c:
-            c.execute("UPDATE guide_sources SET last_ok_at = ?, last_error = ?, "
-                      "next_run_at = ? WHERE id = ?",
-                      (now if ok else row["last_ok_at"], None if ok else detail,
-                       now + wait, row["id"]))
+        try:
+            with db.tx() as c:
+                c.execute("UPDATE guide_sources SET last_ok_at = ?, last_error = ?, "
+                          "next_run_at = ? WHERE id = ?",
+                          (now if ok else row["last_ok_at"], None if ok else detail,
+                           now + wait, row["id"]))
+        except Exception:
+            log.exception("could not record the run of guide source %s", row["name"])
         out.append((row["id"], bool(ok), detail))
     return out
 

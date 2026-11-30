@@ -759,6 +759,12 @@ def _seed_guide_sources(conn):
     """A Plex house gets its one plex row, and every source is due at start-up,
     as the sync always was."""
     from . import guides
+    # An old database with two plex rows keeps the first, then the index
+    # makes a second one impossible.
+    conn.execute("DELETE FROM guide_sources WHERE kind = 'plex' AND id > "
+                 "(SELECT MIN(id) FROM guide_sources WHERE kind = 'plex')")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS guide_sources_one_plex "
+                 "ON guide_sources(kind) WHERE kind = 'plex'")
     conn.commit()
     guides.ensure_plex_source()
     conn.execute("UPDATE guide_sources SET next_run_at = 0")
