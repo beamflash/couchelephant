@@ -490,6 +490,18 @@ CREATE TABLE IF NOT EXISTS guide_sources (
     next_run_at  INTEGER DEFAULT 0,
     added_at     INTEGER
 );
+
+-- The channels a guide source lists. A tuner channel links to at most one.
+CREATE TABLE IF NOT EXISTS guide_channels (
+    id           INTEGER PRIMARY KEY,
+    source_id    INTEGER NOT NULL,
+    ext_id       TEXT NOT NULL,
+    name         TEXT,
+    callsign     TEXT,
+    number_hint  TEXT,
+    logo_url     TEXT,
+    UNIQUE(source_id, ext_id)
+);
 """
 
 DEFAULTS = {
@@ -597,6 +609,12 @@ MIGRATIONS = [
     # Empty on a pass made before the choice existed, which means Plex.
     ("passes", "recorder", "TEXT"),
     ("channels", "thumb_url", "TEXT"),
+    # The guide channel a tuner channel shows, and who chose it: 'user' or the
+    # name of the rule that matched. Empty means no guide.
+    ("channels", "guide_channel_id", "INTEGER"),
+    ("channels", "guide_link_by", "TEXT"),
+    # The playlist's tvg-id, which rule 1 reads (a playlist fills it later).
+    ("channels", "tvg_id", "TEXT"),
     ("channels", "logo_path", "TEXT"),
     # What we actually fetched, so a changed upstream URL triggers a re-fetch.
     ("channels", "logo_source", "TEXT"),
