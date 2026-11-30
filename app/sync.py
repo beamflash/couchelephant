@@ -64,8 +64,8 @@ def _upsert_program(c, m, section, now):
         """INSERT INTO programs (guid, rating_key, title, grandparent_title, summary, type,
                                  section, genres, teams, thumb, art, originally_available,
                                  year, content_rating, duration, season, episode,
-                                 updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                 updated_at, source_id)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(guid) DO UPDATE SET
              rating_key=excluded.rating_key, title=excluded.title,
              grandparent_title=excluded.grandparent_title, summary=excluded.summary,
@@ -88,14 +88,21 @@ def _upsert_program(c, m, section, now):
              duration=COALESCE(excluded.duration, programs.duration),
              season=COALESCE(excluded.season, programs.season),
              episode=COALESCE(excluded.episode, programs.episode),
-             updated_at=excluded.updated_at""",
+             updated_at=excluded.updated_at,
+             source_id=COALESCE(excluded.source_id, programs.source_id)""",
         (m.get("guid"), m.get("ratingKey"), m.get("title"), m.get("grandparentTitle"),
          m.get("summary"), m.get("type"), section, db.js(genres), db.js(teams),
          m.get("thumb") or m.get("grandparentThumb"), m.get("art"),
          m.get("originallyAvailableAt"), m.get("year"), m.get("contentRating"),
          _int_or_none(m.get("duration")), _int_or_none(m.get("parentIndex")),
-         _int_or_none(m.get("index")), now),
+         _int_or_none(m.get("index")), now, _plex_source_id(c)),
     )
+
+
+def _plex_source_id(c):
+    # None when the plex row was never seeded (a bare test database).
+    row = c.execute("SELECT id FROM guide_sources WHERE kind = 'plex'").fetchone()
+    return row[0] if row else None
 
 
 def _upsert_channel(c, med, now, seen=None):
