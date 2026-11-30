@@ -252,3 +252,16 @@ def test_the_downtime_of_a_restart_is_written_down_as_a_gap(two_boxes):
     assert len(cap.gaps) == 1
     assert 19 <= cap.gaps[0]["seconds"] <= 22
     assert 39 <= cap.gaps[0]["at"] <= 42
+
+
+def test_a_hdhr_recording_is_unchanged(two_boxes, monkeypatch):
+    """An HDHomeRun stream is read over HTTP, never through ffmpeg."""
+    def never(*a, **k):
+        raise AssertionError("an HDHomeRun recording must not start an ffmpeg capture")
+    monkeypatch.setattr(recorder.Capture, "_stream_ffmpeg", never, raising=False)
+    a, b = two_boxes
+    rec_id = _book("5.1")
+    _go(rec_id)
+    _until(lambda: _size(rec_id) > 0)
+    assert recorder.get(rec_id)["tuner_box"] == str(_ids()[0])
+    assert a.streams == ["5.1"]

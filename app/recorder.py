@@ -422,6 +422,66 @@ def _why(e: Exception) -> str:
     return type(e).__name__
 
 
+def _capture_ffmpeg() -> str:
+    """The ffmpeg that reads a playlist's stream (a test points it at another)."""
+    return os.environ.get("COUCHELEPHANT_CAPTURE_FFMPEG") or FFMPEG
+
+
+def _capture_argv(url: str, user_agent: str, headers: dict, aac: bool) -> list[str]:
+    """ffmpeg reading one stream into MPEG-TS on stdout. The address is the one
+    secret in it: the command line is never logged."""
+    args = [_capture_ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin"]
+    if url.lower().startswith(("http://", "https://")):
+        args += ["-user_agent", user_agent]
+        extra = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+        if extra:
+            args += ["-headers", extra]
+    args += ["-i", url]
+    args += ["-c:v", "copy", "-c:a", "aac"] if aac else ["-c", "copy"]
+    return args + ["-f", "mpegts", "pipe:1"]
+
+
+def _playlist_words(box) -> tuple[str, str, dict]:
+    """(name, user agent, extra headers) of a playlist's box."""
+    row = db.one("SELECT name, user_agent, headers FROM playlists WHERE id = ?",
+                 (tunerbox._playlist_id(box),))
+    if not row:
+        return "playlist", "CouchElephant", {}
+    try:
+        extra = json.loads(row["headers"] or "{}")
+    except ValueError:
+        extra = {}
+    # A header value with a line break could smuggle in another header.
+    clean = {re.sub(r"[\r\n]", "", str(k)): re.sub(r"[\r\n]", "", str(v))
+             for k, v in (extra if isinstance(extra, dict) else {}).items()}
+    return row["name"], row["user_agent"] or "CouchElephant", clean
+
+
+def _busy_words(vcn: str) -> str:
+    """Why nothing is free: our own stream limit when only playlists carry it."""
+    try:
+        ids = tuner.carrying(vcn)
+        boxes = [b for b in tunerbox.rows() if b["id"] in ids]
+    except Exception:
+        return "Every tuner is in use."
+    if boxes and all(tunerbox.is_m3u(b) for b in boxes):
+        return "Every stream of this playlist is in use."
+    return "Every tuner is in use."
+
+
+class _Proc:
+    """An ffmpeg that can be closed from another thread, like a response."""
+
+    def __init__(self, proc):
+        self.proc = proc
+
+    def close(self):
+        try:
+            self.proc.kill()
+        except OSError:
+            pass
+
+
 class Capture(threading.Thread):
     """The tuner's stream, appended to a file, untouched.
 
@@ -456,6 +516,8 @@ class Capture(threading.Thread):
         except OSError:
             pass
         self._fresh = False         # a new connection, no byte read from it yet
+        self._kind: tuple[bool, ...] = ()   # (is a playlist,) once a box has carried it
+        self._aac: set[int] = set() # playlists whose stream needed its sound re-encoded
         self._halt = threading.Event()
         self._resp = None
 
@@ -465,17 +527,24 @@ class Capture(threading.Thread):
         while not self._halt.is_set():
             try:
                 options = [(b, u) for b, u in self.picker() if b["id"] not in failed]
+                # A recording stays on one kind of tuner: HDHomeRun boxes fail
+                # over to each other, playlists to each other, never across.
+                if self._kind:
+                    options = [(b, u) for b, u in options if tunerbox.is_m3u(b) == self._kind[0]]
             except Exception as e:
                 # A box turned off or removed leaves nothing to pick for a
                 # moment; say so and ask again.
                 options = []
-                self.error = str(e)
+                self.error = _busy_words(self._vcn()) if isinstance(
+                    e, tuner.NoTunerFree) else str(e)
             if options:
                 box, url = options[0]
                 if tunerbox.is_m3u(box) and not tuner.reserve(self.job_id, box, self._vcn()):
                     failed.add(box["id"])       # another job took the last stream
+                    self.error = "Every stream of this playlist is in use."
                     continue
                 if self._stream(box, url):
+                    self._kind = (tunerbox.is_m3u(box),)
                     failed.clear()
                 failed.add(box["id"])
                 continue
@@ -489,11 +558,77 @@ class Capture(threading.Thread):
         rec = get(self.job_id)
         return rec["channel_vcn"] if rec else ""
 
+    def _stream_ffmpeg(self, box, url) -> bool:
+        """Read a playlist's stream through ffmpeg until it stops. True if it
+        sent anything. The stream goes back on any exit (see _stream)."""
+        name, agent, headers = _playlist_words(box)
+        try:
+            # First a plain copy; a stream that cannot be copied into MPEG-TS
+            # gets its sound re-encoded, once. What worked is remembered.
+            for aac in ([True] if box["id"] in self._aac else [False, True]):
+                got = self._run_ffmpeg(box, _capture_argv(url, agent, headers, aac), name)
+                if got:
+                    if aac:
+                        self._aac.add(box["id"])
+                    return True
+                if self._halt.is_set():
+                    return False
+        except Exception as e:
+            if not self._halt.is_set():
+                log.warning("playlist %s: ffmpeg did not start: %s", name, type(e).__name__)
+        if not self._halt.is_set():
+            self.error = f"Could not read the playlist stream {name}."
+        return False
+
+    def _run_ffmpeg(self, box, argv, name) -> bool:
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
+        self._resp = _Proc(proc)
+        last = [time.monotonic()]
+        done = threading.Event()
+
+        def watch():
+            # A stream that connects and then says nothing is a dead one.
+            while not done.wait(0.25):
+                if time.monotonic() - last[0] > NO_DATA_SECONDS:
+                    self._resp.close()
+                    return
+        threading.Thread(target=watch, daemon=True, name="ce-capture-watch").start()
+        got = False
+        try:
+            with open(self.path, "ab", buffering=0) as f:
+                while not self._halt.is_set():
+                    chunk = proc.stdout.read1(64 * 1024)
+                    if not chunk:
+                        break
+                    last[0] = time.monotonic()
+                    if not got:
+                        self.box_id = box["id"]
+                        self._fresh = True
+                    f.write(chunk)
+                    self._note(len(chunk))
+                    got = True
+        finally:
+            done.set()
+            if proc.poll() is None:
+                proc.kill()
+            rc = proc.wait()
+            proc.stdout.close()
+            if not got and not self._halt.is_set():
+                log.warning("playlist %s: ffmpeg sent nothing (exit %s)", name, rc)
+        return got
+
     def _stream(self, box, url) -> bool:
         """Read one box until it stops. True if it sent anything."""
         got = False
         # A playlist's stream was reserved at pick time; it goes back on any exit.
         held = tunerbox.is_m3u(box)
+        if held:
+            try:
+                return self._stream_ffmpeg(box, url)
+            finally:
+                self._resp = None
+                tuner.release(self.job_id)
         try:
             with httpx.stream("GET", url,
                               timeout=httpx.Timeout(10, read=NO_DATA_SECONDS)) as r:
@@ -1126,7 +1261,8 @@ def _start_due(now):
                 if rec["kind"] == "recording":
                     _make_room(now, rec["channel_vcn"])
         except tuner.TunerError as e:
-            _set(rec["id"], error=str(e))
+            _set(rec["id"], error=_busy_words(rec["channel_vcn"])
+                 if isinstance(e, tuner.NoTunerFree) else str(e))
             continue
         job = Job(rec)
         _jobs[rec["id"]] = job
