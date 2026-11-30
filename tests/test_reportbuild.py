@@ -40,7 +40,7 @@ def test_server_part_has_expected_keys(client):
     p = server_part(make_scrubber())
     assert set(p) == {"version", "uptime_seconds", "os", "container", "python",
                       "log", "settings", "tuner", "recorder", "passes",
-                      "schedule_failures", "notices", "disk"}
+                      "schedule_failures", "notices", "disk", "guide_sources"}
     assert isinstance(p["container"], bool)
     assert set(p["recorder"]) == {"available", "why_unavailable", "encoder"}
     assert set(p["tuner"]) == {"count", "detected", "boxes"}
@@ -231,3 +231,22 @@ def test_the_scrubber_masks_the_address_of_every_tuner_box(client):
     out = make_scrubber().text("the tuner hdhr-den did not answer, tried hdhr-den:8080")
     assert "hdhr-den" not in out
     assert tunerbox.rows()
+
+
+def test_guide_source_location_never_in_a_report(client):
+    where = "http://user:pass@guides.example.net/secret-path/epg.xml"
+    with db.tx() as c:
+        c.execute("INSERT INTO guide_sources (kind, name, settings, enabled, last_ok_at) "
+                  "VALUES ('xmltv', 'Cable', ?, 1, 5)",
+                  (json.dumps({"location": where, "hours": 12}),))
+        c.execute("INSERT INTO guide_sources (kind, name, settings, enabled, last_error) "
+                  "VALUES ('xmltv', 'Other', ?, 1, 'failed (ValueError)')",
+                  (json.dumps({"location": "/mnt/private/guide.xml"}),))
+    log.info("fetching %s now", where)
+    part = server_part(make_scrubber())
+    out = json.dumps(part)
+    for bit in ("user:pass", "guides.example.net", "secret-path", "epg.xml",
+                "/mnt/private", "Cable"):
+        assert bit not in out, bit
+    assert part["guide_sources"]["by_kind"]["xmltv"] == 2
+    assert {"ok", "error"} <= set(part["guide_sources"]["last_codes"])

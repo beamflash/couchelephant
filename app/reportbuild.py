@@ -13,7 +13,7 @@ import shutil
 import time
 
 from . import db, demo, health, logring, paths, recorder, sealing, tunerbox
-from .reportscrub import HOST_SETTINGS, SECRET_SETTINGS_ALL, Scrubber
+from .reportscrub import HOST_SETTINGS, SECRET_SETTINGS_ALL, SECRET_SOURCE_KEYS, Scrubber
 from .version import VERSION
 
 SOURCES = ("web", "ios", "ipados", "tvos", "server")
@@ -55,10 +55,29 @@ def make_scrubber() -> Scrubber:
         secrets_.append(r["code"])
     for r in db.query("SELECT webhook, token FROM destinations"):
         secrets_ += [r["webhook"] or "", r["token"] or ""]
+    # A guide's location can carry a login. It is a secret like a token.
+    for r in db.query("SELECT settings FROM guide_sources"):
+        try:
+            got = json.loads(r["settings"] or "{}")
+        except ValueError:
+            continue
+        if isinstance(got, dict):
+            secrets_ += [str(got.get(k) or "") for k in SECRET_SOURCE_KEYS]
     hosts = [s.get(k) or "" for k in HOST_SETTINGS]
     hosts += [b["address"] for b in db.query("SELECT address FROM tuner_boxes")]
     return Scrubber(known_secrets=[x for x in secrets_ if len(x) >= 4],
                     known_hosts=[h for h in hosts if h])
+
+
+def _guide_sources() -> dict:
+    """Counts by kind and the last result of each, never a name or a place."""
+    by_kind, codes = {}, []
+    for r in db.query("SELECT kind, last_ok_at, last_error FROM guide_sources "
+                      "ORDER BY id"):
+        by_kind[r["kind"]] = by_kind.get(r["kind"], 0) + 1
+        codes.append("error" if r["last_error"] else "ok" if r["last_ok_at"]
+                     else "not_run")
+    return {"count": len(codes), "by_kind": by_kind, "last_codes": codes}
 
 
 def _encoder() -> str:
@@ -117,6 +136,7 @@ def server_part(scrub: Scrubber) -> dict:
         "passes": passes,
         "schedule_failures": fails,
         "notices": [scrub.text(n["code"]) for n in health.open_notices()],
+        "guide_sources": _guide_sources(),
         "disk": _disk(),
     }
     if demo.enabled():
