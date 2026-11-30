@@ -164,7 +164,7 @@ def any_airing(horizon_days: int = 30) -> list:
 
 
 def _booked_from(rule) -> tuple[list[str], set[str]]:
-    """The channels a pass has booked from, and the guide sources of what it booked."""
+    """The channels a pass has booked from, and the guides (see _guide_of) of what it booked."""
     pid = rule["id"] if "id" in rule.keys() else None
     if pid is None:
         return [], set()
@@ -173,25 +173,41 @@ def _booked_from(rule) -> tuple[list[str], set[str]]:
         "UNION SELECT channel_vcn, program_guid FROM recordings WHERE pass_id = ?",
         (pid, pid))
     return (sorted({r["c"] for r in rows if r["c"]}),
-            {guid_source(r["g"]) for r in rows if r["g"]})
+            {_guide_of(r["g"]) for r in rows if r["g"]})
+
+
+def _guide_of(guid: str) -> str:
+    """Which guide a programme came from: plex, sd, or xmltv:<source id>."""
+    kind = guid_source(guid)
+    if kind == "xmltv":
+        return "xmltv:" + guid.split(":", 2)[1]
+    return kind
+
+
+def _channel_guide(vcn: str) -> str:
+    """The guide a channel takes its listings from now. Unlinked means Plex."""
+    r = db.one("SELECT s.id sid, s.kind kind FROM channels c "
+               "JOIN guide_channels g ON g.id = c.guide_channel_id "
+               "JOIN guide_sources s ON s.id = g.source_id WHERE c.vcn = ?", (vcn,))
+    if not r:
+        return "plex"
+    return f"xmltv:{r['sid']}" if r["kind"] == "xmltv" else r["kind"]
 
 
 def guide_changed(rule) -> bool:
-    """Whether the guide behind a pass's channels is no longer the one it booked
-    from: a channel moved to another guide source, or what airs there now comes
-    from a different kind of guide than what the pass booked. A house that never
-    changed guide never answers yes, so nothing here widens a Plex house."""
+    """Whether a pass's channels now use a different guide than the one it
+    booked from. Linked is not changed: an XMLTV house links every channel, so
+    only a different guide counts (another XMLTV source, SD, or Plex). A house
+    that never changed guide never answers yes, so nothing here widens it."""
     seen, old = _booked_from(rule)
     if not seen or not old:
         return False
-    marks = ",".join("?" * len(seen))
-    if db.one(f"SELECT 1 FROM channels WHERE vcn IN ({marks}) "
-              "AND guide_channel_id IS NOT NULL LIMIT 1", tuple(seen)):
+    if any(_channel_guide(v) not in old for v in seen):
         return True
-    now = {guid_source(r["program_guid"]) for r in db.query(
+    marks = ",".join("?" * len(seen))
+    return any(_guide_of(r["program_guid"]) not in old for r in db.query(
         f"SELECT DISTINCT program_guid FROM airings WHERE channel_vcn IN ({marks}) "
-        "AND begins_at > ?", (*seen, _now()))}
-    return bool(now - old)
+        "AND begins_at > ?", (*seen, _now())))
 
 
 def match_airings(rule, horizon_days: int = 30, program_guid: str | None = None,

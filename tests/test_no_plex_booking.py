@@ -18,6 +18,17 @@ def _xmltv(aid="x1", vcn="5.1", title="Quiz Night", at=None, key="s1"):
     return row
 
 
+def _link(vcn, source_id, kind="xmltv"):
+    """A guide source and a guide channel, and the tuner channel linked to it."""
+    with db.tx() as c:
+        c.execute("INSERT OR IGNORE INTO guide_sources (id, kind, name, settings, "
+                  "enabled, added_at) VALUES (?, ?, 'G', '{}', 1, 0)", (source_id, kind))
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name) VALUES (?, ?, 'G')",
+                  (source_id, f"ch{source_id}{vcn}"))
+        gid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+        c.execute("UPDATE channels SET guide_channel_id = ? WHERE vcn = ?", (gid, vcn))
+
+
 def _series_pass(title="Quiz Night", recorder_name="couchelephant", **extra):
     with db.tx() as c:
         c.execute("INSERT INTO passes (kind, series_title, series_guid, uid, recorder, "
@@ -73,8 +84,7 @@ def test_a_pass_with_no_airing_for_14_days_gets_a_notice(no_plex, tuner):
     p = _series_pass()
     recorder.book(old, "pass", pass_id=p["id"], pass_uid=p["uid"])
     # The channel now takes its guide from another source.
-    with db.tx() as c:
-        c.execute("UPDATE channels SET guide_channel_id = 1 WHERE vcn = '5.1'")
+    _link("5.1", 2)
     passes.run_passes()
     codes = [n["code"] for n in health.open_notices()]
     assert "pass_no_match_after_source_change" in codes
@@ -87,8 +97,7 @@ def test_a_pass_with_no_airing_for_14_days_gets_a_notice(no_plex, tuner):
 
 def test_plex_recorder_is_refused_for_a_non_plex_channel(plex_house, client):
     row = _xmltv("x1", vcn="9.1")
-    with db.tx() as c:
-        c.execute("UPDATE channels SET guide_channel_id = 1 WHERE vcn = '9.1'")
+    _link("9.1", 2)
     before = len(fake_plex.STATE.created)
     r = client.post("/api/record", data={"airing_id": row["id"], "recorder": "plex"})
     assert r.status_code == 400
@@ -98,8 +107,7 @@ def test_plex_recorder_is_refused_for_a_non_plex_channel(plex_house, client):
 
 def test_a_non_plex_series_key_never_reaches_plex(plex_house, client):
     row = _xmltv("x1", vcn="9.1")
-    with db.tx() as c:
-        c.execute("UPDATE channels SET guide_channel_id = 1 WHERE vcn = '9.1'")
+    _link("9.1", 2)
     asked = []
     from app.plex import Plex
     real = Plex.template
@@ -195,3 +203,40 @@ def test_a_rule_for_a_show_not_in_the_guide_waits_with_no_plex(no_plex, tuner, c
     assert r.status_code < 400, r.text
     assert db.one("SELECT recorder FROM passes WHERE series_title = 'Quiz Night'")[
         "recorder"] == "couchelephant"
+
+
+def test_a_pass_on_the_same_xmltv_source_is_not_a_guide_change(no_plex, tuner):
+    old = _xmltv("old", at=int(time.time()) - 20 * 86400, key="old")
+    p = _series_pass()
+    recorder.book(old, "pass", pass_id=p["id"], pass_uid=p["uid"])
+    _link("5.1", 1)                     # linked, but to the guide it booked from
+    # Off-season: a same-show airing under a new key exists on another channel
+    # of the same guide, and the key matches nothing.
+    _airing("odd", "xmltv:1:other", "5.1", int(time.time()) + SOON, title="Ep",
+            show="Quiz Night")
+    with db.tx() as c:
+        c.execute("UPDATE passes SET series_guid = 'xmltv:1:gone' WHERE id = ?", (p["id"],))
+        c.execute("DELETE FROM airings WHERE id = 'odd'")
+    p = db.one("SELECT * FROM passes WHERE id = ?", (p["id"],))
+    assert passes.guide_changed(p) is False
+    passes.run_passes()
+    assert "pass_no_match_after_source_change" not in [
+        n["code"] for n in health.open_notices()]
+
+
+def test_a_pass_that_booked_from_plex_and_now_uses_xmltv_falls_back(no_plex, tuner):
+    old = _airing("old", "plex://old", "5.1", int(time.time()) - 20 * 86400,
+                  title="Old", show="Quiz Night")
+    p = _series_pass()
+    recorder.book(old, "pass", pass_id=p["id"], pass_uid=p["uid"])
+    with db.tx() as c:
+        c.execute("UPDATE passes SET series_guid = 'plex://gone' WHERE id = ?", (p["id"],))
+    _link("5.1", 2)
+    p = db.one("SELECT * FROM passes WHERE id = ?", (p["id"],))
+    assert passes.guide_changed(p) is True
+    passes.run_passes()
+    assert "pass_no_match_after_source_change" in [
+        n["code"] for n in health.open_notices()]
+    _airing("new", "xmltv:2:k", "5.1", int(time.time()) + SOON, title="Ep 9",
+            show="Quiz Night")
+    assert [a["id"] for a in passes.match_airings(p)] == ["new"]
