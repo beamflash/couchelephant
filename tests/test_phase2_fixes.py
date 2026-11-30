@@ -73,20 +73,19 @@ def test_the_apps_sync_in_a_plex_house_still_runs_full_sync(synced, monkeypatch)
     assert calls == [1]
 
 
-# ---- 2. no XMLTV added to a Plex house yet ----
+# ---- 2. XMLTV can be added to a Plex house, and moves nothing ----
 
-def test_a_plex_house_cannot_add_an_xmltv_guide(client, synced, tmp_path):
+def test_a_plex_house_adds_an_xmltv_guide_and_no_plex_channel_moves(client, synced, tmp_path):
     before = db.query("SELECT vcn, guide_channel_id FROM channels ORDER BY vcn")
     r = client.post("/api/guide-sources", data={
         "kind": "xmltv", "name": "Cable", "location": _file(tmp_path)})
-    assert r.status_code == 400
-    assert r.json()["error"] == "Adding a guide to a Plex house comes in a later version."
-    assert db.one("SELECT COUNT(*) c FROM guide_sources WHERE kind = 'xmltv'")["c"] == 0
+    assert r.status_code == 200, r.text
+    assert db.one("SELECT COUNT(*) c FROM guide_sources WHERE kind = 'xmltv'")["c"] == 1
     assert db.query("SELECT vcn, guide_channel_id FROM channels ORDER BY vcn") == before
 
 
-def test_a_plex_house_settings_has_no_add_xmltv_button(client, synced):
-    assert 'id="gsrcadd"' not in client.get("/settings").text
+def test_a_plex_house_settings_has_the_add_xmltv_button(client, synced):
+    assert 'id="gsrcadd"' in client.get("/settings").text
 
 
 def test_a_no_plex_house_still_adds_xmltv(client, no_plex, tmp_path):

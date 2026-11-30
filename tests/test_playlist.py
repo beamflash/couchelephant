@@ -147,11 +147,11 @@ def test_refresh_writes_channels_without_plex(no_plex):
     assert db.one("SELECT last_ok_at FROM playlists WHERE id = ?", (pid,))["last_ok_at"]
 
 
-def test_a_plex_house_gets_no_channels_rows():
+def test_a_plex_house_gets_its_playlist_channels():
     assert db.get_setting("plex_url") and db.get_setting("plex_token")
     pid = _add()
     playlist.refresh(pid)
-    assert db.one("SELECT count(*) AS n FROM channels")["n"] == 0
+    assert db.one("SELECT count(*) AS n FROM channels WHERE made_by = 'm3u'")["n"] == 5
     assert len(_entries(pid)) == 5
 
 

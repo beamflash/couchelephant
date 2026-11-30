@@ -49,7 +49,7 @@ from .. import (
     tls,
     tuner,
 )
-from ..guides import HIDDEN_OFF, SHOWN, plex_set_up, shown_ch
+from ..guides import HIDDEN_OFF, SHOWN, no_guide, plex_set_up, shown_ch
 from . import guide as guide_routes
 from . import passes as pass_routes
 from . import record
@@ -807,8 +807,8 @@ def tv_guide(request: Request, hours: int = GUIDE_HOURS, tab: str = ""):
     stars = guide_routes.favorite_vcns()
     skip = _unwatchable()
     booked = _booked_slots(now)
-    chans = db.query("SELECT vcn, call_sign, title, logo_path FROM channels "
-                     "WHERE " + shown_ch("channels."))
+    chans = db.query("SELECT vcn, call_sign, title, logo_path, guide_channel_id, made_by, identifier "
+                     "FROM channels WHERE " + shown_ch("channels."))
     rows = db.query(
         """SELECT a.id, a.channel_vcn, a.begins_at, a.ends_at, a.premiere,
                   COALESCE(a.drm, 0) AS drm, p.title, p.grandparent_title, p.section
@@ -833,9 +833,13 @@ def tv_guide(request: Request, hours: int = GUIDE_HOURS, tab: str = ""):
                 "recording": booked.get((c["vcn"], r["begins_at"])),
                 "recordable": not r["drm"] and c["vcn"] not in skip,
             })
-        if mine:
+        bare = no_guide(c)
+        # A channel with no guide has no programmes, but it still plays and
+        # records by time, so it stays in the grid. A tab narrows by what is
+        # on, which it has none of.
+        if mine or (bare and not tabfrags):
             out.append({"channel": _channel(request, c["vcn"], c["title"] or c["call_sign"]),
-                        "watchable": c["vcn"] not in skip,
+                        "watchable": c["vcn"] not in skip, "no_guide": bare,
                         "favorite": c["vcn"] in stars, "programs": mine})
     return {"ok": True, "now": now, "start": now, "end": until, "channels": out}
 

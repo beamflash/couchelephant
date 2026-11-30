@@ -399,13 +399,10 @@ def _in_use(c, vcn):
 
 
 def _write_channels(playlist_id):
-    """Channel rows for the enabled entries. A Plex house keeps Plex's own
-    channels and gets none from a playlist. `hidden` is the person's choice:
-    it is never written here. A playlist that is off is hidden by the
+    """Channel rows for the enabled entries, in a Plex house too: Plex's own
+    rows are never touched (the upsert only changes a row it made).
+    `hidden` is the person's choice: it is never written here. A playlist that is off is hidden by the
     listings' own test, so nothing is rewritten when it goes off or comes back."""
-    from .guides import plex_set_up
-    if plex_set_up():
-        return
     now = int(time.time())
     with db.tx() as c:
         rows = c.execute("SELECT * FROM playlist_channels WHERE playlist_id = ? "

@@ -1,6 +1,7 @@
 """Recording one broadcast, and the pieces a pass shares with it:
 Plex's templates, their settings, and making a pass."""
 import asyncio
+import datetime
 import time
 import urllib.parse
 import uuid
@@ -9,9 +10,9 @@ from fastapi import APIRouter, Form
 from fastapi.responses import JSONResponse
 
 from .. import db, folders, passes, recorder, smartfilter, sync, tuner
-from ..guides import HIDDEN_OFF, SHOWN, plex_set_up, shown_ch
+from ..guides import HIDDEN_OFF, SHOWN, plex_guided, plex_set_up, shown_ch
 from ..plex import PlexError
-from ._shared import plex_session
+from ._shared import plex_session, tz
 
 router = APIRouter()
 
@@ -466,6 +467,68 @@ async def api_record(airing_id: str = Form(...), template: int = Form(0),
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=500)
     return JSONResponse({"ok": True, "message": "Recording scheduled."})
+
+
+# A stretch booked by hand is one sitting, not a season.
+MANUAL_MAX_SECONDS = 12 * 3600
+MANUAL_PAST_SLACK = 60
+
+
+def _when(text: str) -> int | None:
+    """Epoch seconds, or a browser's date-and-time box ("2026-12-01T20:00") in
+    the house's own zone."""
+    text = (text or "").strip()
+    if text.isascii() and text.isdigit():
+        return int(text)
+    try:
+        return int(datetime.datetime.fromisoformat(text).replace(tzinfo=tz()).timestamp())
+    except ValueError:
+        return None
+
+
+def _bad(message: str):
+    return JSONResponse({"ok": False, "error": message}, status_code=400)
+
+
+@router.post("/api/record/manual")
+async def api_record_manual(vcn: str = Form(...), starts_at: str = Form(...),
+                            stops_at: str = Form(...), title: str = Form("")):
+    """Record a channel from one time to another. For a channel with no guide,
+    or any channel CouchElephant records. Plex's own channels are booked from
+    the guide."""
+    if passes.dry_run_on():
+        return _bad("Preview mode is on. Turn it off in Settings to record.")
+    start, stop = _when(starts_at), _when(stops_at)
+    if start is None or stop is None:
+        return _bad("Give the start and the end as a date and time.")
+    now = int(time.time())
+    if stop <= start:
+        return _bad("It has to end after it starts.")
+    if stop - start > MANUAL_MAX_SECONDS:
+        return _bad("One recording by time can run up to 12 hours.")
+    if start < now - MANUAL_PAST_SLACK or stop <= now:
+        return _bad("That time has already gone by.")
+    ch = db.one("SELECT vcn, title, call_sign, made_by, identifier, guide_channel_id FROM channels "
+                "WHERE vcn = ? AND " + shown_ch("channels."), (vcn.strip(),))
+    if not ch:
+        return _bad("No such channel.")
+    if not ch["guide_channel_id"] and plex_guided(ch):
+        return _bad("Plex records this channel. Book it from the guide.")
+    if recorder_off():
+        return recorder_off()
+    try:
+        tuner.check(ch["vcn"])
+    except tuner.TunerError as e:
+        return _bad(str(e))
+    name = (title or "").strip()[:120] or f"Channel {ch['vcn']}"
+    rec_id = await asyncio.to_thread(
+        recorder.book_by_time, ch["vcn"], start, stop,
+        name, ch["title"] or ch["call_sign"])
+    out = {"ok": True, "id": rec_id, "message": "CouchElephant will record this."}
+    warning = folders.booking_warning(recorder.get(rec_id))
+    if warning:
+        out["warning"] = warning
+    return JSONResponse(out)
 
 
 @router.post("/api/record/cancel")

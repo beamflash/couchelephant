@@ -46,6 +46,18 @@ HIDDEN_CH = ("(a.channel_vcn IS NULL OR a.channel_vcn NOT IN "
 SHOWN = HIDDEN_OFF + " AND " + HIDDEN_CH
 
 
+def plex_guided(ch) -> bool:
+    """A channel Plex maps: a Plex house, a row Plex gave its own key, and not
+    a playlist's. Everything else is CouchElephant's."""
+    return bool(plex_set_up() and ch["made_by"] != "m3u" and ch["identifier"])
+
+
+def no_guide(ch) -> bool:
+    """A channel with no guide to show: not linked to one, and not one Plex
+    guides. Such a row can still be watched and recorded by time."""
+    return not ch["guide_channel_id"] and not plex_guided(ch)
+
+
 class Busy(Exception):
     """A guide run is already going."""
 

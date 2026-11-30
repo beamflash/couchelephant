@@ -419,9 +419,6 @@ def guide_source_add(request: Request, kind: str = Form("xmltv"), name: str = Fo
         return no
     if kind != "xmltv":
         return _no("Only XMLTV guides can be added here.")
-    # TODO(Task 18): allow this in a Plex house once cancel-and-rebook exists.
-    if guides.plex_set_up():
-        return _no("Adding a guide to a Plex house comes in a later version.")
     try:
         hrs = _int_in(hours, 1, 168, "Refresh hours", 12)
         off = _int_in(offset_hours, -24, 24, "The time fix", 0)
@@ -587,9 +584,6 @@ def playlist_add(request: Request, name: str = Form(""), location: str = Form(""
                  number_start: str = Form(""), number_from_name: str = Form("0")):
     if (no := _admin_only(request)):
         return no
-    # TODO(Task 18): allow this in a Plex house once cancel-and-rebook exists.
-    if guides.plex_set_up():
-        return _no("Adding a playlist to a Plex house comes in a later version.")
     if not location.strip():
         return _no("A playlist needs a web address or a file path.")
     try:

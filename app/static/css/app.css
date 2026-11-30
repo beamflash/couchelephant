@@ -226,6 +226,10 @@ tr:hover td{background:var(--panel2)}
 .glane{position:relative;height:var(--rowh)}
 /* No overflow:hidden here. It would make the block its own scroll container,
    which stops the sticky label below from tracking the guide's scrollport. */
+.gnoguide{position:sticky;left:0;display:flex;align-items:center;gap:8px;height:100%;
+  padding:0 10px;color:var(--dim)}
+.gng-form{display:flex;align-items:center;gap:6px}
+.gng-form input{width:11em}
 .gprog{position:absolute;top:4px;bottom:4px;padding:0;cursor:pointer;
   background:var(--panel2);border:1px solid var(--line);border-radius:5px;
   display:flex;flex-direction:column;justify-content:center}

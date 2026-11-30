@@ -42,12 +42,11 @@ def test_a_bad_location_is_a_plain_400_and_saves_nothing(client, no_plex, tmp_pa
     assert db.query("SELECT * FROM tuner_boxes WHERE kind = 'm3u'") == []
 
 
-def test_a_plex_house_cannot_add_one(client, plex_url):
+def test_a_plex_house_can_add_one(client, plex_url):
     r = _add(client)
-    assert r.status_code == 400
-    assert r.json()["error"] == "Adding a playlist to a Plex house comes in a later version."
-    assert db.query("SELECT * FROM playlists") == []
-    assert "Add a playlist" not in client.get("/partial/settings").text
+    assert r.status_code == 200, r.text
+    assert len(db.query("SELECT * FROM playlists")) == 1
+    assert "Add a playlist" in client.get("/partial/settings").text
 
 
 def test_admin_only(client, no_plex, monkeypatch):
@@ -170,10 +169,9 @@ def test_a_due_playlist_is_refreshed_by_the_guide_loop(client, no_plex):
     assert db.one("SELECT COUNT(*) AS n FROM playlist_channels")["n"] == 5
 
 
-def test_a_plex_house_settings_has_no_playlist_words(client, plex_url):
+def test_a_plex_house_settings_has_the_playlist_block(client, plex_url):
     html = client.get("/partial/settings").text
-    for word in ("Playlists", "No playlist yet", "preferkind", "plstlist"):
-        assert word not in html, word
+    assert "plstlist" in html and "plstadd" in html
 
 
 def test_a_no_plex_house_settings_has_the_playlist_block(client, no_plex):

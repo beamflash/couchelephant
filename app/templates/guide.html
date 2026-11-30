@@ -416,8 +416,51 @@
     col.className = 'gchcol';
     col.appendChild(label); col.appendChild(star);
     row.appendChild(col); row.appendChild(lane); rowsEl.appendChild(row);
+    if (c.no_guide) noGuide(c, lane);
     rowByVcn[c.vcn] = lane;
     channels.push(c);
+  }
+
+  // A channel with no guide: a plain row that says so, can be watched from
+  // its number, and can be recorded for a stretch of time.
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function stamp(d) {
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + 'T' +
+           two(d.getHours()) + ':' + two(d.getMinutes());
+  }
+  function noGuide(c, lane) {
+    var box = document.createElement('div');
+    box.className = 'gnoguide';
+    var t = document.createElement('span');
+    t.className = 'gng-t';
+    t.textContent = 'No guide';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gng-rec';
+    btn.textContent = 'Record by time';
+    var f = document.createElement('form');
+    f.className = 'gng-form';
+    f.hidden = true;
+    f.innerHTML = '<input name="title" placeholder="Title" aria-label="Title" maxlength="120">' +
+      '<input type="datetime-local" name="starts_at" aria-label="Starts" required>' +
+      '<input type="datetime-local" name="stops_at" aria-label="Ends" required>' +
+      '<button type="submit" class="primary">Record</button><span class="gng-msg"></span>';
+    var now = new Date(); now.setSeconds(0, 0);
+    f.starts_at.value = stamp(now);
+    f.stops_at.value = stamp(new Date(now.getTime() + 3600000));
+    btn.addEventListener('click', function () { f.hidden = !f.hidden; });
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var msg = f.querySelector('.gng-msg');
+      var body = new URLSearchParams({vcn: c.vcn, title: f.title.value,
+                                      starts_at: f.starts_at.value, stops_at: f.stops_at.value});
+      fetch('/api/record/manual', {method: 'POST', body: body})
+        .then(function (r) { return r.json(); })
+        .then(function (d) { msg.textContent = d.ok ? 'Booked.' : (d.error || 'Could not book that.'); })
+        .catch(function () { msg.textContent = 'Could not book that.'; });
+    });
+    box.appendChild(t); box.appendChild(btn); box.appendChild(f);
+    lane.appendChild(box);
   }
 
   function place(a) {

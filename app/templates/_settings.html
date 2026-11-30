@@ -324,8 +324,6 @@
         <div class="setblock" id="gsources" data-find="guide sources remove xmltv">
           <h3>Guide sources</h3>
           <div id="gsrclist" class="tunerlist"></div>
-          {# TODO(Task 18): offer this in a Plex house once cancel-and-rebook exists. #}
-          {% if not plex %}
           <div class="field" data-find="add xmltv guide url file">
             <label for="gsrcloc">Add an XMLTV guide</label>
             <div class="row">
@@ -339,15 +337,11 @@
             </div>
             <span class="help">Refresh hours, then a time fix in hours for a file whose times are off.</span>
           </div>
-          {% endif %}
           <span class="help bad" id="gsrcerr"></span>
         </div>
-        {% if not plex %}
         <div class="setblock" id="playlists" data-find="playlists m3u iptv channels groups remove">
           <h3>Playlists</h3>
           <div id="plstlist" class="tunerlist"></div>
-          {# TODO(Task 18): offer this in a Plex house once cancel-and-rebook exists. #}
-          {% if not plex %}
           <div class="field" data-find="add playlist m3u iptv url file">
             <label for="plstloc">Add a playlist (M3U)</label>
             <div class="row">
@@ -362,10 +356,8 @@
             <span class="help">Streams at once (most providers allow one or two), then refresh hours.
               A long playlist starts with every channel off. Pick the groups you want after it is added.</span>
           </div>
-          {% endif %}
           <span class="help bad" id="plsterr"></span>
         </div>
-        {% endif %}
         {% include "_confirm_remove.html" %}
         <h2>Looking past the {{ 'Plex ' if plex }}guide</h2>
         <p class="dim">

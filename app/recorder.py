@@ -1093,6 +1093,25 @@ def book(airing, source: str = "manual", pass_id: int | None = None,
     return rec_id
 
 
+def book_by_time(vcn: str, starts_at: int, stops_at: int, title: str,
+                 channel_title: str | None = None) -> int:
+    """Schedule a channel for a stretch of time, with no guide behind it. The
+    times are the person's own, so no padding is added. Answers the row id."""
+    now = int(time.time())
+    with db.tx() as c:
+        cur = c.execute(
+            """INSERT INTO recordings
+               (uid, kind, state, title, channel_vcn, channel_title, begins_at,
+                ends_at, starts_at, stops_at, source, created_at, updated_at)
+               VALUES (?, 'recording', 'scheduled', ?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?)""",
+            (uuid.uuid4().hex, title, str(vcn), channel_title, starts_at, stops_at,
+             starts_at, stops_at, now, now))
+        rec_id = cur.lastrowid
+    from . import folders
+    folders.on_booked(rec_id)
+    return rec_id
+
+
 def cancel(rec_id: int) -> None:
     """Stop it if it is running, and remove the row and everything it wrote."""
     rec = get(rec_id)

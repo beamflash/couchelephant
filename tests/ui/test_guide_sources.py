@@ -6,7 +6,6 @@ from tests import fake_xmltv as fx
 
 
 def test_add_an_xmltv_source_and_see_its_last_result(page, no_plex, tmp_path):
-    # Adding a guide to a Plex house waits for Task 18, so this is a no-Plex house.
     now = int(time.time())
     path = fx.write(str(tmp_path / "g.xml"), fx.channel("a.us", "Alpha")
                     + fx.programme("a.us", now + 3600, now + 7200, "Show"))

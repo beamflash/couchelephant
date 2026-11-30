@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .. import db, filters, passes, recorder, smartfilter
-from ..guides import SHOWN, shown_ch
+from ..guides import SHOWN, no_guide, shown_ch
 from . import record
 from ._shared import _logo_map, page, templates, tz
 
@@ -138,7 +138,8 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
     if len(shown) > MAX_VCNS or any(len(v) > MAX_VCN_CHARS for v in shown) \
             or chlimit > MAX_VCNS:
         raise HTTPException(400, "too many channels asked for")
-    csql = ["SELECT vcn, call_sign, logo_path FROM channels WHERE vcn IS NOT NULL "
+    csql = ["SELECT vcn, call_sign, logo_path, guide_channel_id, made_by, identifier FROM channels "
+            "WHERE vcn IS NOT NULL "
             "AND " + shown_ch("channels.")]
     cargs = []
     if channel:
@@ -177,7 +178,8 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
     vcns = [r["vcn"] for r in crows]
     stars = favorite_vcns()
     channels = [{"vcn": r["vcn"], "call_sign": r["call_sign"] or "",
-                 "logo": bool(r["logo_path"]), "favorite": r["vcn"] in stars}
+                 "logo": bool(r["logo_path"]), "favorite": r["vcn"] in stars,
+                 "no_guide": no_guide(r)}
                 for r in crows]
 
     ours = {r["airing_id"] for r in db.query("SELECT airing_id FROM our_grabs")}

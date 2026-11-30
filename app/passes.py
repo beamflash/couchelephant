@@ -285,6 +285,42 @@ def _language_rank(row, preferred: str) -> int:
     return 0 if lang == preferred else (1 if lang is None else 2)
 
 
+def _kind_rank(vcn) -> int:
+    """0 for the kind of tuner the house prefers (a box or a playlist), else 1.
+    Only a tie-breaker between the same station on two kinds."""
+    want = db.get_setting("prefer_kind") or ""
+    if want not in ("hdhr", "iptv"):
+        return 0
+    row = db.one("SELECT made_by FROM channels WHERE vcn = ?", (vcn,))
+    kind = "iptv" if row and row["made_by"] == "m3u" else "hdhr"
+    return 0 if kind == want else 1
+
+
+def _same_station(airings: list) -> list:
+    """Drop the extra rows of one station carried on a box and a playlist: the
+    channels linked to the same guide channel are one game, booked on the kind
+    the house prefers (the lower number when it has no preference)."""
+    vcns = {a["channel_vcn"] for a in airings}
+    if len(vcns) < 2:
+        return airings
+    marks = ",".join("?" * len(vcns))
+    link = {r["vcn"]: r["guide_channel_id"] for r in db.query(
+        f"SELECT vcn, guide_channel_id FROM channels WHERE guide_channel_id IS NOT NULL "
+        f"AND vcn IN ({marks})", tuple(vcns))}
+    keep = {}
+    for v in sorted(link, key=lambda v: (_kind_rank(v), _vcn_order(v))):
+        keep.setdefault(link[v], v)
+    drop = {v for v, g in link.items() if keep[g] != v}
+    return [a for a in airings if a["channel_vcn"] not in drop] or airings
+
+
+def _vcn_order(vcn):
+    try:
+        return (0, float(vcn), "")
+    except (TypeError, ValueError):
+        return (1, 0.0, str(vcn))
+
+
 def choose_airing(airings: list, preferred: str | None = None) -> tuple[dict | None, str]:
     """Pick one broadcast of a game, and say why. Returns (row, reason).
 
@@ -293,7 +329,7 @@ def choose_airing(airings: list, preferred: str | None = None) -> tuple[dict | N
     else the earliest) applies inside that group. Another language is still
     chosen when it is the only one, so the game is never lost.
     """
-    usable = [a for a in airings if not a["drm"]]
+    usable = _same_station([a for a in airings if not a["drm"]])
     if not usable:
         return None, "every airing is DRM encrypted and cannot be recorded"
     if preferred:
@@ -481,6 +517,7 @@ def choose_airings(airings: list, mode: str = "one",
     SAME_GAME_WINDOW of it. A replay on another channel the next day is not
     another broadcast of the game, and would only cost a tuner and disk.
     """
+    airings = _same_station(airings)
     pick, why = choose_airing(airings, preferred)
     if mode not in ("preferred", "any") or not pick:
         return [(pick, why)], False
@@ -612,6 +649,16 @@ def already_handled(program_guid, read_at: int | None = None,
            LIMIT 1""", (*guids, *extra))
     if hit:
         return f"Plex already has it ({hit['status']})"
+    # A channel moved off Plex can hold a Plex booking the new guide could not
+    # match. Another guide's listing of the same slot must not book it again.
+    moved = db.one(
+        """SELECT 1 FROM our_grabs o JOIN airings a ON a.channel_vcn = o.channel_vcn
+           AND ABS(a.begins_at - o.begins_at) <= 300
+           WHERE a.program_guid IN (""" + marks + """) AND a.program_guid NOT LIKE 'plex://%'
+             AND o.program_guid LIKE 'plex://%'""" + on + """ LIMIT 1""",
+        (*guids, *((channel,) if channel else ())))
+    if moved:
+        return "already booked in Plex"
     return None
 
 
