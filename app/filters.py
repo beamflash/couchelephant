@@ -9,7 +9,8 @@ from .guides import HIDDEN_OFF, SHOWN
 
 # A programme counts only while some showing of it is on a channel not hidden.
 ON_SHOWN_CHANNEL = ("EXISTS (SELECT 1 FROM airings a WHERE a.program_guid = p.guid AND "
-                    "a.channel_vcn NOT IN (SELECT vcn FROM channels WHERE COALESCE(hidden, 0) = 1))")
+                    "(a.channel_vcn IS NULL OR a.channel_vcn NOT IN "
+                    "(SELECT vcn FROM channels WHERE COALESCE(hidden, 0) = 1)))")
 
 FLAGS = [
     ("live", "Live broadcast", "a.premiere = 1"),

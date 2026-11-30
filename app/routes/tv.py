@@ -1499,7 +1499,7 @@ async def tv_record_move(airing_id: str = Form(...),
     broadcast the other already has. So it is cancelled, then booked, and if
     the booking fails the reply says the recording is now not set at all.
     """
-    row = record._airing_row(airing_id)
+    row = record._airing_row(airing_id, booked=True)
     if not row:
         return JSONResponse({"ok": False, "error":
                              "That broadcast is no longer in the guide."}, status_code=404)

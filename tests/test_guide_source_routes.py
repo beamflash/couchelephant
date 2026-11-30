@@ -301,3 +301,29 @@ def test_a_pipe_is_not_a_guide_file(client, no_plex, tmp_path):
     os.mkfifo(fifo)
     r = client.post("/api/guide-sources", data={"kind": "xmltv", "location": fifo})
     assert r.status_code == 400 and "not a file" in r.text
+
+
+def test_a_booking_on_a_channel_hidden_later_can_still_be_handed_over(
+        client, no_plex, tmp_path, tuner):
+    _, aid = _on_air(client, tmp_path)
+    row = record._airing_row(aid)
+    assert row is not None
+    client.post("/api/channels/7.1", data={"hidden": "1"})
+    assert record._airing_row(aid) is None, "no new booking from a hidden channel"
+    assert record._airing_row(aid, booked=True) is not None
+    r = client.post("/api/tv/record/move", data={"airing_id": aid,
+                                                 "recorder": "couchelephant"})
+    assert r.status_code != 404, r.text
+
+
+def test_hiding_one_channel_keeps_airings_with_no_channel(client, no_plex, tmp_path):
+    sid, _ = _on_air(client, tmp_path)
+    guid = keys.make_xmltv(sid, "nochan")
+    with db.tx() as c:
+        c.execute("INSERT INTO programs (guid, title, section, source_id) "
+                  "VALUES (?, 'Orphan Show', 'shows', ?)", (guid, sid))
+        c.execute("INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, "
+                  "drm) VALUES (?, ?, NULL, ?, ?, 0)", (guid + "#x", guid, NOW + H, NOW + 2 * H))
+    client.post("/api/channels/7.1", data={"hidden": "1"})
+    assert [r["id"] for r in guide_routes._airings_query("", "", 0, "Orphan", 0, 10)] \
+        == [guid + "#x"]

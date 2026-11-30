@@ -9,7 +9,7 @@ from fastapi import APIRouter, Form
 from fastapi.responses import JSONResponse
 
 from .. import db, folders, passes, recorder, smartfilter, sync, tuner
-from ..guides import SHOWN, plex_set_up
+from ..guides import HIDDEN_OFF, SHOWN, plex_set_up
 from ..plex import PlexError
 from ._shared import plex_session
 
@@ -195,11 +195,13 @@ def recorder_off():
     return None
 
 
-def _airing_row(airing_id):
+def _airing_row(airing_id, booked=False):
+    """One broadcast. A booking that already exists (booked=True) is still
+    found on a channel hidden since, like a pass is."""
     return db.one(
         """SELECT a.*, p.rating_key, p.title, p.grandparent_title, p.teams
            FROM airings a JOIN programs p ON p.guid = a.program_guid
-           WHERE a.id = ? AND """ + SHOWN, (airing_id,))
+           WHERE a.id = ? AND """ + (HIDDEN_OFF if booked else SHOWN), (airing_id,))
 
 
 @router.get("/api/record/options")
