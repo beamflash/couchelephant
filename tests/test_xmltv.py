@@ -9,11 +9,19 @@ import time
 import pytest
 
 from app import db, guides
-from app.guides import xmltv
+from app.guides import linking, xmltv
 from tests import fake_xmltv as fx
 
 NOW = int(time.time())
 H = 3600
+
+
+@pytest.fixture(autouse=True)
+def _no_plex():
+    """Reading a guide and linking channels by rule is a no-Plex house's job:
+    a Plex house's channels are never linked by a rule (tests/test_mixed_house.py)."""
+    db.set_setting("plex_url", "")
+    db.set_setting("plex_token", "")
 
 
 def _source(location="", **settings):
@@ -272,11 +280,19 @@ def test_a_file_that_drops_a_show_loses_it(tmp_path):
     assert db.one("SELECT COUNT(*) n FROM programs WHERE source_id = ?", (sid,))["n"] == 1
 
 
-def test_a_plex_sync_leaves_xmltv_airings_alone(tmp_path):
+def test_a_plex_sync_leaves_xmltv_airings_alone(tmp_path, plex_url):
     from app import sync
+    # A Plex house: the person links the channel by hand, no rule does.
+    db.set_setting("plex_url", plex_url)
+    db.set_setting("plex_token", "test-token")
     _tuner("5.1", tvg_id="kctv.us")
     sid = _source(str(_small(tmp_path)))
     assert _run(sid)[0]
+    assert db.one("SELECT COUNT(*) n FROM airings")["n"] == 0
+    gid = db.one("SELECT id FROM guide_channels WHERE ext_id = 'kctv.us'")["id"]
+    linking.set_link("5.1", gid)
+    assert _run(sid)[0]
+    assert db.one("SELECT COUNT(*) n FROM airings")["n"] == 2
 
     class Empty:
         def section_all(self, *a, **k):

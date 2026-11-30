@@ -135,9 +135,15 @@ def rebook_off_plex(vcn: str) -> dict:
                         still = plex.subscription_exists(g["subscription"])
                     except Exception:  # noqa: BLE001
                         still = None
-                    if still is not False:
+                    if still is True:
+                        # Plex kept it: ours would be a second one.
                         if not had:
                             recorder.cancel(rec_id)
+                        held += 1
+                        continue
+                    if still is None:
+                        # Cannot tell. A duplicate is better than none; the
+                        # next sync settles it. Tried again at the next run.
                         held += 1
                         continue
             passes.forget(g["airing_id"])
@@ -153,24 +159,42 @@ def rebook_off_plex(vcn: str) -> dict:
     return {"moved": moved, "unmatched": unmatched, "held": held}
 
 
+def _waiting(e) -> bool:
+    return bool(e["unmatched"] or e["held"])
+
+
 def _notice(vcn, moved, unmatched, held, now) -> None:
-    """Tell the person what the moves did, every channel in one notice. It
-    stays until they dismiss it; a move after that starts a fresh one."""
+    """Tell the person what the moves did, every channel in one notice. The
+    counts follow the real state: a waiting one that passes drops out, and a
+    notice with nothing left to say closes. A dismissed notice comes back only
+    when its counts change."""
     from .. import health
-    old = db.one("SELECT dismissed_at, resolved_at FROM notices WHERE code = ?",
+    row = db.one("SELECT dismissed_at, resolved_at FROM notices WHERE code = ?",
                  ("rebooked_off_plex",))
-    fresh = not old or old["dismissed_at"] or old["resolved_at"]
-    log_ = {} if fresh else (db.unjs(db.get_setting(_LOG), {}) or {})
+    shut = bool(row and (row["dismissed_at"] or row["resolved_at"]))
+    before = db.unjs(db.get_setting(_LOG), {}) or {}
+    log_ = {v: dict(e) for v, e in before.items()}
     prev = log_.get(vcn, {})
     log_[vcn] = {"moved": prev.get("moved", 0) + moved, "unmatched": unmatched, "held": held}
     if not (log_[vcn]["moved"] or unmatched or held):
         log_.pop(vcn)
+    if log_ == before:
+        if not log_ and not shut and row is not None:
+            health.record([], now, owns=frozenset(("rebooked_off_plex",)))
+        return
+    if shut or row is None:
+        # Back after a dismissal: what was already told stays told, except
+        # what is still waiting.
+        log_ = {v: e for v, e in log_.items() if v == vcn or _waiting(e)}
     db.set_setting(_LOG, db.js(log_))
     if not log_:
+        health.record([], now, owns=frozenset(("rebooked_off_plex",)))
         return
     lines = []
     for v, e in log_.items():
-        row = db.one("SELECT COALESCE(title, call_sign, vcn) n FROM channels WHERE vcn = ?", (v,))
+        r = db.one("SELECT COALESCE(title, call_sign, vcn) n FROM channels WHERE vcn = ?", (v,))
+        name = (r["n"] if r else "") or ""
+        label = name if name.startswith(v) else f"{v} {name}".strip()
         bits = []
         if e["moved"]:
             bits.append(f"{e['moved']} upcoming recording{'s' if e['moved'] != 1 else ''} "
@@ -181,8 +205,6 @@ def _notice(vcn, moved, unmatched, held, now) -> None:
         if e["held"]:
             bits.append(f"{e['held']} left with Plex because Plex could not be reached "
                         "or CouchElephant could not book it, tried again at each guide refresh")
-        name = (row["n"] if row else "") or ""
-        label = name if name.startswith(v) else f"{v} {name}".strip()
         lines.append(f"{label}: " + ", ".join(bits))
     with db.tx() as c:
         c.execute("UPDATE notices SET dismissed_at = NULL WHERE code = 'rebooked_off_plex'")

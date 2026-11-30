@@ -1527,6 +1527,23 @@ def _handle_pick(p, plex, dry, results, read_at, label, airings, pick, reason, c
                         "channel": pick["channel_vcn"], "begins_at": pick["begins_at"]})
 
 
+def _plex_first(p, allowed: list) -> list:
+    """A pass that records with Plex keeps a game with Plex when Plex lists
+    it: another guide's listing within the same-game window of Plex's is left
+    out, whatever time it starts. A Plex-only house never gets past the first
+    test, so nothing changes there."""
+    if all(str(a["program_guid"]).startswith("plex://") for a in allowed):
+        return allowed
+    if pass_recorder(p) != "plex":
+        return allowed
+    plexable = [a for a in allowed if plex_can_record(a)]
+    if not plexable or len(plexable) == len(allowed):
+        return allowed
+    anchor = min(a["begins_at"] for a in plexable)
+    return [a for a in allowed
+            if a in plexable or abs(a["begins_at"] - anchor) > SAME_GAME_WINDOW]
+
+
 def game_picks(p, preferred: str):
     """What a pass would do with each game, for the run AND the Upcoming panel
     so they cannot disagree.
@@ -1551,6 +1568,7 @@ def game_picks(p, preferred: str):
         if not allowed:
             yield airings, [], None, False
             continue
+        allowed = _plex_first(p, allowed)
         picks, per_channel = choose_airings(allowed, mode, preferred)
         yield airings, allowed, picks, per_channel
 

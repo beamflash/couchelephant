@@ -1167,6 +1167,8 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
     n = 0
     freed = set()
     dvrs = plex.dvrs()
+    plex_vcns = {ch.get("deviceIdentifier") for dvr in dvrs for dev in (dvr.get("Device") or [])
+                 for ch in (dev.get("ChannelMapping") or []) if ch.get("deviceIdentifier")}
     with db.tx() as c:
         for dvr in dvrs:
             for dev in (dvr.get("Device") or []):
@@ -1177,7 +1179,7 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
                     # Plex takes a number a playlist holds: Plex's wins (a
                     # number cannot move), and the playlist's entry is
                     # renumbered below.
-                    freed |= _free_playlist_number(c, vcn)
+                    freed |= _free_playlist_number(c, vcn, plex_vcns)
                     c.execute(
                         "INSERT INTO channels (vcn, identifier, updated_at) VALUES (?,?,?) "
                         "ON CONFLICT(vcn) DO UPDATE SET made_by=NULL, "
@@ -1196,31 +1198,63 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
     return n
 
 
-def _free_playlist_number(c, vcn) -> set:
-    """A playlist channel row sits on a number Plex now maps: let go of it so
-    the Plex row starts clean. Answers the playlists to renumber."""
+def _free_playlist_number(c, vcn, plex_vcns) -> set:
+    """A playlist channel sits on a number Plex now maps. Plex's wins (a
+    number cannot move); the playlist's row is re-keyed to the next free
+    number in its range, with everything that leaned on it, in this one
+    transaction. Answers the playlists touched."""
     row = c.execute("SELECT 1 FROM channels WHERE vcn = ? AND made_by = 'm3u'", (vcn,)).fetchone()
     if not row:
         return set()
-    pids = {r[0] for r in c.execute(
-        "SELECT playlist_id FROM playlist_channels WHERE vcn = ?", (vcn,))}
-    c.execute("UPDATE playlist_channels SET vcn = NULL, number_clash = 1 WHERE vcn = ?", (vcn,))
-    c.execute("DELETE FROM airings WHERE channel_vcn = ? AND program_guid NOT LIKE 'plex://%'",
-              (vcn,))
-    c.execute("DELETE FROM channels WHERE vcn = ?", (vcn,))
-    return pids
+    entries = c.execute("SELECT id, playlist_id FROM playlist_channels WHERE vcn = ?",
+                        (vcn,)).fetchall()
+    pid = entries[0]["playlist_id"] if entries else None
+    pl = c.execute("SELECT * FROM playlists WHERE id = ?", (pid,)).fetchone() if pid else None
+    from . import playlist
+    used = plex_vcns | {r[0] for r in c.execute("SELECT vcn FROM channels")} \
+        | {r[0] for r in c.execute("SELECT vcn FROM playlist_channels WHERE vcn IS NOT NULL")}
+    n = playlist._range_start(pl) if pl else 1000
+    while str(n) in used:
+        n += 1
+    new = str(n)
+    c.execute("UPDATE channels SET vcn = ? WHERE vcn = ?", (new, vcn))
+    c.execute("UPDATE airings SET channel_vcn = ? WHERE channel_vcn = ? "
+              "AND program_guid NOT LIKE 'plex://%'", (new, vcn))
+    c.execute("UPDATE recordings SET channel_vcn = ? WHERE channel_vcn = ?", (new, vcn))
+    c.execute("UPDATE favorite_channels SET vcn = ? WHERE vcn = ?", (new, vcn))
+    c.execute("UPDATE playlist_channels SET vcn = ?, number_clash = 1 WHERE vcn = ?", (new, vcn))
+    for r in c.execute("SELECT id, channels FROM passes WHERE channels IS NOT NULL "
+                       "AND instr(channels, ?) > 0", (vcn,)).fetchall():
+        listed = db.unjs(r["channels"], []) or []
+        c.execute("UPDATE passes SET channels = ? WHERE id = ?",
+                  (db.js([new if v == vcn else v for v in listed]), r["id"]))
+    _tell_number_taken(c, vcn, new)
+    return {r["playlist_id"] for r in entries}
+
+
+def _tell_number_taken(c, old, new) -> None:
+    """A plain notice for the person, one line per channel, kept until they
+    dismiss it."""
+    line = f"Plex took channel {old}. Your playlist channel is now {new}."
+    row = c.execute("SELECT detail, dismissed_at, resolved_at FROM notices "
+                    "WHERE code = 'playlist_number_taken'").fetchone()
+    live = row and not row["dismissed_at"] and not row["resolved_at"]
+    detail = (row["detail"] + " " + line) if live else line
+    c.execute(
+        "INSERT INTO notices (code, severity, title, detail, hint, first_seen, last_seen, "
+        "resolved_at) VALUES ('playlist_number_taken', ?, 'Plex took a channel number', ?, "
+        "'Your settings for it moved with the channel.', ?, ?, NULL) "
+        "ON CONFLICT(code) DO UPDATE SET detail = excluded.detail, last_seen = excluded.last_seen, "
+        "resolved_at = NULL, dismissed_at = NULL, first_seen = CASE WHEN ? THEN "
+        "notices.first_seen ELSE excluded.first_seen END",
+        (health.TIP, detail, _now(), _now(), 1 if live else 0))
 
 
 def _renumber_playlist(pid) -> None:
-    """Give the entries that lost their number a new one, and keep the mark."""
+    """Tidy the playlist's channels after a number moved."""
     from . import playlist
-    clashed = [r["id"] for r in db.query(
-        "SELECT id FROM playlist_channels WHERE playlist_id = ? AND vcn IS NULL", (pid,))]
-    playlist.assign_numbers(pid)
+    playlist._sync_box(pid)
     playlist._write_channels(pid)
-    with db.tx() as c:
-        for i in clashed:
-            c.execute("UPDATE playlist_channels SET number_clash = 1 WHERE id = ?", (i,))
 
 
 KEEP_HISTORY_DAYS = 60

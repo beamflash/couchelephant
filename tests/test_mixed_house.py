@@ -75,8 +75,8 @@ def _grab(vcn="5.1", at=None, key="sub-1"):
     with db.tx() as c:
         c.execute("INSERT INTO our_grabs (airing_id, program_guid, title, channel_vcn, "
                   "begins_at, source, subscription, created_at) VALUES "
-                  "('pg1', 'plex://x', 'Quiz Night', ?, ?, 'manual', ?, ?)",
-                  (vcn, at, key, NOW))
+                  "(?, 'plex://x', 'Quiz Night', ?, ?, 'manual', ?, ?)",
+                  ("pg-" + key, vcn, at, key, NOW))
 
 
 def test_relinking_a_plex_channel_rebooks_with_ce_and_posts_a_notice(
@@ -543,18 +543,13 @@ def test_two_moves_share_one_notice_and_a_new_one_returns_after_dismissal(
         c.execute("INSERT INTO guide_channels (source_id, ext_id, name) "
                   "SELECT source_id, 'other.us', 'Other' FROM guide_channels WHERE id = ?", (gid,))
     gid2 = db.one("SELECT id FROM guide_channels WHERE ext_id = 'other.us'")["id"]
-    _grab(vcn="9.1", at=NOW + 7 * H)
-    with db.tx() as c:
-        c.execute("UPDATE our_grabs SET airing_id = 'pg2', subscription = 'sub-2' "
-                  "WHERE channel_vcn = '9.1'")
+    _grab(vcn="9.1", at=NOW + 7 * H, key="sub-2")
     client.post("/api/channels/9.1", data={"guide_channel_id": str(gid2)})
     d = _note()["detail"]
     assert "5.1" in d and "9.1" in d
     client.post("/api/notices/rebooked_off_plex/dismiss")
     assert not [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"]
     _grab(vcn="5.1", at=NOW + 9 * H, key="sub-3")
-    with db.tx() as c:
-        c.execute("UPDATE our_grabs SET airing_id = 'pg3' WHERE subscription = 'sub-3'")
     client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
     client.post("/api/channels/5.1", data={"guide_channel_id": ""})
     client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
@@ -617,3 +612,135 @@ def test_a_plex_mapping_that_takes_a_playlist_number_wins_and_the_playlist_moves
     assert e["vcn"] != "77.1" and e["c"] == 1                    # the playlist moved, marked
     moved = db.one("SELECT made_by m FROM channels WHERE vcn = ?", (e["vcn"],))
     assert moved["m"] == "m3u"
+
+
+# ======== Fix round 2 ========
+
+def test_a_plex_pass_keeps_its_game_with_plex_when_a_playlist_lists_it_earlier(
+        client, synced, tuner):
+    game = db.one("SELECT a.*, p.title FROM airings a JOIN programs p ON "
+                  "p.guid = a.program_guid WHERE p.teams LIKE '%236%' AND a.begins_at > ? "
+                  "ORDER BY a.begins_at LIMIT 1", (NOW,))
+    gid = _gc()
+    _bare_channel("1000", "m3u")
+    with db.tx() as c:
+        c.execute("UPDATE channels SET guide_channel_id = ? WHERE vcn = '1000'", (gid,))
+        c.execute("UPDATE airings SET premiere = 1 WHERE id = ?", (game["id"],))
+    _airing("pl-early", "xmltv:9:early", "1000", game["begins_at"] - 120, title=game["title"],
+            show="NFL Football")
+    with db.tx() as c:
+        c.execute("UPDATE programs SET teams = (SELECT teams FROM programs WHERE guid = ?) "
+                  "WHERE guid = 'xmltv:9:early'", (game["program_guid"],))
+    with db.tx() as c:
+        c.execute("INSERT INTO passes (kind, team_id, team_name, enabled, created_at) "
+                  "VALUES ('team', 236, 'Kansas City Chiefs', 1, ?)", (NOW,))
+    before = len(fake_plex.STATE.created)
+    passes.run_passes()
+    assert len(fake_plex.STATE.created) == before + 1
+    assert db.one("SELECT COUNT(*) c FROM recordings")["c"] == 0
+
+
+def test_plex_taking_a_playlist_number_moves_the_persons_settings_and_bookings(
+        client, synced, tuner):
+    from app import playlist, sync
+    with db.tx() as c:
+        c.execute("INSERT INTO playlists (id, name, location, added_at) VALUES (1, 'P', 'x', 0)")
+        c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url, vcn, enabled) "
+                  "VALUES (1, 'k', 'Pone', 'http://x.example/1', '77.1', 1)")
+    playlist._write_channels(1)
+    gid = _gc()
+    with db.tx() as c:
+        c.execute("UPDATE channels SET hidden = 1, guide_channel_id = ?, guide_link_by = 'user', "
+                  "prefer = 'iptv', language_override = 'es' WHERE vcn = '77.1'", (gid,))
+        c.execute("INSERT INTO favorite_channels (vcn, added_at) VALUES ('77.1', 0)")
+        c.execute("INSERT INTO passes (kind, series_title, series_guid, uid, recorder, channels, "
+                  "enabled, created_at) VALUES ('series', 'Q', 'Q', 'u-q', 'couchelephant', "
+                  "'[\"77.1\"]', 1, 0)")
+    row = _airing("pl1", "xmltv:9:pl1", "77.1", NOW + 2 * H, title="Quiz", show="Quiz")
+    rec = recorder.book(row, "manual")
+    fake_plex.CHANNELS["77.1"] = ("KNEW", "77.1 KNEW (NBC)", "id-77-1")
+    try:
+        sync.full_sync()
+    finally:
+        fake_plex.CHANNELS.pop("77.1", None)
+    new = db.one("SELECT vcn FROM playlist_channels WHERE ext_key = 'k'")["vcn"]
+    assert new != "77.1"
+    mine = db.one("SELECT * FROM channels WHERE vcn = ?", (new,))
+    assert (mine["hidden"], mine["guide_link_by"], mine["prefer"], mine["language_override"]) \
+        == (1, "user", "iptv", "es") and mine["guide_channel_id"] == gid
+    assert recorder.get(rec)["channel_vcn"] == new
+    assert db.one("SELECT 1 FROM favorite_channels WHERE vcn = ?", (new,))
+    assert not db.one("SELECT 1 FROM favorite_channels WHERE vcn = '77.1'")
+    assert db.unjs(db.one("SELECT channels FROM passes")["channels"]) == [new]
+    plex_row = db.one("SELECT * FROM channels WHERE vcn = '77.1'")
+    assert plex_row["made_by"] is None and not plex_row["hidden"] and not plex_row["guide_channel_id"]
+    assert not db.query("SELECT 1 FROM airings WHERE channel_vcn = '77.1' "
+                        "AND program_guid LIKE 'xmltv:%'")
+    note = [n for n in health.open_notices() if n["code"] == "playlist_number_taken"]
+    assert note and f"Plex took channel 77.1. Your playlist channel is now {new}." in note[0]["detail"]
+
+
+def test_a_delete_that_acted_and_cannot_be_checked_keeps_our_booking(
+        client, synced, tuner, tmp_path, monkeypatch):
+    gid = _moved_setup(client, tmp_path)
+    from app.plex import Plex
+    real = Plex.delete_subscription
+
+    def acts_then_errors(self, key):
+        real(self, key)
+        raise PlexError("timed out", None)
+    monkeypatch.setattr(Plex, "delete_subscription", acts_then_errors)
+    monkeypatch.setattr(Plex, "subscription_exists", lambda self, key: None)
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert db.one("SELECT COUNT(*) c FROM recordings WHERE kind = 'recording'")["c"] == 1
+
+
+def test_the_notice_settles_to_final_counts_and_a_dismissal_holds(
+        client, synced, tuner, tmp_path):
+    at = NOW + 5 * H
+    gid = _moved_setup(client, tmp_path, at=at)
+    _grab(vcn="5.1", at=NOW + 2 * H, key="sub-2")
+    fake_plex.STATE.subscriptions["sub-2"] = {"key": "sub-2"}
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    d = _note()["detail"]
+    assert "moved from Plex" in d and "not in the new guide yet" in d
+    # The waiting one passes without a match: final counts, no waiting words.
+    with db.tx() as c:
+        c.execute("UPDATE our_grabs SET begins_at = ? WHERE subscription = 'sub-1'", (NOW - 10,))
+    linking.retry_moves()
+    d = _note()["detail"]
+    assert "moved from Plex" in d and "not in the new guide yet" not in d
+    # Dismissed: the same counts do not bring it back; new counts do.
+    client.post("/api/notices/rebooked_off_plex/dismiss")
+    linking.retry_moves()
+    linking.rebook_off_plex("5.1")
+    assert not [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"]
+    _grab(vcn="5.1", at=NOW + 2 * H + 1800, key="sub-4")
+    linking.rebook_off_plex("5.1")
+    assert [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"]
+
+
+def test_a_dismissed_waiting_notice_does_not_reopen_and_expiry_closes_it(
+        client, synced, tuner, tmp_path):
+    gid = _moved_setup(client, tmp_path, at=NOW + 5 * H)
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert "not in the new guide yet" in _note()["detail"]
+    client.post("/api/notices/rebooked_off_plex/dismiss")
+    linking.retry_moves()
+    assert not [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"]
+    # Nothing was ever moved and the waiting one passes: nothing left to say.
+    with db.tx() as c:
+        c.execute("UPDATE our_grabs SET begins_at = ?", (NOW - 10,))
+    linking.retry_moves()
+    assert not [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"]
+
+
+def test_an_open_waiting_notice_closes_when_the_last_one_passes_unmatched(
+        client, synced, tuner, tmp_path):
+    gid = _moved_setup(client, tmp_path, at=NOW + 5 * H)
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert _note()
+    with db.tx() as c:
+        c.execute("UPDATE our_grabs SET begins_at = ?", (NOW - 10,))
+    linking.retry_moves()
+    assert not [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"]
