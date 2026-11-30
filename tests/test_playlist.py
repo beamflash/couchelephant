@@ -331,6 +331,43 @@ def test_headers_are_not_sent_to_another_host_on_redirect(monkeypatch):
     assert "X-Key" not in seen[1].headers and seen[1].headers["User-Agent"] == "Agent/1"
 
 
+def test_a_user_number_survives_many_refreshes(no_plex, tmp_path):
+    f = tmp_path / "p.m3u"
+    f.write_text('#EXTM3U\n#EXTINF:-1 tvg-chno="8",A\nhttp://s/a\n'
+                 '#EXTINF:-1,B\nhttp://s/b\n')
+    pid = _add(str(f))
+    playlist.refresh(pid)
+    assert _entries(pid)["A"]["vcn"] == "8"
+    with db.tx() as c:
+        c.execute("UPDATE channels SET user_number = '55' WHERE vcn = '8'")
+    seen = []
+    for _ in range(5):
+        playlist.refresh(pid)
+        seen.append(_entries(pid)["A"]["vcn"])
+    assert seen == ["55"] * 5
+    assert _entries(pid)["A"]["user_number"] == "55"
+    assert db.one("SELECT count(*) AS n FROM channels WHERE user_number IS NOT NULL "
+                  "AND user_number != ''")["n"] == 0
+    assert db.one("SELECT 1 FROM channels WHERE vcn = '8'") is None
+
+
+def test_headers_follow_an_http_to_https_upgrade_but_not_a_downgrade(monkeypatch):
+    assert playlist._same_host("http://h.example/a", "https://h.example/b")
+    assert not playlist._same_host("https://h.example/a", "http://h.example/b")
+    assert not playlist._same_host("http://h.example:8080/a", "https://h.example/b")
+    seen = []
+
+    def handler(req):
+        seen.append(req)
+        if req.url.scheme == "http":
+            return httpx.Response(301, headers={"location": "https://h.example/l.m3u"})
+        return httpx.Response(200, text=BODY)
+    _mock(monkeypatch, handler)
+    pid = _add("http://h.example/l.m3u", headers=json.dumps({"X-Key": "v"}))
+    assert playlist.refresh(pid)["ok"]
+    assert seen[1].headers["X-Key"] == "v"
+
+
 def test_a_redirect_loop_gives_up(monkeypatch):
     _mock(monkeypatch, lambda req: httpx.Response(302, headers={"location": "http://host.example/x"}))
     pid = _add("http://host.example/x")

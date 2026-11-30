@@ -798,6 +798,9 @@ MIGRATIONS = [
     # Set when a tuner box made the row, not Plex, so a later Plex can tidy it.
     ("channels", "made_by", "TEXT"),
     ("channels", "prefer", "TEXT"),
+    # A playlist entry's own number, set by the user. It lives on the entry so
+    # it survives the channel row moving.
+    ("playlist_channels", "user_number", "TEXT"),
 ]
 
 

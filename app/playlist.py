@@ -113,10 +113,8 @@ def _wanted(entry, from_name):
     """(rule rank, number) the entry asks for, or None. Rank 1 is the user's
     own number, 3 the playlist's: tvg-chno, channel-number, a number in the
     name."""
-    mine = db.one("SELECT user_number FROM channels WHERE vcn = ? AND made_by = 'm3u'",
-                  (entry["vcn"],)) if entry["vcn"] else None
-    if mine and _num(mine["user_number"]):
-        return 1, _num(mine["user_number"])
+    if _num(entry["user_number"]):
+        return 1, _num(entry["user_number"])
     if _num(entry["number"]):
         return 3, _num(entry["number"])
     if from_name:
@@ -133,6 +131,23 @@ def _range_start(pl):
     return 1000 * (before + 1)
 
 
+def _adopt_user_numbers(playlist_id):
+    """The user's number belongs to the entry. One typed on a channel row of
+    ours moves onto the entry that holds (or held) that number, and leaves the
+    row, so a moved or hidden row never keeps it."""
+    with db.tx() as c:
+        for r in c.execute("SELECT vcn, user_number FROM channels WHERE made_by = 'm3u' "
+                           "AND user_number IS NOT NULL AND user_number != ''").fetchall():
+            e = c.execute("SELECT id, user_number FROM playlist_channels "
+                          "WHERE playlist_id = ? AND vcn = ?", (playlist_id, r["vcn"])).fetchone()
+            if e is None:
+                continue
+            if not e["user_number"]:
+                c.execute("UPDATE playlist_channels SET user_number = ? WHERE id = ?",
+                          (r["user_number"], e["id"]))
+            c.execute("UPDATE channels SET user_number = NULL WHERE vcn = ?", (r["vcn"],))
+
+
 def assign_numbers(playlist_id: int) -> dict:
     """Give every entry its channel number, by the rules in order. HDHomeRun
     numbers (and any other channel not from a playlist) are taken before the
@@ -141,6 +156,7 @@ def assign_numbers(playlist_id: int) -> dict:
     pl = db.one("SELECT * FROM playlists WHERE id = ?", (playlist_id,))
     if pl is None:
         return {"clashes": 0, "assigned": 0}
+    _adopt_user_numbers(playlist_id)
     # An HDHomeRun number cannot move (vcn is the channels key), so a playlist
     # number that equals one, a user number included, always yields: the
     # playlist channel moves and is marked. Task 17 refuses such a number in
@@ -194,8 +210,15 @@ _transport = None
 
 
 def _same_host(a, b):
+    """Same hostname and port, or the same hostname moving from http to https
+    on the default ports. https to http is never the same host."""
     pa, pb = urlsplit(a), urlsplit(b)
-    return (pa.hostname, pa.port or pa.scheme) == (pb.hostname, pb.port or pb.scheme)
+    if pa.hostname != pb.hostname:
+        return False
+    if (pa.scheme, pa.port) == (pb.scheme, pb.port):
+        return True
+    return (pa.scheme, pb.scheme) == ("http", "https") \
+        and pa.port in (None, 80) and pb.port in (None, 443)
 
 
 def _lines(pl):
@@ -360,7 +383,9 @@ def _write_channels(playlist_id):
                            "WHERE made_by = 'm3u'").fetchall():
             if r["vcn"] in live:
                 continue
-            if r["user_number"] or _in_use(c, r["vcn"]):
+            # The number lives on the entry; a left-behind row never keeps it.
+            c.execute("UPDATE channels SET user_number = NULL WHERE vcn = ?", (r["vcn"],))
+            if _in_use(c, r["vcn"]):
                 c.execute("UPDATE channels SET hidden = 1 WHERE vcn = ?", (r["vcn"],))
             else:
                 c.execute("DELETE FROM channels WHERE vcn = ?", (r["vcn"],))
