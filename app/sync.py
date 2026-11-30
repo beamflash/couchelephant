@@ -1213,9 +1213,15 @@ def _free_playlist_number(c, vcn, plex_vcns) -> set:
     from . import playlist
     used = plex_vcns | {r[0] for r in c.execute("SELECT vcn FROM channels")} \
         | {r[0] for r in c.execute("SELECT vcn FROM playlist_channels WHERE vcn IS NOT NULL")}
-    n = playlist._range_start(pl) if pl else 1000
-    while str(n) in used:
-        n += 1
+    # The playlist's own range first; a full range falls to the number above
+    # everything in use, which no range can reach.
+    lo = playlist._range_start(pl) if pl else 1000
+    n = next((i for i in range(lo, lo + 1000) if str(i) not in used), None)
+    if n is None:
+        taken = [int(v) for v in used if str(v).isdigit()]
+        n = max(taken + [lo + 999]) + 1
+        while str(n) in used:
+            n += 1
     new = str(n)
     c.execute("UPDATE channels SET vcn = ? WHERE vcn = ?", (new, vcn))
     c.execute("UPDATE airings SET channel_vcn = ? WHERE channel_vcn = ? "

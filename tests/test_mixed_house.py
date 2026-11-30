@@ -744,3 +744,55 @@ def test_an_open_waiting_notice_closes_when_the_last_one_passes_unmatched(
         c.execute("UPDATE our_grabs SET begins_at = ?", (NOW - 10,))
     linking.retry_moves()
     assert not [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"]
+
+
+# ======== Fix round 3 ========
+
+def test_a_running_capture_reconnects_to_the_recordings_current_channel(no_plex, tuner):
+    from tests.test_recorder import _until
+    _bare_channel("5.1")
+    _bare_channel("9.1")
+    row = _airing("run1", "xmltv:9:run", "5.1", NOW - 60, title="Quiz", show="Quiz")
+    rec_id = recorder.book(row, "manual")
+    recorder.tick()
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    job = recorder._jobs[rec_id]
+    assert job.capture.picker()[0][1].endswith("v5.1")
+    # The channel is renumbered mid-recording; the next reconnect follows it.
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET channel_vcn = '9.1' WHERE id = ?", (rec_id,))
+    assert job.capture.picker()[0][1].endswith("v9.1")
+    recorder.cancel(rec_id)
+
+
+def test_the_next_free_number_for_a_moved_playlist_channel_never_collides(
+        client, synced, tuner):
+    from app import sync
+    with db.tx() as c:
+        c.execute("INSERT INTO playlists (id, name, location, added_at) VALUES (1, 'P', 'x', 0)")
+        c.execute("INSERT INTO playlists (id, name, location, added_at) VALUES (2, 'Q', 'x', 0)")
+        c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url, vcn, enabled) "
+                  "VALUES (1, 'k', 'Pone', 'http://x.example/1', '77.1', 1)")
+        # Playlist 1's whole range (1000-1999) is taken, and playlist 2 holds 2000.
+        for n in range(1000, 2000):
+            c.execute("INSERT INTO channels (vcn, title, made_by) VALUES (?, 'f', 'tuner')", (str(n),))
+        c.execute("INSERT INTO channels (vcn, title, made_by) VALUES ('2000', 'f', 'tuner')")
+        c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url, vcn, enabled) "
+                  "VALUES (2, 'q', 'Qone', 'http://x.example/2', '2000', 1)")
+    from app import playlist
+    playlist._write_channels(1)
+    fake_plex.CHANNELS["77.1"] = ("KNEW", "77.1 KNEW (NBC)", "id-77-1")
+    try:
+        sync.full_sync()
+    finally:
+        fake_plex.CHANNELS.pop("77.1", None)
+    new = db.one("SELECT vcn FROM playlist_channels WHERE ext_key = 'k'")["vcn"]
+    assert new not in {str(n) for n in range(1000, 2001)} | {"77.1"}
+    assert db.one("SELECT COUNT(*) c FROM channels WHERE vcn = ?", (new,))["c"] == 1
+    assert db.one("SELECT COUNT(*) c FROM playlist_channels WHERE vcn = ?", (new,))["c"] == 1
+
+
+def test_plex_first_reads_the_shared_guid_helper():
+    import inspect
+    assert "guid_source(" in inspect.getsource(passes._plex_first)
+    assert 'startswith("plex://")' not in inspect.getsource(passes._plex_first)

@@ -1321,7 +1321,7 @@ def _start_due(now):
             continue
         job = Job(rec)
         _jobs[rec["id"]] = job
-        job.start_capture(lambda v=rec["channel_vcn"]: tuner.pick(v))
+        job.start_capture(_picker_for(rec["id"], rec["channel_vcn"]))
         job.start_converter()
         if rec["kind"] == "recording":
             # On its own thread: a dead network disk must not hold the loop
@@ -1329,6 +1329,16 @@ def _start_due(now):
             from . import folders
             threading.Thread(target=folders.on_start, args=(rec,), daemon=True,
                              name="ce-folder-check").start()
+
+
+def _picker_for(rec_id, first_vcn):
+    """What a capture asks for its boxes, on every connect and reconnect. It
+    reads the recording's channel each time, so a channel renumbered while it
+    runs is followed, never the number it started on."""
+    def pick():
+        rec = get(rec_id)
+        return tuner.pick((rec["channel_vcn"] if rec else None) or first_vcn)
+    return pick
 
 
 def _make_room(now, vcn):

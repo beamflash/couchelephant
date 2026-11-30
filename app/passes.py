@@ -1532,7 +1532,7 @@ def _plex_first(p, allowed: list) -> list:
     it: another guide's listing within the same-game window of Plex's is left
     out, whatever time it starts. A Plex-only house never gets past the first
     test, so nothing changes there."""
-    if all(str(a["program_guid"]).startswith("plex://") for a in allowed):
+    if all(guid_source(a["program_guid"]) == "plex" for a in allowed):
         return allowed
     if pass_recorder(p) != "plex":
         return allowed
