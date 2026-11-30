@@ -176,6 +176,32 @@ def test_a_user_link_to_a_deleted_channel_goes_back_to_automatic():
     assert _link("4")["b"] == "name"
 
 
+def test_a_user_link_into_a_disabled_source_survives_and_is_there_on_re_enable():
+    x = _source("xmltv")
+    g = _gc(x, "m", name="Mine")
+    _ch("4", title="Other")
+    linking.set_link("4", g)
+    with db.tx() as c:
+        c.execute("UPDATE guide_sources SET enabled = 0 WHERE id = ?", (x,))
+    linking.link_all()
+    assert tuple(_link("4")) == (g, "user")
+    with db.tx() as c:
+        c.execute("UPDATE guide_sources SET enabled = 1 WHERE id = ?", (x,))
+    linking.link_all()
+    assert tuple(_link("4")) == (g, "user")
+
+
+def test_an_automatic_link_into_a_disabled_source_is_cleared():
+    x = _source("xmltv")
+    _gc(x, "a", name="Auto")
+    _ch("4", title="Auto")
+    linking.link_all()
+    with db.tx() as c:
+        c.execute("UPDATE guide_sources SET enabled = 0 WHERE id = ?", (x,))
+    linking.link_all()
+    assert _link("4")["g"] is None
+
+
 def test_a_stale_automatic_link_is_dropped_when_its_guide_channel_goes():
     x = _source("xmltv")
     g = _gc(x, "a", name="Gone")

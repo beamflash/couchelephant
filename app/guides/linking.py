@@ -56,11 +56,15 @@ def link_all(source_id: int | None = None) -> dict:
             "SELECT g.*, s.kind FROM guide_channels g JOIN guide_sources s "
             "ON s.id = g.source_id WHERE s.enabled = 1 ORDER BY g.id").fetchall()
         by_id = {g["id"]: g for g in gcs}
-        # A link to a vanished or disabled guide channel is cleared. That
-        # includes a user's: it goes back to automatic, not to "no guide".
-        for ch in c.execute("SELECT vcn, guide_channel_id FROM channels "
-                            "WHERE guide_channel_id IS NOT NULL").fetchall():
-            if ch["guide_channel_id"] not in by_id:
+        # A link to a guide channel that is gone is cleared, a user's too: it
+        # goes back to automatic, not to "no guide". An automatic link is also
+        # cleared when its source is off. A user link into a source that is
+        # only off stays, so turning the source back on finds it.
+        exists = {r[0] for r in c.execute("SELECT id FROM guide_channels")}
+        for ch in c.execute("SELECT vcn, guide_channel_id, guide_link_by FROM "
+                            "channels WHERE guide_channel_id IS NOT NULL").fetchall():
+            gid = ch["guide_channel_id"]
+            if gid not in exists or (gid not in by_id and ch["guide_link_by"] != "user"):
                 c.execute("UPDATE channels SET guide_channel_id = NULL, "
                           "guide_link_by = NULL WHERE vcn = ?", (ch["vcn"],))
         todo = c.execute("SELECT * FROM channels WHERE guide_channel_id IS NULL "
