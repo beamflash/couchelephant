@@ -40,7 +40,7 @@ def test_server_part_has_expected_keys(client):
     p = server_part(make_scrubber())
     assert set(p) == {"version", "uptime_seconds", "os", "container", "python",
                       "log", "settings", "tuner", "recorder", "passes",
-                      "schedule_failures", "notices", "disk", "guide_sources"}
+                      "schedule_failures", "notices", "disk", "guide_sources", "playlists"}
     assert isinstance(p["container"], bool)
     assert set(p["recorder"]) == {"available", "why_unavailable", "encoder"}
     assert set(p["tuner"]) == {"count", "detected", "boxes"}

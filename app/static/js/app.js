@@ -950,6 +950,17 @@ window.wireSettings = function (root) {
         root.querySelector('#tunerbridge').hidden = d.can_find_on_network;
         var h = '';
         d.boxes.forEach(function (b) {
+          if (b.kind === 'm3u') {
+            h += '<div class="tbox' + (b.enabled ? '' : ' off') + '" data-id="' + b.id + '">' +
+              '<div class="tbhead"><b>' + CE.esc(b.name) + '</b> <span class="dim">Playlist</span></div>' +
+              '<div class="dim tbmeta">Change it in Settings, Sources, Playlists.' +
+              (b.enabled ? '' : ' / turned off') + '</div>' +
+              b.tuners.map(function (t, i) {
+                return '<div class="tline ' + t.state + '">Stream ' + (i + 1) + ': ' +
+                  CE.esc(t.label) + '</div>';
+              }).join('') + '</div>';
+            return;
+          }
           h += '<div class="tbox' + (b.enabled ? '' : ' off') + '" data-id="' + b.id + '">' +
             '<div class="tbhead"><b>' + CE.esc(b.name) + '</b> <span class="dim">' +
             CE.esc(b.model) + '</span><span class="tbact">' +
@@ -1002,6 +1013,7 @@ window.wireSettings = function (root) {
       });
     }
     CE.guideSources(root);
+    if (CE.playlists) CE.playlists(root);
     fetch('/api/recorder/status').then(CE.readJson).then(function (d) {
       // The window can be closed again before this answers, and then there is
       // nothing left to fill in.
@@ -1470,7 +1482,9 @@ window.wireSettings = function (root) {
             (c.guide_link_by === 'user' ? 'No guide' : 'Automatic');
           return '<div class="chrow cnrow" data-vcn="' + CE.esc(c.vcn) + '">' +
             '<div class="chmeta"><b>' + CE.esc(c.vcn + ' ' + c.call_sign) + '</b> ' +
-            '<span class="dim tiny cnlink">' + CE.esc(link) + '</span></div>' +
+            '<span class="dim tiny cnlink">' + CE.esc(link) + '</span>' +
+            (c.iptv ? ' <span class="pill">playlist</span>' : '') +
+            (c.clash ? ' <span class="pill bad" title="Another channel wanted this number, so this one was given the next free one.">number was taken</span>' : '') + '</div>' +
             '<input class="cnnum" aria-label="Number of ' + CE.esc(c.vcn) + '" value="' +
             CE.esc(c.user_number) + '" placeholder="' + CE.esc(c.vcn) + '" style="width:76px"> ' +
             '<label class="tiny"><input type="checkbox" class="cnhide"' +
@@ -1495,7 +1509,7 @@ window.wireSettings = function (root) {
       cnpost(vcn, o).then(function (d) {
         say.textContent = d.ok ? 'Saved' : (d.error || 'Did not work.');
         say.className = 'chsay' + (d.ok ? '' : ' bad');
-        if (d.ok && o.guide_channel_id !== undefined) cndraw();
+        if (d.ok && (o.guide_channel_id !== undefined || o.number !== undefined)) cndraw();
       });
     });
     cnlist.addEventListener('click', function (e) {
@@ -1510,6 +1524,8 @@ window.wireSettings = function (root) {
         host.querySelector('select').focus();
       });
     });
+    // A playlist changed what is on: the list is read again.
+    root.addEventListener('ce:channels', cndraw);
     cndraw();
   }
 

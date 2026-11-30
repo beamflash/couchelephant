@@ -137,7 +137,13 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
     """Run every enabled source that is due. One failing never stops the
     next, and nothing here raises."""
     with RUN_LOCK:
-        return _run_due(now)
+        done = _run_due(now)
+        try:
+            from .. import playlist
+            playlist.run_due(now)
+        except Exception:
+            log.exception("the playlist refresh pass failed")
+        return done
 
 
 def _run_due(now):

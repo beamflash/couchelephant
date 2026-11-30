@@ -2,6 +2,7 @@
 import asyncio
 import concurrent.futures as cf
 import json
+import logging
 import os
 import re
 import tempfile
@@ -27,6 +28,7 @@ from .. import (
     language,
     notify,
     passes,
+    playlist,
     plextv,
     purge,
     recorder,
@@ -40,6 +42,7 @@ from ._shared import ZONES, current_user, page
 from .tv import device_for
 
 router = APIRouter()
+log = logging.getLogger("couchelephant.settings")
 
 # ---------- settings ----------
 
@@ -96,6 +99,7 @@ CHOICES = {
     "recorder_default": ("auto", "plex", "couchelephant"),
     "recorder_encoder": ("auto", "software", "vaapi"),
     "oneoff_keep": ("all", "days_after_watched"),
+    "prefer_kind": ("", "hdhr", "iptv"),
 }
 # Whole minutes or days: (lowest, highest).
 NUMBERS = {
@@ -251,8 +255,10 @@ def _one_box(b) -> dict:
             stale = tunerbox.lineup(b)[1]
         except Exception:
             pass
-    addr = "" if demo.enabled() else b["address"]
-    return {"id": b["id"], "name": b["name"] or "HDHomeRun", "model": b["model"] or "",
+    m3u = tunerbox.is_m3u(b)
+    addr = "" if demo.enabled() or m3u else b["address"]
+    return {"id": b["id"], "name": b["name"] or ("Playlist" if m3u else "HDHomeRun"),
+            "model": b["model"] or "", "kind": "m3u" if m3u else "hdhr",
             "address": addr, "found_by": b["found_by"], "enabled": on,
             "error": b["error"] or "", "stale": stale, "tuners": tuners}
 
@@ -290,6 +296,9 @@ def _no(error: str, code: int = 400):
     return JSONResponse({"ok": False, "error": error}, status_code=code)
 
 
+_PLAYLIST_ROW = "Change playlists in Settings, Playlists."
+
+
 @router.get("/api/tv/tuners")
 def tuners_list():
     """Every HDHomeRun box and what each tuner is doing."""
@@ -312,8 +321,11 @@ def tuners_add(request: Request, address: str = Form("")):
 def tuners_enable(request: Request, box_id: int, enabled: str = Form("1")):
     if not _may_change(request):
         return _no("Only an administrator may change the tuners.", 403)
-    if not tunerbox.get(box_id):
+    box = tunerbox.get(box_id)
+    if not box:
         return _no("No such tuner.", 404)
+    if tunerbox.is_m3u(box):
+        return _no(_PLAYLIST_ROW)
     tunerbox.set_enabled(box_id, enabled in ("1", "true", "on"))
     return JSONResponse({"ok": True})
 
@@ -322,6 +334,9 @@ def tuners_enable(request: Request, box_id: int, enabled: str = Form("1")):
 def tuners_remove(request: Request, box_id: int):
     if not _may_change(request):
         return _no("Only an administrator may change the tuners.", 403)
+    box = tunerbox.get(box_id)
+    if box and tunerbox.is_m3u(box):
+        return _no(_PLAYLIST_ROW)
     if not tunerbox.remove(box_id):
         return _no("Only a box you added by address can be removed. "
                    "Turn the others off instead.")
@@ -494,6 +509,300 @@ def guide_source_refresh(request: Request, source_id: int):
     return JSONResponse(out)
 
 
+# ---------- playlists ----------
+
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9-]{1,40}$")
+
+
+def _playlist_row(pid: int):
+    return db.one("SELECT * FROM playlists WHERE id = ?", (pid,))
+
+
+def _header_names(row) -> list[str]:
+    try:
+        got = json.loads(row["headers"] or "{}")
+    except ValueError:
+        return []
+    return sorted(got) if isinstance(got, dict) else []
+
+
+def _playlist_out(r) -> dict:
+    """Never the location, a header value or a stream link."""
+    n = db.one("SELECT COUNT(*) AS total, COALESCE(SUM(enabled), 0) AS on_ FROM "
+               "playlist_channels WHERE playlist_id = ?", (r["id"],))
+    return {"id": r["id"], "name": r["name"], "enabled": bool(r["enabled"]),
+            "hours": r["hours"] or 24, "max_streams": r["max_streams"] or 1,
+            "user_agent": r["user_agent"] or "", "header_names": _header_names(r),
+            "number_start": r["number_start"], "number_from_name": bool(r["number_from_name"]),
+            "last_ok_at": r["last_ok_at"], "last_error": r["last_error"],
+            "channels": n["on_"], "total": n["total"]}
+
+
+def _headers_json(text: str) -> str:
+    """'Name: value' lines as the JSON we keep. Raises ValueError."""
+    got = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        name, sep, value = line.partition(":")
+        if not sep or not _HEADER_NAME.match(name.strip()) or not value.strip():
+            raise ValueError("A header looks like Name: value, one per line.")
+        got[name.strip()] = value.strip()
+    if len(got) > 20:
+        raise ValueError("That is too many headers.")
+    return json.dumps(got)
+
+
+def _after_numbers(pid: int) -> None:
+    """Numbers and the channel rows follow what is switched on."""
+    playlist.assign_numbers(pid)
+    playlist._write_channels(pid)
+    try:
+        linking.link_all()
+    except Exception:
+        log.exception("could not link channels")
+
+
+def _bool(v: str) -> bool:
+    return v in ("1", "true", "on")
+
+
+@router.get("/api/playlists")
+def playlists_list(request: Request):
+    if (no := _admin_only(request)):
+        return no
+    return JSONResponse({"ok": True, "playlists": [
+        _playlist_out(r) for r in db.query("SELECT * FROM playlists ORDER BY id")]})
+
+
+@router.post("/api/playlists")
+def playlist_add(request: Request, name: str = Form(""), location: str = Form(""),
+                 hours: str = Form(""), max_streams: str = Form(""),
+                 user_agent: str = Form(""), headers: str = Form(""),
+                 number_start: str = Form(""), number_from_name: str = Form("0")):
+    if (no := _admin_only(request)):
+        return no
+    # TODO(Task 18): allow this in a Plex house once cancel-and-rebook exists.
+    if guides.plex_set_up():
+        return _no("Adding a playlist to a Plex house comes in a later version.")
+    if not location.strip():
+        return _no("A playlist needs a web address or a file path.")
+    try:
+        hrs = _int_in(hours, 1, 168, "Refresh hours", 24)
+        streams = _int_in(max_streams, 1, 16, "Streams at once", 1)
+        start = _int_in(number_start, 1, 99999, "The first number") if number_start.strip() else None
+        hdrs = _headers_json(headers)
+    except ValueError as e:
+        return _no(str(e))
+    name = name.strip()[:80] or "Playlist"
+    with db.tx() as c:
+        pid = c.execute(
+            "INSERT INTO playlists (name, location, hours, max_streams, user_agent, headers, "
+            "number_start, number_from_name, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (name, location.strip(), hrs, streams, user_agent.strip()[:200] or None, hdrs,
+             start, 1 if _bool(number_from_name) else 0, int(time.time()))).lastrowid
+    if not guides.RUN_LOCK.acquire(blocking=False):
+        _drop_playlist(pid)
+        return _no("A guide refresh is already running", 409)
+    try:
+        got = playlist.refresh(pid)
+    finally:
+        guides.RUN_LOCK.release()
+    if not got["ok"]:
+        _drop_playlist(pid)
+        return _no(f"That playlist could not be read: {got['error']}.")
+    return JSONResponse({"ok": True, "entries": got["entries"], "big": got["big"],
+                         "playlist": _playlist_out(_playlist_row(pid))})
+
+
+def _drop_playlist(pid: int) -> None:
+    """A playlist that never read: nothing of it stays."""
+    with db.tx() as c:
+        c.execute("DELETE FROM playlist_channels WHERE playlist_id = ?", (pid,))
+        c.execute("DELETE FROM playlists WHERE id = ?", (pid,))
+    playlist._sync_box(pid)
+    playlist._write_channels(pid)
+
+
+@router.post("/api/playlists/{pid}")
+def playlist_edit(request: Request, pid: int, name: str | None = Form(None),
+                  enabled: str | None = Form(None), hours: str | None = Form(None),
+                  max_streams: str | None = Form(None), user_agent: str | None = Form(None),
+                  headers: str | None = Form(None), clear_headers: str | None = Form(None),
+                  number_start: str | None = Form(None),
+                  number_from_name: str | None = Form(None),
+                  location: str | None = Form(None)):
+    if (no := _admin_only(request)):
+        return no
+    row = _playlist_row(pid)
+    if not row:
+        return _no("No such playlist.", 404)
+    sets = {}
+    try:
+        if name is not None:
+            if not name.strip():
+                return _no("A playlist needs a name.")
+            sets["name"] = name.strip()[:80]
+        if enabled is not None:
+            sets["enabled"] = 1 if _bool(enabled) else 0
+        if hours is not None:
+            sets["hours"] = _int_in(hours, 1, 168, "Refresh hours")
+        if max_streams is not None:
+            sets["max_streams"] = _int_in(max_streams, 1, 16, "Streams at once")
+        if user_agent is not None:
+            sets["user_agent"] = user_agent.strip()[:200] or None
+        # Blank keeps the headers we have; clear_headers drops them.
+        if headers is not None and headers.strip():
+            sets["headers"] = _headers_json(headers)
+        elif clear_headers is not None and _bool(clear_headers):
+            sets["headers"] = "{}"
+        if number_start is not None:
+            sets["number_start"] = (_int_in(number_start, 1, 99999, "The first number")
+                                    if number_start.strip() else None)
+        if number_from_name is not None:
+            sets["number_from_name"] = 1 if _bool(number_from_name) else 0
+    except ValueError as e:
+        return _no(str(e))
+    new_loc = location.strip() if location is not None else ""
+    if sets or new_loc:
+        if new_loc and not guides.RUN_LOCK.acquire(blocking=False):
+            return _no("A guide refresh is already running", 409)
+        try:
+            with db.tx() as c:
+                if sets:
+                    c.execute("UPDATE playlists SET " + ", ".join(f"{k} = ?" for k in sets)
+                              + " WHERE id = ?", (*sets.values(), pid))
+                if new_loc:
+                    c.execute("UPDATE playlists SET location = ? WHERE id = ?", (new_loc, pid))
+            if new_loc:
+                got = playlist.refresh(pid)
+                if not got["ok"]:
+                    with db.tx() as c:
+                        c.execute("UPDATE playlists SET location = ? WHERE id = ?",
+                                  (row["location"], pid))
+                    return _no(f"That playlist could not be read: {got['error']}.")
+        finally:
+            if new_loc:
+                guides.RUN_LOCK.release()
+        playlist._sync_box(pid)
+        if {"enabled", "number_start", "number_from_name"} & set(sets):
+            _after_numbers(pid)
+    return JSONResponse({"ok": True, "playlist": _playlist_out(_playlist_row(pid))})
+
+
+@router.post("/api/playlists/{pid}/refresh")
+def playlist_refresh(request: Request, pid: int):
+    if (no := _admin_only(request)):
+        return no
+    row = _playlist_row(pid)
+    if not row:
+        return _no("No such playlist.", 404)
+    if not row["enabled"]:
+        return _no("Turn this playlist on first.")
+    if not guides.RUN_LOCK.acquire(blocking=False):
+        return _no("A guide refresh is already running", 409)
+    try:
+        got = playlist.refresh(pid)
+    finally:
+        guides.RUN_LOCK.release()
+    out = {"ok": got["ok"], "playlist": _playlist_out(_playlist_row(pid))}
+    if not got["ok"]:
+        out["error"] = got["error"]
+    return JSONResponse(out)
+
+
+@router.get("/api/playlists/{pid}/groups")
+def playlist_groups(request: Request, pid: int, group: str | None = None, q: str = ""):
+    """The groups, and with ?group= the channels in one (a blank group is the
+    channels with none). Never a stream link."""
+    if (no := _admin_only(request)):
+        return no
+    if not _playlist_row(pid):
+        return _no("No such playlist.", 404)
+    if group is None:
+        rows = db.query(
+            "SELECT COALESCE(group_title, '') AS g, COUNT(*) AS total, "
+            "COALESCE(SUM(enabled), 0) AS on_ FROM playlist_channels WHERE playlist_id = ? "
+            "GROUP BY g ORDER BY ulower(g)", (pid,))
+        return JSONResponse({"ok": True, "groups": [
+            {"group": r["g"], "total": r["total"], "on": r["on_"]} for r in rows]})
+    like = f"%{q.strip().lower()}%"
+    rows = db.query(
+        "SELECT id, name, vcn, user_number, number_clash, enabled FROM playlist_channels "
+        "WHERE playlist_id = ? AND COALESCE(group_title, '') = ? AND ulower(COALESCE(name, '')) "
+        "LIKE ? ORDER BY id LIMIT 201", (pid, group, like))
+    return JSONResponse({"ok": True, "more": len(rows) > 200, "channels": [
+        {"id": r["id"], "name": r["name"] or "", "number": r["vcn"] or "",
+         "user_number": r["user_number"] or "", "clash": bool(r["number_clash"]),
+         "enabled": bool(r["enabled"])} for r in rows[:200]]})
+
+
+@router.post("/api/playlists/{pid}/groups")
+def playlist_groups_set(request: Request, pid: int, group: str | None = Form(None),
+                        entry: str | None = Form(None), enabled: str = Form("1")):
+    """Turn a whole group, or one channel, on or off."""
+    if (no := _admin_only(request)):
+        return no
+    if not _playlist_row(pid):
+        return _no("No such playlist.", 404)
+    on = 1 if _bool(enabled) else 0
+    with db.tx() as c:
+        if entry is not None:
+            if not (entry.isascii() and entry.isdigit()):
+                return _no("No such channel.", 404)
+            cur = c.execute("UPDATE playlist_channels SET enabled = ? WHERE id = ? "
+                            "AND playlist_id = ?", (on, int(entry), pid))
+        elif group is not None:
+            cur = c.execute("UPDATE playlist_channels SET enabled = ? WHERE playlist_id = ? "
+                            "AND COALESCE(group_title, '') = ?", (on, pid, group))
+        else:
+            return _no("Say which group or channel.")
+        if not cur.rowcount:
+            return _no("No such channel.", 404)
+    # Numbers are given again: a channel that comes back keeps its own when it
+    # is still free, and one that goes frees its number.
+    _after_numbers(pid)
+    return JSONResponse({"ok": True, "playlist": _playlist_out(_playlist_row(pid))})
+
+
+@router.get("/api/playlists/{pid}/remove-preview")
+def playlist_preview(request: Request, pid: int):
+    if (no := _admin_only(request)):
+        return no
+    row = _playlist_row(pid)
+    if not row:
+        return _no("No such playlist.", 404)
+    return JSONResponse({"ok": True, **purge.playlist_preview(row)})
+
+
+@router.delete("/api/playlists/{pid}")
+def playlist_remove(request: Request, pid: int, confirm: str = Form("")):
+    if (no := _admin_only(request)):
+        return no
+    row = _playlist_row(pid)
+    if not row:
+        return _no("No such playlist.", 404)
+    if confirm != "1":
+        return _no("Removing a playlist needs confirm=1.")
+    if not guides.RUN_LOCK.acquire(blocking=False):
+        return _no("A guide refresh is already running", 409)
+    try:
+        done = purge.purge_playlist(row)
+    finally:
+        guides.RUN_LOCK.release()
+    return JSONResponse({"ok": True, **done})
+
+
+@router.post("/api/prefer-kind")
+def prefer_kind(request: Request, kind: str = Form("")):
+    """Which tuner kind goes first when two carry a channel."""
+    if (no := _admin_only(request)):
+        return no
+    if apply({"prefer_kind": kind}):
+        return _no("Prefer hdhr, iptv or nothing.")
+    return JSONResponse({"ok": True, "prefer_kind": db.get_setting("prefer_kind") or ""})
+
+
 # ---------- channels ----------
 
 _PREFER = ("", "hdhr", "iptv")
@@ -502,14 +811,20 @@ _NUMBER = re.compile(r"^[0-9]{1,5}(\.[0-9]{1,3})?$")
 
 def _channel_out(r) -> dict:
     return {"vcn": r["vcn"], "title": r["title"] or "", "call_sign": r["call_sign"] or "",
-            "user_number": r["user_number"] or "", "hidden": bool(r["hidden"]),
+            "user_number": r["user_number"] or r["entry_number"] or "",
+            "hidden": bool(r["hidden"]),
+            "iptv": r["made_by"] == "m3u", "clash": bool(r["clash"]),
             "favorite": bool(r["fav"]), "prefer": r["prefer"] or "",
             "guide_channel_id": r["guide_channel_id"], "guide_link_by": r["guide_link_by"],
             "guide_name": r["gname"], "guide_source": r["sname"]}
 
 
 _CHANNEL_SQL = """SELECT c.*, g.name AS gname, s.name AS sname,
-       EXISTS (SELECT 1 FROM favorite_channels f WHERE f.vcn = c.vcn) AS fav
+       EXISTS (SELECT 1 FROM favorite_channels f WHERE f.vcn = c.vcn) AS fav,
+       (SELECT p.user_number FROM playlist_channels p WHERE p.vcn = c.vcn AND p.enabled = 1
+        AND c.made_by = 'm3u' LIMIT 1) AS entry_number,
+       EXISTS (SELECT 1 FROM playlist_channels p WHERE p.vcn = c.vcn AND p.enabled = 1
+        AND p.number_clash = 1 AND c.made_by = 'm3u') AS clash
        FROM channels c LEFT JOIN guide_channels g ON g.id = c.guide_channel_id
        LEFT JOIN guide_sources s ON s.id = g.source_id"""
 
@@ -531,20 +846,46 @@ def channels_list(request: Request, q: str = "", limit: int = 200, offset: int =
                          "channels": [_channel_out(r) for r in rows[:limit]]})
 
 
+def _playlist_number(vcn: str, number: str):
+    """A playlist channel's own number lives on its entry. One an antenna
+    channel holds is refused: that number cannot move."""
+    if number:
+        want = playlist._norm(number)
+        for r in db.query("SELECT vcn, user_number FROM channels WHERE made_by IS NOT 'm3u'"):
+            if want in (playlist._norm(r["vcn"]), playlist._norm(r["user_number"] or "")):
+                return vcn, _no(f"Channel {want} is your antenna's.")
+    entry = db.one("SELECT id, playlist_id FROM playlist_channels WHERE vcn = ? AND enabled = 1",
+                   (vcn,))
+    if not entry:
+        return vcn, _no("No such channel.", 404)
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET user_number = ? WHERE id = ?",
+                  (number or None, entry["id"]))
+    _after_numbers(entry["playlist_id"])
+    # The number may have moved the channel: answer for where it is now.
+    return db.one("SELECT vcn FROM playlist_channels WHERE id = ?", (entry["id"],))["vcn"], None
+
+
 @router.post("/api/channels/{vcn}")
 def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
                  hidden: str | None = Form(None), favorite: str | None = Form(None),
                  guide_channel_id: str | None = Form(None), prefer: str | None = Form(None)):
     if (no := _admin_only(request)):
         return no
-    if not db.one("SELECT 1 FROM channels WHERE vcn = ?", (vcn,)):
+    row = db.one("SELECT made_by FROM channels WHERE vcn = ?", (vcn,))
+    if not row:
         return _no("No such channel.", 404)
     sets = {}
     if number is not None:
         number = number.strip()
         if number and not _NUMBER.match(number):
             return _no("A channel number is digits, like 7 or 7.1.")
-        sets["user_number"] = number or None
+        if row["made_by"] == "m3u":
+            vcn, no = _playlist_number(vcn, number)
+            if no:
+                return no
+        else:
+            sets["user_number"] = number or None
     if hidden is not None:
         sets["hidden"] = 1 if hidden in ("1", "true", "on") else 0
     if prefer is not None:
@@ -579,7 +920,7 @@ def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
         else:
             linking.set_link(vcn, None if link == "none" else int(link))
     row = db.one(_CHANNEL_SQL + " WHERE c.vcn = ?", (vcn,))
-    return JSONResponse({"ok": True, "channel": _channel_out(row)})
+    return JSONResponse({"ok": True, "channel": _channel_out(row) if row else None})
 
 
 @router.get("/api/guide-channels")

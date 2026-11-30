@@ -30,9 +30,8 @@ def test_no_plex_welcome_to_guide(page, tuner_url, tmp_path):
     assert page.locator("#nstep0").is_visible() and not page.locator("#wsignin").is_visible()
     page.click("#nstart")
     page.wait_for_selector("#nstep1", state="visible")
-    # The playlist item is there and cannot be pressed.
-    assert page.locator("#nplay").is_disabled()
-    assert "Playlists arrive in a later version" in page.locator("#nstep1").inner_text()
+    # The playlist button is there and works (tests/ui/test_playlists.py).
+    assert page.locator("#nplay").is_enabled()
     page.fill("#naddr", tuner_url)
     page.click("#nadd")
     page.wait_for_selector("#nboxes .tbox")

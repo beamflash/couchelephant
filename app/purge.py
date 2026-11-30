@@ -226,3 +226,72 @@ def _files(sid, urls, lib_keys=()) -> None:
                     failed += 1
     if failed:
         log.warning("%d leftover files of a removed source could not be deleted", failed)
+
+
+# ---------- playlists ----------
+
+def _playlist_vcns(pid) -> list:
+    return [r["vcn"] for r in db.query(
+        "SELECT vcn FROM playlist_channels WHERE playlist_id = ? AND vcn IS NOT NULL", (pid,))]
+
+
+def _waiting_on(vcns, now):
+    """Bookings that have not started on one of these numbers. Nothing else
+    carries a playlist's number, so none of them can still be recorded."""
+    out = []
+    for i in range(0, len(vcns), 500):
+        part = vcns[i:i + 500]
+        out += db.query(
+            "SELECT id FROM recordings WHERE kind = 'recording' AND state = 'scheduled' "
+            "AND starts_at > ? AND channel_vcn IN (" + ",".join("?" * len(part)) + ")",
+            (now, *part))
+    return out
+
+
+def playlist_counts(pl, now: int | None = None) -> dict:
+    now = int(time.time()) if now is None else now
+    vcns = _playlist_vcns(pl["id"])
+    cancels = len(_waiting_on(vcns, now))
+    on = db.one("SELECT COUNT(*) FROM playlist_channels WHERE playlist_id = ? AND enabled = 1",
+                (pl["id"],))[0]
+    kept = 0
+    for i in range(0, len(vcns), 500):
+        part = vcns[i:i + 500]
+        kept += db.one("SELECT COUNT(*) FROM recordings WHERE kind = 'recording' AND "
+                       "channel_vcn IN (" + ",".join("?" * len(part)) + ")", part)[0]
+    return {"channels": on, "cancels": cancels, "recordings_stay": max(0, kept - cancels)}
+
+
+def playlist_text(c: dict) -> str:
+    s = "Removes " + (_plural(c["channels"], "channel") if c["channels"] else "this playlist")
+    if c["cancels"]:
+        s += ", and cancels " + _plural(c["cancels"], "upcoming recording")
+    s += "."
+    if c["recordings_stay"]:
+        n = c["recordings_stay"]
+        s += f" Your {n:,} recordings stay." if n != 1 else " Your 1 recording stays."
+    return s
+
+
+def playlist_preview(pl) -> dict:
+    c = playlist_counts(pl)
+    return {**c, "text": playlist_text(c)}
+
+
+def purge_playlist(pl) -> dict:
+    """Remove a playlist: its upcoming bookings, its channels, its tuner row.
+    A recording on air is not stopped, and finished ones stay."""
+    from . import playlist as plmod
+    pid = pl["id"]
+    now = int(time.time())
+    before = playlist_counts(pl, now)
+    for rec in _waiting_on(_playlist_vcns(pid), now):
+        recorder.cancel_if_waiting(rec["id"])
+    with db.tx() as c:
+        c.execute("DELETE FROM playlist_channels WHERE playlist_id = ?", (pid,))
+        c.execute("DELETE FROM playlists WHERE id = ?", (pid,))
+    plmod._sync_box(pid)
+    # Their channel rows go, or hide where something still leans on them.
+    plmod._write_channels(pid)
+    log.info("playlist removed: %d bookings cancelled", before["cancels"])
+    return before

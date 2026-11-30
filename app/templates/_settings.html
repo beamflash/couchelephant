@@ -342,6 +342,28 @@
           {% endif %}
           <span class="help bad" id="gsrcerr"></span>
         </div>
+        <div class="setblock" id="playlists" data-find="playlists m3u iptv channels groups remove">
+          <h3>Playlists</h3>
+          <div id="plstlist" class="tunerlist"></div>
+          {# TODO(Task 18): offer this in a Plex house once cancel-and-rebook exists. #}
+          {% if not plex %}
+          <div class="field" data-find="add playlist m3u iptv url file">
+            <label for="plstloc">Add a playlist (M3U)</label>
+            <div class="row">
+              <input id="plstname" placeholder="Name" autocomplete="off">
+              <input id="plstloc" type="password" placeholder="Web address or file path" autocomplete="off">
+              <input id="plststreams" type="number" min="1" max="16" value="1" style="width:76px"
+                     aria-label="Streams at once">
+              <input id="plsthours" type="number" min="1" max="168" value="24" style="width:76px"
+                     aria-label="Refresh every this many hours">
+              <button type="button" class="primary" id="plstadd">Add</button>
+            </div>
+            <span class="help">Streams at once (most providers allow one or two), then refresh hours.
+              A long playlist starts with every channel off. Pick the groups you want after it is added.</span>
+          </div>
+          {% endif %}
+          <span class="help bad" id="plsterr"></span>
+        </div>
         {% include "_confirm_remove.html" %}
         <h2>Looking past the {{ 'Plex ' if plex }}guide</h2>
         <p class="dim">
@@ -776,6 +798,14 @@
           which guide channel it shows. A link you choose is kept.</p>
         <input class="settings-search chq" id="cnq" placeholder="Search channels..."
                autocomplete="off" style="margin-bottom:12px">
+        <div class="field" data-find="prefer antenna iptv playlist two tuners carry">
+          <label for="preferkind">When an antenna and a playlist both carry a channel</label>
+          <select id="preferkind" aria-label="Preferred tuner kind">
+            <option value="" {{ 'selected' if not settings.prefer_kind }}>No preference</option>
+            <option value="hdhr" {{ 'selected' if settings.prefer_kind == 'hdhr' }}>Use the antenna first</option>
+            <option value="iptv" {{ 'selected' if settings.prefer_kind == 'iptv' }}>Use the playlist first</option>
+          </select><span class="help" id="preferkindsay"></span>
+        </div>
         <div class="chlist" id="cnlist" data-find="channel number hide guide link favorite prefer"></div>
         <span class="help bad" id="cnerr"></span>
       </section>

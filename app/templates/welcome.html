@@ -136,9 +136,20 @@
       <div class="row">
         <button type="button" id="nadd">Add by address</button>
         <button type="button" id="nlook">Look again</button>
-        <button type="button" id="nplay" disabled>Add a playlist</button>
+        <button type="button" id="nplay">Add a playlist (M3U)</button>
       </div>
-      <span class="help">Playlists arrive in a later version</span>
+      <div id="nplbox" hidden>
+        <div class="field">
+          <label for="nplname">Playlist name</label>
+          <input id="nplname" value="My playlist" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="nplloc">Playlist web address or file path</label>
+          <input id="nplloc" type="password" placeholder="https://example.com/list.m3u or a path" autocomplete="off">
+          <span class="help">A long playlist starts with every channel off. Pick the groups later in Settings.</span>
+        </div>
+        <div class="row"><button type="button" class="primary" id="nplgo">Add this playlist</button></div>
+      </div>
       <div class="verdict" id="nv1" hidden><span class="vmark" aria-hidden="true"></span><span class="vtext"></span></div>
       <div class="row"><button class="primary" type="button" id="nnext1">Next</button>
         <button type="button" id="nskip1">Skip</button></div>
@@ -316,6 +327,20 @@
     });
   });
   $('nlook').addEventListener('click', look);
+  $('nplay').addEventListener('click', function () {
+    $('nplbox').hidden = false; $('nplloc').focus();
+  });
+  $('nplgo').addEventListener('click', function () {
+    var b = this; b.disabled = true;
+    say('nv1', 'busy', 'Reading the playlist...');
+    post('/api/playlists', {name: $('nplname').value, location: $('nplloc').value}).then(function (j) {
+      b.disabled = false;
+      if (j.ok) {
+        say('nv1', 'ok', j.big ? 'Added. It is long, so every channel is off. Pick groups in Settings.' : 'Added.');
+        $('nplloc').value = ''; $('nplbox').hidden = true; boxes();
+      } else say('nv1', 'bad', j.error || 'That playlist could not be read.');
+    });
+  });
   $('nnext1').addEventListener('click', function () { show(2); });
   $('nskip1').addEventListener('click', function () { show(2); });
 

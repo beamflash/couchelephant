@@ -354,6 +354,11 @@ def refresh(playlist_id: int) -> dict:
                 c.execute("UPDATE playlist_channels SET enabled = 0 WHERE id = ?", (r["id"],))
     nums = assign_numbers(playlist_id)
     _write_channels(playlist_id)
+    try:
+        from .guides import linking
+        linking.link_all()
+    except Exception:
+        log.exception("could not link channels after playlist %s", pl["name"])
     with db.tx() as c:
         c.execute("UPDATE playlists SET last_ok_at = ?, last_error = NULL WHERE id = ?",
                   (int(time.time()), playlist_id))
@@ -409,3 +414,20 @@ def _write_channels(playlist_id):
                 c.execute("UPDATE channels SET hidden = 1 WHERE vcn = ?", (r["vcn"],))
             else:
                 c.execute("DELETE FROM channels WHERE vcn = ?", (r["vcn"],))
+
+
+def run_due(now: int | None = None) -> int:
+    """Refresh every playlist whose hours are up. One failing never stops the
+    next. Returns how many were tried."""
+    now = int(time.time()) if now is None else now
+    n = 0
+    for pl in db.query("SELECT * FROM playlists WHERE enabled = 1 ORDER BY id"):
+        last = pl["last_ok_at"] or 0
+        if last and now - last < max(1, int(pl["hours"] or 24)) * 3600 and last <= now:
+            continue
+        n += 1
+        try:
+            refresh(pl["id"])
+        except Exception:
+            log.exception("playlist %s could not be refreshed", pl["name"])
+    return n

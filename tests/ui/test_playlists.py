@@ -1,0 +1,69 @@
+"""Playlists in Settings, clicked: add, pick a group, see the numbers, remove."""
+from app import db
+from tests import fake_iptv
+
+
+def _bare():
+    """No Plex, and an antenna channel that holds number 5."""
+    db.set_setting("plex_url", "")
+    db.set_setting("plex_token", "")
+    db.set_setting("recorder_default", "couchelephant")
+    with db.tx() as c:
+        for t in ("guide_sources", "tuner_boxes", "airings", "programs", "channels",
+                  "guide_channels"):
+            c.execute(f"DELETE FROM {t}")
+        c.execute("INSERT INTO channels (vcn, call_sign, title) VALUES ('5', 'KANT', 'KANT')")
+
+
+def test_add_a_playlist_pick_a_group_see_the_clash_and_remove_it(page, tmp_path):
+    base, stop, _state = fake_iptv.start()
+    try:
+        m3u = tmp_path / "list.m3u"
+        m3u.write_text(
+            "#EXTM3U\n"
+            f'#EXTINF:-1 tvg-chno="5" group-title="News",Daily News\n{base}/live.ts\n'
+            f'#EXTINF:-1 group-title="News",Night News\n{base}/live.ts\n'
+            f'#EXTINF:-1 group-title="Movies",Old Movie\n{base}/live.ts\n')
+        _bare()
+        page.goto("/settings")
+        page.wait_for_selector("#setnav .nav-item")
+        page.click('.nav-item[data-sec="plex"]')
+        page.click('#settabs .tab:has-text("Sources")')
+        page.fill("#plstname", "Cable box")
+        page.fill("#plstloc", str(m3u))
+        page.click("#plstadd")
+        row = page.locator("#plstlist .tbox")
+        row.wait_for()
+        assert "3 of 3 channels on" in row.inner_text()
+        # The address is never drawn.
+        assert str(m3u) not in page.content()
+        # Turn the Movies group off.
+        row.locator("summary:has-text('Groups and channels')").click()
+        movies = row.locator('.plgrow[data-group="Movies"] .plgon')
+        movies.wait_for()
+        movies.uncheck()
+        page.wait_for_function(
+            "() => document.querySelector('#plstlist .tbhead .dim').textContent"
+            ".indexOf('2 of 3') === 0")
+        assert db.one("SELECT enabled FROM playlist_channels WHERE name = 'Old Movie'")["enabled"] == 0
+        # The Channels page shows the taken number.
+        page.click('.nav-item[data-sec="channels"]')
+        page.click('#settabs .tab:has-text("Numbers and guide")')
+        page.wait_for_selector("#cnlist .cnrow")
+        text = page.locator("#cnlist").inner_text()
+        assert "Daily News" in text or "1000" in text
+        assert page.locator("#cnlist .pill.bad").count() == 1
+        assert "Old Movie" not in text
+        # Remove it through the red dialog.
+        page.click('.nav-item[data-sec="plex"]')
+        page.click('#settabs .tab:has-text("Sources")')
+        page.locator('#plstlist button[data-act="pl-remove"]').click()
+        page.locator("#confirmremove").wait_for()
+        assert page.locator("#crtext").inner_text() == "Removes 2 channels."
+        page.click("#crgo")
+        page.wait_for_selector("#plstlist .tbox", state="detached")
+        assert db.one("SELECT COUNT(*) FROM playlists")[0] == 0
+        assert db.one("SELECT COUNT(*) FROM tuner_boxes WHERE kind = 'm3u'")[0] == 0
+        assert page.csp_violations == []
+    finally:
+        stop()

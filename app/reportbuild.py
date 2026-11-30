@@ -85,6 +85,15 @@ def _guide_sources() -> dict:
     return {"count": len(codes), "by_kind": by_kind, "last_codes": codes}
 
 
+def _playlists() -> dict:
+    """How many, how many channels are on, and each one's last result. Never
+    a name or an address."""
+    codes = ["error" if r["last_error"] else "ok" if r["last_ok_at"] else "not_run"
+             for r in db.query("SELECT last_ok_at, last_error FROM playlists ORDER BY id")]
+    on = db.one("SELECT COUNT(*) AS n FROM playlist_channels WHERE enabled = 1")["n"]
+    return {"count": len(codes), "channels": on, "last_codes": codes}
+
+
 def _encoder() -> str:
     """What the recorder would use, from the cached probe only. Asking
     recorder.encoder() could run ffmpeg for up to 30 seconds."""
@@ -142,6 +151,7 @@ def server_part(scrub: Scrubber) -> dict:
         "schedule_failures": fails,
         "notices": [scrub.text(n["code"]) for n in health.open_notices()],
         "guide_sources": _guide_sources(),
+        "playlists": _playlists(),
         "disk": _disk(),
     }
     if demo.enabled():
