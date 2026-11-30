@@ -886,7 +886,9 @@ def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
         return _no("No such channel.", 404)
     if row["made_by"] == "m3u" and db.one(
             "SELECT 1 FROM playlist_channels e JOIN playlists l ON l.id = e.playlist_id "
-            "WHERE e.vcn = ? AND l.enabled = 0", (vcn,)):
+            "WHERE e.vcn = ? AND l.enabled = 0 AND NOT EXISTS (SELECT 1 FROM "
+            "playlist_channels e2 JOIN playlists l2 ON l2.id = e2.playlist_id "
+            "WHERE e2.vcn = e.vcn AND e2.enabled = 1 AND l2.enabled = 1)", (vcn,)):
         return _no("Turn on its playlist first.")
     sets = {}
     if number is not None:

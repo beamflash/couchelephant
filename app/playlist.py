@@ -148,6 +148,13 @@ def _adopt_user_numbers(playlist_id):
             c.execute("UPDATE channels SET user_number = NULL WHERE vcn = ?", (r["vcn"],))
 
 
+def _customised(r) -> bool:
+    """The person set this channel up: hidden, their own guide link, a logo, a
+    language or a preferred tuner. An automatic guide link is not theirs."""
+    return bool(r["hidden"] or r["guide_link_by"] == "user" or r["custom_logo"]
+                or r["language_override"] or r["prefer"])
+
+
 def assign_numbers(playlist_id: int) -> dict:
     """Give every entry its channel number, by the rules in order. HDHomeRun
     numbers (and any other channel not from a playlist) are taken before the
@@ -167,6 +174,13 @@ def assign_numbers(playlist_id: int) -> dict:
     taken |= {_norm(r["vcn"]) for r in db.query(
         "SELECT vcn FROM playlist_channels WHERE playlist_id != ? AND enabled = 1 "
         "AND vcn IS NOT NULL", (playlist_id,))}
+    # A switched-off entry whose channel the person set up keeps its number
+    # for itself: no other entry is handed that channel and its settings.
+    held = {}
+    for r in db.query("SELECT e.id, e.vcn, c.* FROM playlist_channels e JOIN channels c "
+                      "ON c.vcn = e.vcn WHERE e.enabled = 0 AND c.made_by = 'm3u'"):
+        if _customised(r):
+            held[_norm(r["vcn"])] = r["id"]
     entries = db.query("SELECT * FROM playlist_channels WHERE playlist_id = ? "
                        "AND enabled = 1 ORDER BY id", (playlist_id,))
     wants = {e["id"]: _wanted(e, pl["number_from_name"]) for e in entries}
@@ -175,7 +189,7 @@ def assign_numbers(playlist_id: int) -> dict:
                    key=lambda e: (wants[e["id"]][0], e["id"]))
     for e in asked:
         n = wants[e["id"]][1]
-        if n not in taken:
+        if n not in taken and held.get(n, e["id"]) == e["id"]:
             taken.add(n)
             result[e["id"]] = (n, 0)
     # Everyone left keeps the number they had when it is still free, so
@@ -183,14 +197,15 @@ def assign_numbers(playlist_id: int) -> dict:
     # the next free number in the range.
     for e in entries:
         old = _norm(e["vcn"]) if e["vcn"] else None
-        if e["id"] not in result and old and old not in taken:
+        if e["id"] not in result and old and old not in taken \
+                and held.get(old, e["id"]) == e["id"]:
             taken.add(old)
             result[e["id"]] = (old, 1 if wants[e["id"]] else 0)
     nxt = _range_start(pl)
     for e in entries:
         if e["id"] in result:
             continue
-        while str(nxt) in taken:
+        while str(nxt) in taken or str(nxt) in held:
             nxt += 1
         taken.add(str(nxt))
         result[e["id"]] = (str(nxt), 1 if wants[e["id"]] else 0)
@@ -412,9 +427,7 @@ def _write_channels(playlist_id):
                 continue
             # The number lives on the entry; a left-behind row never keeps it.
             c.execute("UPDATE channels SET user_number = NULL WHERE vcn = ?", (r["vcn"],))
-            mine = (r["hidden"] or r["guide_channel_id"] or r["custom_logo"]
-                    or r["language_override"] or r["prefer"])
-            if not (mine or _in_use(c, r["vcn"])):
+            if not (_customised(r) or _in_use(c, r["vcn"])):
                 c.execute("DELETE FROM channels WHERE vcn = ?", (r["vcn"],))
 
 

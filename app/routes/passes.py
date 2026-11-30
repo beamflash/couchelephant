@@ -6,7 +6,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import db, expectations, passes, recorder, smartfilter, sync, teamcat, tuner
-from ..guides import SHOWN, plex_set_up
+from ..guides import SHOWN, plex_set_up, shown_ch
 from ..plex import PlexError
 from ..sources import tmdb, tvmaze
 from ._shared import _int, _logo_map, _plex, page, plex_session
@@ -663,8 +663,8 @@ def api_sources():
     """Networks and channels a rule can be limited to."""
     nets = {}
     chans = []
-    for c in db.query("SELECT vcn, call_sign, network FROM channels "
-                      "ORDER BY CAST(vcn AS REAL), vcn"):
+    for c in db.query("SELECT vcn, call_sign, network FROM channels WHERE "
+                      + shown_ch("channels.") + " ORDER BY CAST(vcn AS REAL), vcn"):
         if c["network"]:
             nets.setdefault(c["network"], []).append(c["vcn"])
         chans.append({"vcn": c["vcn"], "call_sign": c["call_sign"] or "",
@@ -1124,10 +1124,11 @@ def api_filter_fields():
                             "ORDER BY content_rating"),
         "kinds": [{"value": v, "label": label} for v, label in smartfilter.KINDS],
         "weekdays": [{"value": v, "label": label} for v, label in smartfilter.WEEKDAYS],
-        "channels": distinct("SELECT DISTINCT vcn FROM channels ORDER BY "
-                             "CAST(vcn AS REAL)"),
+        "channels": distinct("SELECT DISTINCT vcn FROM channels WHERE " + shown_ch("channels.")
+                             + " ORDER BY CAST(vcn AS REAL)"),
         "networks": distinct("SELECT DISTINCT network FROM channels "
-                             "WHERE network IS NOT NULL ORDER BY network"),
+                             "WHERE network IS NOT NULL AND " + shown_ch("channels.")
+                             + " ORDER BY network"),
     }
     fields = [{"id": fid, "label": f["label"], "kind": f["kind"],
                "values": f.get("values")}

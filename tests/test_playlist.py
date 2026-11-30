@@ -418,3 +418,48 @@ def test_a_report_holds_no_playlist_secret(client, caplog):
 def test_playlist_secret_keys_are_scrubbed(key):
     from app.reportscrub import SECRET_SOURCE_KEYS
     assert key in SECRET_SOURCE_KEYS
+
+
+def _kept_setup():
+    pid = _add(name="K")
+    _put(pid, "a", "A", number="1000")
+    _put(pid, "b", "B", number="1000")
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET enabled = 0 WHERE ext_key = 'b'")
+    playlist.assign_numbers(pid)
+    playlist._write_channels(pid)
+    return pid
+
+
+def test_an_auto_linked_row_is_deleted_when_its_entry_goes(no_plex):
+    pid = _kept_setup()
+    with db.tx() as c:
+        c.execute("INSERT INTO guide_sources (kind, name) VALUES ('xmltv', 'G')")
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name) VALUES (1, 'g', 'G')")
+        c.execute("UPDATE channels SET guide_channel_id = 1, guide_link_by = 'tvg_id' "
+                  "WHERE vcn = '1000'")
+        c.execute("UPDATE playlist_channels SET enabled = 0 WHERE ext_key = 'a'")
+    playlist._write_channels(pid)
+    assert db.one("SELECT 1 FROM channels WHERE vcn = '1000'") is None
+
+
+def test_a_kept_customised_row_is_never_handed_to_another_entry(no_plex):
+    pid = _kept_setup()
+    a_vcn = _entries(pid)["A"]["vcn"]
+    with db.tx() as c:
+        c.execute("UPDATE channels SET prefer = 'iptv', hidden = 1 WHERE vcn = ?", (a_vcn,))
+        c.execute("UPDATE playlist_channels SET enabled = 0 WHERE ext_key = 'a'")
+        c.execute("UPDATE playlist_channels SET enabled = 1 WHERE ext_key = 'b'")
+    playlist.assign_numbers(pid)
+    playlist._write_channels(pid)
+    b = _entries(pid)["B"]
+    assert b["vcn"] != a_vcn
+    kept = db.one("SELECT * FROM channels WHERE vcn = ?", (a_vcn,))
+    assert (kept["prefer"], kept["hidden"]) == ("iptv", 1)
+    nb = db.one("SELECT * FROM channels WHERE vcn = ?", (b["vcn"],))
+    assert (nb["prefer"], nb["hidden"]) == (None, 0)
+    # A comes back and gets its own number and settings again.
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET enabled = 1 WHERE ext_key = 'a'")
+    playlist.assign_numbers(pid)
+    assert _entries(pid)["A"]["vcn"] == a_vcn

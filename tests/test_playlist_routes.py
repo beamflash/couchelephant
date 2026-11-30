@@ -296,3 +296,37 @@ def test_a_disabled_playlist_is_absent_from_every_listing(client, no_plex):
     assert client.post(f"/api/channels/{vcn}", data={"hidden": "1"}).json()["error"] == \
         "Turn on its playlist first."
     assert client.post(f"/api/channels/{vcn}", data={"hidden": "1"}).status_code == 400
+
+
+def test_shown_uses_the_vcn_index_on_playlist_channels():
+    plan = " ".join(r[3] for r in db.connect().execute(
+        "EXPLAIN QUERY PLAN SELECT 1 FROM airings a WHERE " + guides.HIDDEN_CH))
+    assert "SCAN pc" not in plan and "SCAN playlist_channels" not in plan, plan
+
+
+def test_the_playlist_error_only_when_no_enabled_playlist_holds_it(client, no_plex):
+    a = _add(client).json()["playlist"]["id"]
+    vcn = _vcn("News One HD")
+    client.post(f"/api/playlists/{a}", data={"enabled": "0"})
+    # A second, enabled playlist also holds that number.
+    with db.tx() as c:
+        c.execute("INSERT INTO playlists (name, location, enabled) VALUES ('Two', 'x', 1)")
+        c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url, vcn, enabled) "
+                  "VALUES (2, 'z', 'Z', 'http://s/z', ?, 1)", (vcn,))
+    r = client.post(f"/api/channels/{vcn}", data={"hidden": "1"})
+    assert r.status_code == 200
+
+
+def test_sources_and_smart_rule_lists_leave_out_hidden_and_disabled(client, no_plex):
+    pid = _add(client).json()["playlist"]["id"]
+    a, b = _vcn("News One HD"), _vcn("Comedy")
+    client.post(f"/api/channels/{a}", data={"hidden": "1"})
+    def seen():
+        s = [c["vcn"] for c in client.get("/api/sources").json()["channels"]]
+        o = client.get("/api/rules/options").text
+        return s, o
+    s, o = seen()
+    assert a not in s and b in s
+    client.post(f"/api/playlists/{pid}", data={"enabled": "0"})
+    s, o = seen()
+    assert b not in s

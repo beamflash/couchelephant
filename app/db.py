@@ -527,6 +527,8 @@ CREATE TABLE IF NOT EXISTS playlist_channels (
 );
 
 -- The channels a guide source lists. A tuner channel links to at most one.
+CREATE INDEX IF NOT EXISTS idx_playlist_channels_vcn ON playlist_channels(vcn);
+
 CREATE TABLE IF NOT EXISTS guide_channels (
     id           INTEGER PRIMARY KEY,
     source_id    INTEGER NOT NULL,
