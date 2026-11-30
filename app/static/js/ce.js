@@ -89,7 +89,7 @@
   function optRow(owner, id, label, control, hint, cls) {
     return '<label class="optrow' + (cls ? ' ' + cls : '') + '" for="' + id + '">' +
       '<i class="own ' + owner + '" title="' +
-        (owner === 'ce' ? 'CouchElephant feature' : 'Plex DVR feature') + '"></i>' +
+        (owner === 'ce' ? 'CouchElephant feature' : plex() ? 'Plex DVR feature' : 'Guide feature') + '"></i>' +
       '<span class="optlabel"><span class="optname">' + esc(label) + '</span>' +
         (hint ? '<span class="opthelp" tabindex="0" role="note" aria-label="' +
                 esc(hint) + '" data-tip="' + esc(hint) + '">?</span>' : '') +

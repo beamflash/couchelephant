@@ -171,8 +171,12 @@ def apply(values: dict) -> list[str]:
 @router.post("/settings")
 def settings_save(plex_url: str = Form(""), plex_token: str = Form(""),
                   timezone: str = Form("UTC"), sync_minutes: str = Form("60"),
-                  dry_run: str = Form("0"), preferred_language: str = Form("")):
+                  dry_run: str | None = Form(None), preferred_language: str = Form("")):
     # An empty language is "not sent": the Plex tab's form does not carry it.
+    # An unticked box sends nothing, so with Plex that means off. With no Plex
+    # the form has no such box, and the saved choice stays.
+    if dry_run is None and (plex_set_up() or plex_url):
+        dry_run = "0"
     apply({"plex_url": plex_url, "plex_token": plex_token, "timezone": timezone,
            "sync_minutes": sync_minutes, "dry_run": dry_run,
            "preferred_language": preferred_language or None})

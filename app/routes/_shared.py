@@ -8,7 +8,7 @@ import zoneinfo
 
 from fastapi.templating import Jinja2Templates
 
-from .. import auth, cf_access, db, health, passes, recorder
+from .. import auth, cf_access, db, guides, health, passes, recorder, tunerbox
 from ..guides import plex_set_up
 from ..plex import Plex
 from ..version import VERSION
@@ -179,6 +179,13 @@ def _resolve_user(request):
     return None
 
 
+def house_configured() -> bool:
+    """Plex is set up, or there is a tuner and a guide source to run on."""
+    if plex_set_up():
+        return True
+    return bool(tunerbox.rows(enabled_only=True) and guides.sources(enabled_only=True))
+
+
 def page(request, name, **ctx):
     user = ctx.get("user") or current_user(request)
     ctx.setdefault("user", user)
@@ -190,7 +197,7 @@ def page(request, name, **ctx):
     ctx.setdefault("settings", db.all_settings())
     # Plex words on a page follow this, so a house with no Plex never reads one.
     ctx.setdefault("plex", plex_set_up())
-    ctx.setdefault("configured", ctx["plex"])
+    ctx.setdefault("configured", house_configured())
     ctx.setdefault("last_sync", db.one("SELECT * FROM sync_log ORDER BY id DESC LIMIT 1"))
     # Rendered into the header on every page, so a problem with Plex is visible
     # wherever you happen to be rather than only on the page that noticed it.

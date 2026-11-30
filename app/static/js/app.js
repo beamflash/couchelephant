@@ -146,7 +146,7 @@
     var h = '';
     if (d.dry_run) {
       h += '<div class="banner warn ovlnote">Preview mode is on, so nothing is ' +
-           'sent to Plex. Turn it off in <a href="/settings"><b>Settings</b></a> ' +
+           'sent to ' + (CE.plex() ? 'Plex' : 'the recorder') + '. Turn it off in <a href="/settings"><b>Settings</b></a> ' +
            'to record.</div>';
     }
     h += '<div class="ovlhead">';
@@ -218,7 +218,7 @@
 
     h += '<div class="ovlfoot"><span class="note" id="ovlmsg">';
     if (d.scheduled_by_us) h += 'CouchElephant scheduled this.';
-    else if (d.scheduled) h += 'Plex already has this: <b>' + esc(d.scheduled) + '</b>.';
+    else if (d.scheduled) h += (CE.plex() ? 'Plex' : 'The recorder') + ' already has this: <b>' + esc(d.scheduled) + '</b>.';
     h += '</span></div>';
     box.innerHTML = h;
 
@@ -319,7 +319,7 @@
     if (t.one_shot) {
       h += '<div class="note" style="margin-bottom:10px">CouchElephant has already set ' +
            '<b>Limit to channel</b> and <b>Limit to airing time</b> to the broadcast ' +
-           'you picked. That is what stops Plex choosing a repeat.</div>';
+           'you picked.' + (CE.plex() ? ' That is what stops Plex choosing a repeat.' : '') + '</div>';
     }
     h += '<div class="optgrid">' + CE.recorderField(optState.who) + '</div>';
     // Plex settings, Filter networks, Filter channels: shared, see sources.js.
@@ -371,7 +371,7 @@
   }
 
   function openOptions(airingId, prog) {
-    box.innerHTML = '<div class="empty">Asking Plex what it can record...</div>';
+    box.innerHTML = '<div class="empty">Asking ' + (CE.plex() ? 'Plex' : 'the guide') + ' what it can record...</div>';
     fetch('/api/record/options?airing_id=' + encodeURIComponent(airingId))
       .then(function (r) { return r.json(); })
       .then(function (o) {
@@ -449,7 +449,7 @@
     h += '</div><button class="ovlclose" id="ovlx" aria-label="Close">&times;</button></div>';
 
     h += '<div class="banner bad ovlnote"><b>This will not record.</b> ' +
-         'CouchElephant asked Plex to schedule it and Plex refused' +
+         (CE.plex() ? 'CouchElephant asked Plex to schedule it and Plex refused' : 'CouchElephant could not book it') +
          (f.attempts > 1 ? ', ' + f.attempts + ' times' : '') + '.</div>';
 
     h += '<div class="ovlsec"><h3>The broadcast</h3><dl class="kv">';
@@ -464,12 +464,12 @@
 
     // Verbatim, in a code block. Plex's message is often the only thing that
     // names what to change, and a paraphrase loses exactly that part.
-    h += '<div class="ovlsec"><h3>What Plex said</h3>';
+    h += '<div class="ovlsec"><h3>' + (CE.plex() ? 'What Plex said' : 'What it said') + '</h3>';
     h += '<pre class="errbox">' + esc(f.error || 'No error was recorded.') + '</pre>';
     h += CEReport.button({error: (f.title || '') + ': ' + (f.error || 'No error was recorded.'),
                           screen: 'recordings'});
     if (!f.in_guide) {
-      h += '<div class="note">That broadcast has left the Plex guide, so there ' +
+      h += '<div class="note">That broadcast has left the ' + (CE.plex() ? 'Plex ' : '') + 'guide, so there ' +
            'is nothing left to book. It will come back if the guide carries it ' +
            'again.</div>';
     }
@@ -499,7 +499,7 @@
           }); })
           .then(function (j) {
             if (!j.ok) {
-              say(j.error || 'Plex refused it again.', 'bad');
+              say(j.error || (CE.plex() ? 'Plex refused it again.' : 'It was refused again.'), 'bad');
               btn.disabled = false; btn.textContent = 'Try again';
               return;
             }
@@ -959,7 +959,7 @@ window.wireSettings = function (root) {
               ? '<button type="button" class="tiny danger" data-act="remove">Remove</button>' : '') +
             '</span></div><div class="dim tbmeta">' + CE.esc(b.address) + ' / ' +
             (b.found_by === 'typed' ? 'added by you' : b.found_by === 'plex'
-              ? 'found from Plex' : 'found on your network') +
+              ? (CE.plex() ? 'found from Plex' : 'found automatically') : 'found on your network') +
             (b.enabled ? '' : ' / turned off') + '</div>' +
             (b.error ? '<div class="help bad">' + CE.esc(b.error) + '</div>' : '') +
             b.tuners.map(function (t, i) {
@@ -1100,7 +1100,7 @@ window.wireSettings = function (root) {
                  '<label class="row"><input type="checkbox" data-tvallow="' + r.id + '"' +
                  (r.allow_delete ? ' checked' : '') + '>' +
                  '<span>Allow delete. This television can then delete a recording ' +
-                 'for good, from CouchElephant and from Plex.</span></label>' +
+                 'for good, from CouchElephant' + (CE.plex() ? ' and from Plex' : '') + '.</span></label>' +
                  (tvlist.dataset.auth && tvlist.dataset.auth !== 'none'
                    ? '<label class="row"><input type="checkbox" data-tvallowset="' + r.id + '"' +
                      (r.allow_settings ? ' checked' : '') + '>' +

@@ -89,11 +89,11 @@
             (s.removable
               ? '<button type="button" class="tiny danger" data-act="gsrc-remove">Remove</button>'
               : '<button type="button" class="tiny danger" disabled ' +
-                'title="Remove Plex in Settings, Plex">Remove</button>') + '</span></div>' +
+                'title="' + (CE.plex() ? 'Remove Plex in Settings, Plex' : 'This one cannot be removed here') + '">Remove</button>') + '</span></div>' +
             '<div class="help gsres">' + CE.esc(result(s)) + '</div>' +
             '<div class="help">Every ' + s.interval_hours + ' hours' +
             (s.next_run_at ? ', next ' + CE.esc(when(s.next_run_at)) : '') + '</div>' +
-            (s.removable ? '' : '<div class="help">Remove Plex in Settings, Plex.</div>') +
+            (s.removable || !CE.plex() ? '' : '<div class="help">Remove Plex in Settings, Plex.</div>') +
             (xml ? '<details class="gsedit"><summary>Edit</summary>' +
               '<label>Name <input class="gname" value="' + CE.esc(s.name) + '"></label> ' +
               '<label>New location <input class="gloc" type="password" autocomplete="off" ' +

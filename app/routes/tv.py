@@ -1308,7 +1308,7 @@ def tv_pass_options(kind: str, id: str = "", title: str = ""):
     available = recorder.available()
     return {"ok": True, "title": title, "templates": body["templates"],
             "pick": body["templates"][0]["index"] if body["templates"] else 0,
-            "recorder": {"available": available, "plex": plex_set_up(),
+            "recorder": {"available": available,
                          "default": "couchelephant" if available else "plex"},
             "networks": sources["networks"], "channels": sources["channels"]}
 

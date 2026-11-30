@@ -70,3 +70,15 @@ def test_settings_offers_adding_plex(page, tuner):
     page.click('#setnav .nav-item[data-sec="plex"]')
     page.locator("#settabs .tab").first.click()
     assert page.locator("text=Add Plex (optional)").count() == 1
+
+
+def test_the_record_options_panel_has_no_plex_word(page, tuner):
+    _no_plex_house()
+    page.goto("/guide")
+    page.wait_for_selector(".gprog")
+    page.click('.gprog.live[title*="Chiefs"]')
+    page.wait_for_selector("#ovlbox .air")
+    page.click("#ovlbox .air.best [data-rec]")
+    page.wait_for_selector("#optgo")
+    page.wait_for_timeout(500)
+    assert not _plex_hits(page)

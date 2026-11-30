@@ -75,3 +75,62 @@ def test_a_plex_house_still_says_plex(plex_url, client):
     assert "Plex server" in left
     assert "Add Plex (optional)" not in left
     assert "No Plex" not in _words(client.get("/").text)
+
+
+def test_a_set_up_no_plex_house_has_no_set_up_banner(house, client):
+    assert "Nothing is set up yet" not in client.get("/").text
+
+
+def test_a_bare_house_says_nothing_is_set_up(no_plex, client):
+    assert "Nothing is set up yet" in client.get("/settings").text
+
+
+def test_the_sync_failed_banner_still_shows_with_no_plex(house, client):
+    from app import db
+    with db.tx() as c:
+        c.execute("INSERT INTO sync_log (started_at, ended_at, ok, detail) "
+                  "VALUES (1, 2, 0, 'boom')")
+    assert "Last sync failed: boom" in client.get("/").text
+
+
+def test_saving_the_add_plex_form_leaves_preview_mode_alone(house, client):
+    from app import db
+    db.set_setting("dry_run", "1")
+    client.post("/settings", data={"plex_url": "", "plex_token": "",
+                                   "timezone": "UTC", "sync_minutes": "60"},
+                follow_redirects=False)
+    assert db.get_setting("dry_run") == "1"
+
+
+def test_a_plex_house_unticking_preview_still_turns_it_off(plex_url, client):
+    from app import db
+    db.set_setting("dry_run", "1")
+    client.post("/settings", data={"plex_url": plex_url_value(), "plex_token": "*" * 12,
+                                   "timezone": "UTC", "sync_minutes": "60"},
+                follow_redirects=False)
+    assert db.get_setting("dry_run") == "0"
+
+
+def plex_url_value():
+    from app import db
+    return db.get_setting("plex_url")
+
+
+def _notice():
+    from app import db
+    with db.tx() as c:
+        c.execute("INSERT INTO notices (code, severity, title, detail, first_seen, last_seen) "
+                  "VALUES ('x', 'bad', 'T', 'D', 1, 1)")
+
+
+def test_a_plex_house_aria_label_has_one_space(plex_url, client):
+    _notice()
+    html = client.get("/").text
+    assert 'aria-label="1 problem with Plex"' in html
+    assert 'aria-label="Problems with Plex"' in html
+
+
+def test_a_no_plex_house_notice_badge_names_no_plex(house, client):
+    _notice()
+    left = _words(client.get("/").text)
+    assert "plex" not in left.lower()

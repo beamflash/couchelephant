@@ -95,7 +95,7 @@
                 aria-haspopup="true" aria-expanded="false"
                 title="{{ sync_title }}
 {{ 'Plex has' if plex else ('There is' if count == 1 else 'There are') }} {{ count }} problem{{ plural }}. Click to read {{ 'it' if count == 1 else 'them' }}, or to sync anyway."
-                aria-label="{{ count }} problem{{ plural }} {{ withplex }}">
+                aria-label="{{ count }} problem{{ plural }}{{ withplex }}">
           {{ sync_icon() }}
         </button>
         {# The badge is a control of its own, sitting over the sync icon. Both
@@ -104,11 +104,11 @@
         <button type="button" class="sync-badge {{ notices[0].severity }}"
                 id="noticebtn" data-notice-toggle
                 aria-haspopup="true" aria-expanded="false"
-                aria-label="{{ count }} problem{{ plural }} {{ withplex }}">
+                aria-label="{{ count }} problem{{ plural }}{{ withplex }}">
           <span aria-hidden="true">!</span>
         </button>
         <div class="notice-menu" id="noticemenu" role="dialog"
-             aria-label="Problems {{ withplex }}">
+             aria-label="Problems{{ withplex }}">
           <div class="nm-head">
             {{ count }} problem{{ plural }}{{ withplex }}
           </div>
@@ -222,10 +222,7 @@ Click to sync the guide now." aria-label="Sync the guide now">
 <div class="ovl" id="ovl"><div class="ovlbox" id="ovlbox"></div></div>
 {% include "_report.html" %}
 <main>
-{% if not configured and plex %}
-  <div class="banner bad">No Plex server configured yet. Open
-    <a href="/settings"><b>Settings</b></a> and add your server address and token.</div>
-{% elif not configured %}
+{% if not configured %}
   <div class="banner bad">Nothing is set up yet. Open
     <a href="/settings"><b>Settings</b></a> and add a tuner and a guide source.</div>
 {% elif last_sync and not last_sync.ok %}

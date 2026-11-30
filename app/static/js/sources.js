@@ -54,12 +54,13 @@
     settings = settings || [];
     this.nsettings = settings.length;
     if (settings.length) {
-      h += section('plex', 'Plex settings',
+      h += section('plex', w.CE.plex() ? 'Plex settings' : 'Settings',
         settings.length + (settings.length === 1 ? ' setting' : ' settings'),
         '<div class="optgrid">' + settings.map(w.CE.settingField).join('') + '</div>',
         false, '', {open: this.open.plex});
     }
-    var hint = 'Plex takes one channel. This takes as many as you like.';
+    var hint = w.CE.plex() ? 'Plex takes one channel. This takes as many as you like.'
+                           : 'This takes as many as you like.';
     h += section('nets', 'Filter networks', na ? 'Not needed' : pickedText(st.nets),
       pickBody('net', hint), na, na ? why : hint, {open: this.open.nets});
     h += section('chans', 'Filter channels', na ? 'Not needed' : pickedText(st.chans),
