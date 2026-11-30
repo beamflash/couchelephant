@@ -323,7 +323,7 @@ def hand_over(rec) -> None:
     except OSError:
         pass
     if rec["library_path"]:
-        recorder._set(rec["id"], library_path=None)
+        recorder._set(rec["id"], library_path=None, filed_at=None)
         from . import library
         library.prune(os.path.dirname(rec["library_path"]))
 
@@ -385,7 +385,17 @@ def tick(now: int | None = None, wait: bool = False) -> int | None:
         # Nothing set up to hand a recording to Plex means it is filed in our
         # own library. A handover that is set up and failing stays here and
         # retries: it is never moved there instead.
-        rows = [r for r in due(now) if not library.off_by_config(r)]
+        waiting = due(now)
+        for r in waiting:
+            # Nothing is set up and there is no file for our library to take
+            # either: say what is missing, as the handover always has.
+            if (library.off_by_config(r) and plex_set_up()
+                    and not os.path.exists(recorder.broadcast_path(r["uid"]))):
+                why = why_unavailable(r)
+                if why and r["error"] != why:
+                    recorder._set(r["id"], error=why, tried_at=now)
+        rows = [r for r in waiting if not library.off_by_config(r)]
+        rec = target = None
         if rows:
             rec = rows[0]
             why = why_unavailable(rec)
@@ -394,9 +404,10 @@ def tick(now: int | None = None, wait: bool = False) -> int | None:
                 # an error to show on every recording. It is held, and says why.
                 if rec["error"] != why:
                     recorder._set(rec["id"], error=why, tried_at=now)
-                return
-            target = _run
-        else:
+                rec = None          # held; filing for other kinds goes on
+            else:
+                target = _run
+        if rec is None:
             filing = library.due(now)
             if not filing:
                 return
@@ -466,6 +477,18 @@ def tidy(now: int | None = None) -> None:
                 shutil.rmtree(recorder.rec_dir(rec["uid"]), ignore_errors=True)
                 with db.tx() as c:
                     c.execute("DELETE FROM recordings WHERE id = ?", (rec["id"],))
+    # Recordings in our own library: the viewing copy goes the same way, and
+    # playback is then made on demand from the library file.
+    for rec in db.query("SELECT * FROM recordings WHERE state = 'finished' "
+                        "AND COALESCE(library_path, '') != '' AND filed_at <= ?",
+                        (now - keep,)):
+        with ondemand.lock(rec["uid"]):
+            if (recorder.watched_recently(rec) or recorder.busy(rec["id"])
+                    or ondemand.running(rec["uid"])
+                    or not os.path.exists(rec["library_path"])):
+                continue
+            shutil.rmtree(recorder.view_dir(rec["uid"]), ignore_errors=True)
+            shutil.rmtree(ondemand.od_dir(rec["uid"]), ignore_errors=True)
 
 
 def _library_present(rec) -> bool:
@@ -505,6 +528,4 @@ def delete(rec) -> None:
             raise HandoverError(f"Plex did not answer, so nothing was deleted: {e}") from e
         except OSError as e:
             raise HandoverError(f"Could not remove the file from the Plex library: {e}") from e
-    from . import library
-    library.remove_file(rec)
     recorder.cancel(rec["id"])

@@ -741,6 +741,8 @@ MIGRATIONS = [
     ("recordings", "gaps", "TEXT"),
     # Where a finished recording lives in the CouchElephant library folder.
     ("recordings", "library_path", "TEXT"),
+    # When it was filed there, so its viewing copy is tidied after keep-days.
+    ("recordings", "filed_at", "INTEGER"),
     # Which guide source a program and a channel came from (null = Plex).
     ("programs", "source_id", "INTEGER"),
     ("channels", "guide_source_id", "INTEGER"),

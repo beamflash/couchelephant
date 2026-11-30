@@ -674,8 +674,7 @@ def recording(request: Request, rec_id: int):
                             status_code=404)
     # A recording whose copy was tidied away gets a new one made on demand.
     if rec["state"] in ("finished", "moving", "in_plex"):
-        recorder.ensure_view(rec, rec["plex_path"] if rec["state"] == "in_plex"
-                             else rec["library_path"])
+        recorder.ensure_view(rec, rec["plex_path"] if rec["state"] == "in_plex" else None)
     return {"ok": True, "recording": recording_json(request, rec)}
 
 
@@ -1572,9 +1571,10 @@ def tv_recording_retry(rec_id: int):
     automatic try, and say what happened. `outcome` is one of `started`,
     `queued` (another is being copied first), `copying` (this one already is),
     `converting` (the viewing copy is still being made), `watched` (somebody
-    watched it a moment ago, so it waits for them) or `held` (the handover is
-    not set up and the message says what is missing: a problem to fix, not a
-    wait)."""
+    watched it a moment ago, so it waits for them), `library` (Plex is not set
+    to take it, so it is being filed in the CouchElephant library folder) or
+    `held` (the handover is set up but cannot go, and the message says what is
+    missing: a problem to fix, not a wait)."""
     rec = recorder.get(rec_id)
     if not rec or rec["kind"] != "recording":
         return JSONResponse({"ok": False, "error": "That recording is gone."},
@@ -1598,7 +1598,7 @@ def tv_recording_retry(rec_id: int):
         from .. import library
         if library.off_by_config(recorder.get(rec_id)):
             return {"ok": True, "outcome": "library", "message":
-                    "Plex is not set to take it, so it is going into the "
+                    "Plex is not set to take it, so it is saved in the "
                     "CouchElephant library folder."}
         return {"ok": True, "outcome": "started", "message": "Copying it to Plex now."}
     held = handover.why_unavailable(recorder.get(rec_id))

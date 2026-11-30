@@ -51,11 +51,15 @@ def _free(dest: str) -> str:
     return path
 
 
+def _filed(rec) -> bool:
+    return bool(rec["library_path"]) and os.path.isfile(rec["library_path"])
+
+
 def ready(rec, now: int) -> bool:
     """Is it time to move this one? Same guards the Plex handover uses, and
     the ad map is done first because it reads the file where it lies."""
     from . import adskip
-    if rec["state"] != "finished" or rec["kind"] != "recording" or rec["library_path"]:
+    if rec["state"] != "finished" or rec["kind"] != "recording" or _filed(rec):
         return False
     if not off_by_config(rec):
         return False
@@ -75,28 +79,35 @@ def ready(rec, now: int) -> bool:
 
 def due(now: int) -> list:
     rows = db.query("SELECT * FROM recordings WHERE kind = 'recording' "
-                    "AND state = 'finished' AND COALESCE(library_path, '') = '' "
-                    "ORDER BY ended_at")
+                    "AND state = 'finished' ORDER BY ended_at")
     return [r for r in rows if ready(r, now)]
 
 
 def file_into_library(rec) -> str | None:
     """Move {uid}/broadcast.ts to its place in the library. Idempotent.
-    Returns the new path, or None for a recording that is not ours to move."""
+    Returns the new path, or None for a recording that is not ours to move.
+
+    The name is written down first and the file moved after, so a crash in
+    between leaves a name that the next try finishes, never a file with no name."""
     if rec["state"] in ("in_plex", "moving"):
         return None
     src = recorder.broadcast_path(rec["uid"])
-    have = rec["library_path"]
-    if have and os.path.isfile(have):
-        return have
+    dest = rec["library_path"]
+    root = library_dir()
+    if dest and os.path.isfile(dest):
+        # A copy that got as far as the new file but not the removal of ours.
+        if os.path.exists(src) and os.path.getsize(src) == os.path.getsize(dest):
+            os.remove(src)
+        return dest
     if not os.path.exists(src):
         raise handover.HandoverError("The recorded file is missing.")
-    root = library_dir()
     handover._make_folders(root)
-    dest = os.path.join(root, handover.relative_path(rec, root))
-    if not _inside(dest, root):
-        raise handover.HandoverError("That name would land outside the library folder.")
-    dest = _free(dest)
+    if not dest or not _inside(dest, root):
+        dest = os.path.join(root, handover.relative_path(rec, root))
+        if not _inside(dest, root):
+            raise handover.HandoverError("That name would land outside the library folder.")
+        dest = _free(dest)
+        recorder._set(rec["id"], library_path=dest, filed_at=int(time.time()))
     handover._make_folders(os.path.dirname(dest))
     try:
         os.rename(src, dest)            # one filesystem: no copy, same file
@@ -105,7 +116,7 @@ def file_into_library(rec) -> str | None:
             raise
         handover._copy(src, dest)
         os.remove(src)
-    recorder._set(rec["id"], library_path=dest, error=None)
+    recorder._set(rec["id"], error=None)
     return dest
 
 

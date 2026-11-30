@@ -913,6 +913,8 @@ def cancel(rec_id: int) -> None:
         job.stop()
     from . import ondemand
     ondemand.forget(rec["uid"])
+    from . import library
+    library.remove_file(rec)        # a filed recording's file is not in rec_dir
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
     with db.tx() as c:
         c.execute("DELETE FROM recordings WHERE id = ?", (rec_id,))
@@ -1190,7 +1192,8 @@ def ensure_view(rec, src: str | None = None) -> None:
             return
         # A recording in Plex is not converted whole: its segments are made
         # when a player asks for them (ondemand.py).
-        if rec["state"] == "in_plex":
+        if rec["state"] == "in_plex" or (
+                rec["library_path"] and os.path.isfile(rec["library_path"])):
             return
         if view_info(rec["uid"])["complete"]:
             return

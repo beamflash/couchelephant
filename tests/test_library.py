@@ -173,3 +173,107 @@ def test_deleting_a_library_recording_removes_its_file(no_plex, tuner):
     handover.delete(done)
     assert recorder.get(rec["id"]) is None
     assert not os.path.exists(done["library_path"])
+
+
+# ---- crash safety, tidy, delete ----
+
+def test_a_crash_after_the_rename_is_recovered(no_plex, tuner, monkeypatch):
+    rec = _record(show="NFL Football")
+    real = os.rename
+
+    def rename_then_die(a, b):
+        real(a, b)
+        raise RuntimeError("power cut")
+    monkeypatch.setattr(os, "rename", rename_then_die)
+    with pytest.raises(RuntimeError):
+        library.file_into_library(rec)
+    monkeypatch.setattr(os, "rename", real)
+    again = library.file_into_library(recorder.get(rec["id"]))
+    assert again and os.path.isfile(again)
+    assert recorder.get(rec["id"])["library_path"] == again
+
+
+def test_a_crash_before_the_move_is_finished_by_the_next_try(no_plex, tuner, monkeypatch):
+    rec = _record(show="NFL Football")
+
+    def die(a, b):
+        raise RuntimeError("power cut")
+    monkeypatch.setattr(os, "rename", die)
+    with pytest.raises(RuntimeError):
+        library.file_into_library(rec)
+    monkeypatch.undo()
+    named = recorder.get(rec["id"])["library_path"]
+    assert named and not os.path.exists(named)
+    assert os.path.exists(recorder.broadcast_path(rec["uid"]))
+    assert library.file_into_library(recorder.get(rec["id"])) == named
+    assert os.path.isfile(named)
+
+
+def test_the_copy_path_files_correctly_across_filesystems(no_plex, tuner, monkeypatch):
+    import errno
+    rec = _record(show="NFL Football")
+    src = recorder.broadcast_path(rec["uid"])
+
+    def exdev(a, b):
+        raise OSError(errno.EXDEV, "cross-device")
+    monkeypatch.setattr(os, "rename", exdev)
+    dest = library.file_into_library(rec)
+    assert os.path.isfile(dest) and not os.path.exists(src)
+    assert recorder.get(rec["id"])["library_path"] == dest
+
+
+def test_a_copy_that_died_before_removing_ours_is_cleaned_up(no_plex, tuner):
+    rec = _record(show="NFL Football")
+    src = recorder.broadcast_path(rec["uid"])
+    dest = os.path.join(_lib_root(), "x", "x.ts")
+    os.makedirs(os.path.dirname(dest))
+    shutil.copyfile(src, dest)
+    recorder._set(rec["id"], library_path=dest)
+    assert library.file_into_library(recorder.get(rec["id"])) == dest
+    assert not os.path.exists(src)
+
+
+def test_the_viewing_copy_is_tidied_and_the_recording_still_plays(no_plex, tuner, client):
+    import time
+    rec = _record(show="NFL Football")
+    done = _file(rec)
+    assert os.path.isdir(recorder.view_dir(done["uid"]))
+    handover.tidy(now=int(time.time()) + 3 * 86400)
+    assert not os.path.exists(recorder.view_dir(done["uid"]))
+    assert recorder.get(rec["id"])["library_path"]
+    assert client.get(f"/hls/{done['uid']}/master.m3u8").status_code == 200
+    # Opening it does not start a whole conversion.
+    client.get(f"/api/tv/recordings/{rec['id']}")
+    assert not recorder.busy(rec["id"])
+
+
+def test_a_young_library_recording_keeps_its_viewing_copy(no_plex, tuner):
+    import time
+    rec = _record(show="NFL Football")
+    done = _file(rec)
+    handover.tidy(now=int(time.time()) + 3600)
+    assert os.path.isdir(recorder.view_dir(done["uid"]))
+
+
+def test_cancel_removes_a_library_file(no_plex, tuner):
+    rec = _record(show="NFL Football")
+    done = _file(rec)
+    recorder.cancel(rec["id"])
+    assert not os.path.exists(done["library_path"])
+
+
+def test_a_held_configured_kind_does_not_starve_filing_of_the_other(plex, tuner, monkeypatch):
+    # Shows are set up but the mount is missing; movies have no folder chosen.
+    db.set_setting("recorder_shows_folder", "tv")
+    db.set_setting("recorder_shows_section", "2")
+    shows = _record(show="NFL Football")
+    movie = _clone(shows)
+    recorder._set(movie["id"], ptype="movie", year=2001, title="A Film")
+    monkeypatch.setattr(handover, "why_unavailable",
+                        lambda rec=None: "The TV folder is not mounted.")
+    handover.tick(wait=True)           # the show is held
+    handover.tick(wait=True)
+    held = recorder.get(shows["id"])
+    assert held["state"] == "finished" and not held["library_path"]
+    assert held["error"] == "The TV folder is not mounted."
+    assert recorder.get(movie["id"])["library_path"]
