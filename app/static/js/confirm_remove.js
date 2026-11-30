@@ -23,7 +23,17 @@
       document.removeEventListener('keydown', onkey);
       if (back && back.focus) back.focus();
     }
-    function onkey(e) { if (e.key === 'Escape') close(); }
+    function onkey(e) {
+      if (e.key === 'Escape') { close(); return; }
+      if (e.key !== 'Tab') return;
+      // Keep Tab inside the dialog while it is open.
+      var btns = [no, go].filter(function (b) { return !b.disabled; });
+      var i = btns.indexOf(document.activeElement);
+      var next = e.shiftKey ? (i <= 0 ? btns.length - 1 : i - 1)
+                            : (i < 0 || i === btns.length - 1 ? 0 : i + 1);
+      e.preventDefault();
+      btns[next].focus();
+    }
     document.addEventListener('keydown', onkey);
     no.onclick = close;
     go.onclick = function () {
@@ -50,8 +60,12 @@
           return '<div class="tbox" data-id="' + s.id + '" data-name="' + CE.esc(s.name) +
             '"><div class="tbhead"><b>' + CE.esc(s.name) + '</b> <span class="dim">' +
             CE.esc(s.kind) + '</span>' +
-            (s.removable ? '<span class="tbact"><button type="button" class="tiny danger" ' +
-              'data-act="gsrc-remove">Remove</button></span>' : '') + '</div></div>';
+            '<span class="tbact">' + (s.removable
+              ? '<button type="button" class="tiny danger" data-act="gsrc-remove">Remove</button>'
+              : '<button type="button" class="tiny danger" disabled ' +
+                'title="Remove Plex in Settings, Plex">Remove</button>') + '</span></div>' +
+            (s.removable ? '' : '<div class="help">Remove Plex in Settings, Plex.</div>') +
+            '</div>';
         }).join('') : '<span class="help">No guide source yet.</span>';
       });
     }

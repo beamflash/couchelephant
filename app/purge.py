@@ -54,14 +54,21 @@ def _upcoming(sid, now):
 
 
 def _elsewhere(rec, sid):
-    """Another enabled source's airing of the same broadcast, or None."""
-    return db.one(
-        "SELECT a.id, a.program_guid FROM airings a "
-        "JOIN programs p ON p.guid = a.program_guid "
-        "LEFT JOIN guide_sources s ON s.id = p.source_id "
-        "WHERE a.channel_vcn = ? AND a.begins_at = ? "
-        "AND COALESCE(p.source_id, -1) != ? AND COALESCE(s.enabled, 1) = 1 LIMIT 1",
-        (rec["channel_vcn"], rec["begins_at"], sid))
+    """Another enabled source's airing of the same show at the same time (same
+    channel, start and end, and the title or series name agrees), or None. A
+    different show that starts at the same minute is not the same booking."""
+    names = {(n or "").strip().lower() for n in (rec["title"], rec["show_title"])} - {""}
+    for o in db.query(
+            "SELECT a.id, a.program_guid, p.title, p.grandparent_title FROM airings a "
+            "JOIN programs p ON p.guid = a.program_guid "
+            "LEFT JOIN guide_sources s ON s.id = p.source_id "
+            "WHERE a.channel_vcn = ? AND a.begins_at = ? AND a.ends_at = ? "
+            "AND COALESCE(p.source_id, -1) != ? AND COALESCE(s.enabled, 1) = 1",
+            (rec["channel_vcn"], rec["begins_at"], rec["ends_at"], sid)):
+        theirs = {(n or "").strip().lower() for n in (o["title"], o["grandparent_title"])}
+        if names & theirs:
+            return o
+    return None
 
 
 def _split(sid, now):
@@ -163,8 +170,13 @@ def purge(row) -> dict:
         mine = _mine(sid)
         urls = [r[0] for r in c.execute(
             "SELECT thumb FROM programs WHERE source_id = ? AND thumb != '' "
-            "UNION SELECT art FROM programs WHERE source_id = ? AND art != ''",
-            (sid, sid))]
+            "UNION SELECT art FROM programs WHERE source_id = ? AND art != '' "
+            "UNION SELECT logo_url FROM guide_channels WHERE source_id = ? "
+            "AND logo_url != ''", (sid, sid, sid))]
+        # Library pictures kept for this source's recordings (lib: keys).
+        keys_ = [r[0] for r in c.execute(
+            "SELECT plex_rating_key FROM recordings WHERE plex_rating_key IS NOT NULL "
+            "AND program_guid IN " + mine)]
         # The picture paths copied at booking go; the card is drawn instead.
         c.execute("UPDATE recordings SET art = NULL, thumb = NULL "
                   "WHERE program_guid IN " + mine)
@@ -181,7 +193,7 @@ def purge(row) -> dict:
             src.purge(row, c)
         # The settings and the login live on this row.
         c.execute("DELETE FROM guide_sources WHERE id = ?", (sid,))
-    _files(sid, urls)
+    _files(sid, urls, keys_)
     try:
         from .guides import linking
         linking.link_all()
@@ -191,11 +203,11 @@ def purge(row) -> dict:
     return before
 
 
-def _files(sid, urls) -> None:
+def _files(sid, urls, lib_keys=()) -> None:
     failed = 0
     try:
         from .routes import art
-        art.forget(urls)
+        art.forget(urls, lib_keys)
     except Exception:
         log.exception("could not clear the picture cache")
     root = pictures_dir(sid)

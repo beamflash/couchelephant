@@ -38,6 +38,10 @@ def test_remove_shows_red_counts_then_deletes(page):
     box.wait_for()
     text = page.locator("#crtext").inner_text()
     assert text == ("Removes 2 days of guide, and cancels 1 upcoming recording.")
+    # Tab never leaves the dialog.
+    for _ in range(4):
+        page.keyboard.press("Tab")
+        assert page.evaluate("!!document.activeElement.closest('#confirmremove')")
     go = page.locator("#crgo")
     red = go.evaluate("e => getComputedStyle(e).backgroundColor")
     r, g, b = [int(x) for x in red[red.index("(") + 1:-1].split(",")[:3]]

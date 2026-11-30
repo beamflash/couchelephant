@@ -234,3 +234,46 @@ def test_a_failed_file_delete_does_not_undo_the_purge(client, monkeypatch):
     monkeypatch.setattr(art, "forget", boom)
     r = _del(client, sid)
     assert r.status_code == 200 and _traces(sid)["row"] == 0
+
+
+def _plex_air(begins, title="Chiefs at Broncos"):
+    """A Plex guide airing: its program has no xmltv source."""
+    a = _airing(f"plex://x#5.1@{begins}", "plex://x", "5.1", begins, title=title)
+    with db.tx() as c:
+        c.execute("UPDATE programs SET source_id = NULL WHERE guid = 'plex://x'")
+    return a
+
+
+def test_plex_house_repoints_only_the_same_show(client):
+    sid = _source()
+    _seed(sid, 1)
+    rec_id = _book(sid, "p0", "5.1", NOW + 2 * H)
+    _plex_air(NOW + 2 * H)
+    _del(client, sid)
+    kept = recorder.get(rec_id)
+    assert kept and kept["airing_id"].startswith("plex://x")
+
+
+def test_plex_house_cancels_when_the_title_differs(client):
+    sid = _source()
+    _seed(sid, 1)
+    rec_id = _book(sid, "p0", "5.1", NOW + 2 * H)
+    _plex_air(NOW + 2 * H, title="Local News")
+    with db.tx() as c:
+        c.execute("UPDATE programs SET grandparent_title = 'News' WHERE guid = 'plex://x'")
+    j = client.get(f"/api/guide-sources/{sid}/remove-preview").json()
+    assert j["cancels"] == 1
+    _del(client, sid)
+    assert recorder.get(rec_id) is None
+
+
+def test_the_logos_leave_the_picture_cache_too(client):
+    from app.routes import art
+    sid = _source()
+    _seed(sid, 1)
+    art._reset()
+    with art._lock:
+        art._cache["pub:http://x/logo.png"] = (b"png", "image/png")
+        art._bytes[0] = 3
+    _del(client, sid)
+    assert "pub:http://x/logo.png" not in art._cache and art._bytes[0] == 0

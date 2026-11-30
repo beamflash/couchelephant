@@ -86,14 +86,15 @@ def _store(key, got) -> None:
         _bytes[0] -= len(_cache.popitem(last=False)[1][0])
 
 
-def forget(urls) -> None:
-    """Drop kept and missed pictures for these addresses (a source was removed)."""
+def forget(urls, lib_keys=()) -> None:
+    """Drop kept and missed pictures for these addresses and library keys (a
+    source was removed)."""
+    keys = ["pub:" + u for u in urls] + ["lib:" + k for k in lib_keys]
     with _lock:
-        for u in urls:
-            for k in ("pub:" + u,):
-                if k in _cache:
-                    _bytes[0] -= len(_cache.pop(k)[0])
-                _missed.pop(k, None)
+        for k in keys:
+            if k in _cache:
+                _bytes[0] -= len(_cache.pop(k)[0])
+            _missed.pop(k, None)
 
 
 def _get(key, fetch):
