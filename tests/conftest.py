@@ -197,3 +197,26 @@ def client():
         # Same-origin by default, so the guard does not reject every call.
         c.headers.update({"Origin": "http://testserver", "Host": "testserver"})
         yield c
+
+
+@pytest.fixture
+def plex_house(synced, tuner):
+    """The Plex house as it runs in production: the guide synced, plus one
+    recording that finished and was handed over to Plex."""
+    from app import db, handover, recorder
+    from tests.test_recorder import _record
+    for sub in ("tv/NFL Football (2002)/Season 2026",):
+        os.makedirs(os.path.join(handover.LIB_DIR, sub), exist_ok=True)
+    db.set_setting("recorder_shows_folder", "tv")
+    db.set_setting("recorder_shows_section", "2")
+    rec = _record(show="NFL Football")
+    handover.tick(wait=True)
+    assert recorder.get(rec["id"])["state"] == "in_plex"
+    return rec["id"]
+
+
+@pytest.fixture
+def no_plex_guard(monkeypatch):
+    """Opt in: building a Plex client fails the test."""
+    from tests import fake_noplex
+    fake_noplex.install(monkeypatch)
