@@ -520,6 +520,20 @@
             <span class="help">After that it is made again the first time somebody
               plays the recording here.</span>
           </div>
+          <div class="field" data-find="keep delete one-off recordings watched">
+            <label for="oneoffkeep">Recordings no pass made</label>
+            <label class="row">
+              <select id="oneoffkeep" name="oneoff_keep">
+                <option value="all"{% if settings.oneoff_keep != 'days_after_watched' %} selected{% endif %}>Keep them all</option>
+                <option value="days_after_watched"{% if settings.oneoff_keep == 'days_after_watched' %} selected{% endif %}>Delete them after they are watched</option>
+              </select>
+              <input name="oneoff_keep_days" type="number" min="1" max="365"
+                     value="{{ settings.oneoff_keep_days }}" style="width:76px">
+              <span>days later</span>
+            </label>
+            <span class="help">Deleting is for good. Only recordings CouchElephant
+              keeps are deleted. A pass can have its own rule on its page.</span>
+          </div>
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
       </section>

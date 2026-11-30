@@ -979,6 +979,12 @@ def watching(rec_id: int, position: float | None = None,
     cols = {"watched_at": int(time.time())}
     if position is not None:
         cols["position"] = max(0.0, float(position))
+        rec = get(rec_id)
+        if rec and rec["kind"] == "recording" and not rec["watched_through_at"]:
+            length = (rec["stops_at"] or 0) - (rec["starts_at"] or 0)
+            # The last couple of minutes is credits; a player may stop before the end.
+            if length > 0 and position >= max(length * 0.95, length - 120):
+                cols["watched_through_at"] = cols["watched_at"]
     _set(rec_id, **cols)
 
 
@@ -988,14 +994,49 @@ def watched_recently(rec, within: int = 180) -> bool:
 
 # ---------- the loop ----------
 
+TIDY_EVERY = 600
+_tidied_at = 0
+
+
+def tidy_keep(now: int | None = None) -> list[int]:
+    """Delete finished recordings the keep rules say are due. Returns their ids.
+
+    Deleting is for good, so this is careful: a recording handed to Plex
+    follows Plex, and anything moving, recording, being played or still being
+    converted is left for the next round.
+    """
+    from . import handover, passes
+    now = now or int(time.time())
+    gone = []
+    for rec in passes.keep_due(now):
+        if rec["state"] != "finished" or busy(rec["id"]) or watched_recently(rec):
+            continue
+        try:
+            handover.delete(rec)
+        except Exception as e:  # noqa: BLE001
+            log.warning("keep rule could not delete recording %s (%s): %s",
+                        rec["id"], rec["title"], e)
+            continue
+        log.info("keep rule deleted recording %s (%s)", rec["id"], rec["title"])
+        gone.append(rec["id"])
+    return gone
+
+
 def tick(now: int | None = None) -> None:
     """One pass: start what is due, stop what is over, tidy what broke.
 
     Called every few seconds. It is safe to call at any time, from anywhere.
     """
+    global _tidied_at
     if not available():
         return
     now = now or int(time.time())
+    if now - _tidied_at >= TIDY_EVERY:
+        _tidied_at = now
+        try:
+            tidy_keep(now)
+        except Exception:  # noqa: BLE001
+            log.exception("keep rules failed")
     with _lock:
         _follow_guide(now)
         _close_idle_live(now)

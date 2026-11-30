@@ -680,6 +680,7 @@ window.passTab = 'sports';
     }
     h += '<div class="optgrid">' + CE.recorderField(st.who) + '</div>';
     h += cpgField();
+    h += keepField();
     // Plex settings, Filter networks, Filter channels: shared, see sources.js.
     h += st.picker.sections(st.tpl && st.tpl[st.pick] ? st.tpl[st.pick].settings : []);
     if (st.team && !st.team.id) {
@@ -694,6 +695,30 @@ window.passTab = 'sports';
            '<a href="/settings"><b>Settings</b></a>.</div>';
     }
     return h;
+  }
+
+  // What happens to this pass's recordings. Deleting is for good, so the
+  // default is keep all, and the field says what it would delete next.
+  function keepField() {
+    var e = st.editing;
+    if (!e || e.who !== 'ce') return '';
+    var k = e.keep || 'all', n = e.keep_n || 3;
+    var h = '<div class="field" style="margin-top:12px"><label for="keepsel">Keep</label>' +
+            '<select id="keepsel">';
+    [['all', 'Keep everything'], ['last_n', 'Keep the last'],
+     ['days_after_watched', 'Delete after watched']].forEach(function (o) {
+      h += '<option value="' + o[0] + '"' + (k === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    });
+    h += '</select> <input id="keepn" type="number" min="1" max="3650" value="' + n +
+         '" style="width:76px"' + (k === 'all' ? ' hidden' : '') + '> <span class="dim tiny" id="keepunit">' +
+         (k === 'last_n' ? 'recordings' : k === 'days_after_watched' ? 'days' : '') + '</span>';
+    var next = e.keep_next || [];
+    if (k !== 'all' && next.length) {
+      h += '<div class="note" style="margin-top:8px">Next to be deleted: ' +
+           next.slice(0, 3).map(function (x) { return esc(x.title || 'a recording'); }).join(', ') +
+           (next.length > 3 ? ' and ' + (next.length - 3) + ' more' : '') + '.</div>';
+    }
+    return h + '</div>';
   }
 
   // Channels per game. A game is often on two channels (English and Spanish,
@@ -723,6 +748,13 @@ window.passTab = 'sports';
   }
 
   function wireCpg() {
+    var ks = document.getElementById('keepsel');
+    if (ks) ks.addEventListener('change', function () {
+      var n = document.getElementById('keepn'), u = document.getElementById('keepunit');
+      n.hidden = ks.value === 'all';
+      u.textContent = ks.value === 'last_n' ? 'recordings'
+                    : ks.value === 'days_after_watched' ? 'days' : '';
+    });
     var el = document.getElementById('cpg');
     if (!el) return;
     el.addEventListener('change', function () {
@@ -1269,6 +1301,11 @@ window.passTab = 'sports';
          recorder: CE.recorderChoice(),
          settings: JSON.stringify(vals)};
     if (st.kind === 'team' || st.kind === 'smart') fields.channels_per_game = st.cpg;
+    var ksel = document.getElementById('keepsel');
+    if (st.editing && ksel) {
+      fields.keep = ksel.value;
+      if (ksel.value !== 'all') fields.keep_n = document.getElementById('keepn').value;
+    }
     if (st.kind === 'smart') {
       fields.filter = JSON.stringify(st.tree);
       fields.name = st.name || '';
@@ -1360,7 +1397,7 @@ window.passTab = 'sports';
 (function () {
   var wrap = document.getElementById('reclist'), bar = document.getElementById('recfilter');
   if (!wrap) return;
-  var cat = 'all', rows = [], open = {}, canDelete = false;
+  var cat = 'all', rows = [], open = {}, canDelete = false, sure = null;
 
   function clock(s) {
     s = Math.max(0, Math.round(s));
@@ -1399,8 +1436,17 @@ window.passTab = 'sports';
       h += '<button type="button" class="tiny primary" data-at="start">Play</button>';
     }
     if (canDelete) {
-      h += '<button type="button" class="tiny danger" data-del="1">' +
-           (live ? 'Stop and delete' : 'Delete') + '</button>';
+      if (sure === r.id) {
+        // The red step: says what goes, and only a second press removes it.
+        h += '<button type="button" class="tiny danger sure" data-del="1">' +
+             (live ? 'Yes, stop it and delete the recording and its file'
+                   : 'Yes, delete the recording and its file' +
+                     (r.state === 'in_plex' ? ', and from Plex' : '')) + '</button>' +
+             '<button type="button" class="tiny" data-undo="1">Keep it</button>';
+      } else {
+        h += '<button type="button" class="tiny danger" data-del="1">' +
+             (live ? 'Stop and delete' : 'Delete') + '</button>';
+      }
     }
     h += '</div></div>';
     if (r.handover_error) {
@@ -1519,11 +1565,10 @@ window.passTab = 'sports';
     if (!r) return;
     var play = e.target.closest('[data-at]');
     if (play && CE.Player) { CE.Player.play(r, play.dataset.at); return; }
+    if (e.target.closest('[data-undo]')) { sure = null; draw(); return; }
     if (e.target.closest('[data-del]')) {
-      var where = r.state === 'in_plex'
-        ? 'It is deleted for good, from CouchElephant and from your Plex library.'
-        : 'It is deleted for good.';
-      if (!confirm('Delete ' + (r.title || 'this recording') + '? ' + where)) return;
+      if (sure !== r.id) { sure = r.id; draw(); return; }
+      sure = null;
       fetch('/api/tv/recordings/' + r.id + '/delete', {method: 'POST'})
         .then(CE.readJson).then(function (j) {
           window.loadRecorded();

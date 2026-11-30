@@ -558,6 +558,10 @@ DEFAULTS = {
     # Where finished recordings Plex does not take are filed. Empty means
     # "library" inside the recordings folder.
     "library_folder": "",
+    # What happens to a recording no pass made: keep it, or delete it some days
+    # after it was watched.
+    "oneoff_keep": "all",
+    "oneoff_keep_days": "7",
 }
 
 
@@ -743,6 +747,11 @@ MIGRATIONS = [
     ("recordings", "library_path", "TEXT"),
     # When it was filed there, so its viewing copy is tidied after keep-days.
     ("recordings", "filed_at", "INTEGER"),
+    # Keep rules. Every pass keeps everything until somebody picks a rule.
+    # `watched_at` is a player's heartbeat; this is when it reached the end.
+    ("passes", "keep", "TEXT NOT NULL DEFAULT 'all'"),
+    ("passes", "keep_n", "INTEGER"),
+    ("recordings", "watched_through_at", "INTEGER"),
     # Which guide source a program and a channel came from (null = Plex).
     ("programs", "source_id", "INTEGER"),
     ("channels", "guide_source_id", "INTEGER"),

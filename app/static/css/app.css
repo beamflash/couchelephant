@@ -736,6 +736,7 @@ button{cursor:pointer}
 button:disabled{opacity:.55;cursor:default}
 button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent);font-weight:600}
 button.danger{background:transparent;color:var(--bad-fg);border-color:var(--bad-bd)}
+button.danger.sure{background:var(--bad-fg);color:var(--bg, #fff);border-color:var(--bad-fg)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px;max-width:520px}
 .field label{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--dim)}

@@ -1299,6 +1299,57 @@ def stand_in_held(item, pick, read_at) -> str | None:
     return None
 
 
+KEEP_RULES = ("all", "last_n", "days_after_watched")
+
+
+def _keep_candidates(keep, n, rows, now):
+    """(recording, when) pairs a rule would delete. `rows` are finished
+    recordings of one pass, or the one-offs, that Plex does not hold."""
+    if keep == "last_n" and n and n > 0:
+        rows = sorted(rows, key=lambda r: (r["begins_at"] or 0, r["id"]), reverse=True)
+        return [(r, r["ended_at"] or r["begins_at"] or 0) for r in rows[n:]]
+    if keep == "days_after_watched" and n and n > 0:
+        out = [(r, r["watched_through_at"] + n * 86400) for r in rows
+               if r["watched_through_at"]]
+        return sorted(out, key=lambda x: x[1])
+    return []
+
+
+def _keepable(where, args):
+    return db.query(
+        "SELECT * FROM recordings WHERE kind = 'recording' AND state = 'finished' "
+        f"AND {where} ORDER BY begins_at", args)
+
+
+def keep_next_delete(p, now: int | None = None) -> list:
+    """What this pass's keep rule will delete next: [{id, title, when}]. For
+    days-after-watched, `when` is the day it goes; for the last N, the airing's
+    end (they go on the next tidy)."""
+    now = now or int(time.time())
+    due = _keep_candidates(p["keep"], p["keep_n"],
+                           _keepable("pass_id = ?", (p["id"],)), now)
+    return [{"id": r["id"], "title": r["title"], "when": when} for r, when in due]
+
+
+def keep_due(now: int) -> list:
+    """Every recording a keep rule says is due to go now. A recording in Plex
+    is not in here: it follows Plex. Nothing is due while the rule is 'all'."""
+    out = []
+    for p in db.query("SELECT * FROM passes WHERE keep != 'all'"):
+        out += [r for r, when in _keep_candidates(
+            p["keep"], p["keep_n"], _keepable("pass_id = ?", (p["id"],)), now)
+            if when <= now or p["keep"] == "last_n"]
+    if (db.get_setting("oneoff_keep") or "all") == "days_after_watched":
+        try:
+            days = max(1, int(db.get_setting("oneoff_keep_days") or 7))
+        except ValueError:
+            days = 7
+        out += [r for r, when in _keep_candidates(
+            "days_after_watched", days, _keepable("pass_id IS NULL", ()), now)
+            if when <= now]
+    return out
+
+
 def rule_label(rule) -> str:
     keys = rule.keys()
     if rule["kind"] == "smart":

@@ -787,6 +787,8 @@ def api_rules():
                 "SELECT COUNT(*) c FROM recordings WHERE pass_id = ? "
                 "AND kind = 'recording'", (p["id"],))["c"],
             "upcoming": passes.count_upcoming(p["id"]),
+            "keep": p["keep"], "keep_n": p["keep_n"],
+            "keep_next": passes.keep_next_delete(p),
             "waiting": p["kind"] == "team" and not p["team_id"],
             "detail": {
                 "team": (("Every game, from the live broadcast"
@@ -986,7 +988,8 @@ async def api_rule_edit(rule_id: int, networks: str = Form(""),
                         channels: str = Form(""), enabled: str = Form(""),
                         settings: str = Form(""), filter: str = Form(""),
                         name: str = Form(""), recorder: str = Form(""),
-                        channels_per_game: str = Form("")):
+                        channels_per_game: str = Form(""),
+                        keep: str = Form(""), keep_n: str = Form("")):
     """Change a pass: where it may record from, its Plex settings, who records
     it, how many channels of a game it books, or pause it. Changing the recorder moves what the pass has already
     booked too, except a recording that has started."""
@@ -998,9 +1001,24 @@ async def api_rule_edit(rule_id: int, networks: str = Form(""),
     per_game, bad = _per_game(channels_per_game, r["kind"])
     if bad:
         return JSONResponse({"ok": False, "error": bad}, status_code=400)
+    # Not sent means unchanged. Deleting is for good, so a bad rule is refused.
+    new_keep, new_keep_n = r["keep"], r["keep_n"]
+    if keep:
+        if keep not in passes.KEEP_RULES:
+            return JSONResponse({"ok": False, "error": "Pick keep all, the last N, "
+                                 "or delete N days after watched."}, status_code=400)
+        new_keep = keep
+        try:
+            new_keep_n = max(1, min(3650, int(keep_n))) if keep_n else new_keep_n
+        except ValueError:
+            return JSONResponse({"ok": False, "error": "N must be a number."},
+                                status_code=400)
+        if keep != "all" and not new_keep_n:
+            return JSONResponse({"ok": False, "error": "Say how many (or how many days)."},
+                                status_code=400)
     # An empty settings field means "not sent", not "clear them".
     prefs = db.unjs(settings, None) if settings else None
-    keep = db.js(_pass_prefs(prefs)) if prefs is not None else r["prefs"]
+    keep_prefs = db.js(_pass_prefs(prefs)) if prefs is not None else r["prefs"]
 
     tree = db.unjs(filter, None) if filter else None
     if tree is not None:
@@ -1023,9 +1041,10 @@ async def api_rule_edit(rule_id: int, networks: str = Form(""),
         # Not sent means unchanged, like everything else here.
         who = recorder if recorder in ("plex", "couchelephant") else r["recorder"]
         c.execute("UPDATE passes SET networks=?, channels=?, prefs=?, filter=?, "
-                  "label=?, enabled=?, recorder=?, channels_per_game=? WHERE id=?",
-                  (db.js(nets), db.js(chans), keep, filt, label, on, who,
-                   per_game or passes.pass_mode(r), rule_id))
+                  "label=?, enabled=?, recorder=?, channels_per_game=?, keep=?, keep_n=? "
+                  "WHERE id=?",
+                  (db.js(nets), db.js(chans), keep_prefs, filt, label, on, who,
+                   per_game or passes.pass_mode(r), new_keep, new_keep_n, rule_id))
     moved = 0
     if passes.pass_recorder(r) != ("couchelephant" if who == "couchelephant" else "plex"):
         # Who records changed, so what the pass already booked goes with it.

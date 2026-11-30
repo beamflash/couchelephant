@@ -91,6 +91,7 @@ def settings_partial(request: Request, tested: str = "", autherror: str = "",
 CHOICES = {
     "recorder_default": ("auto", "plex", "couchelephant"),
     "recorder_encoder": ("auto", "software", "vaapi"),
+    "oneoff_keep": ("all", "days_after_watched"),
 }
 # Whole minutes or days: (lowest, highest).
 NUMBERS = {
@@ -100,6 +101,7 @@ NUMBERS = {
     "recorder_keep_days": (0, 240),
     "live_pause_minutes": (5, 240),
     "overtime_cap_minutes": (0, 360),
+    "oneoff_keep_days": (1, 365),
 }
 # What `apply` takes. Sign-in, accounts and secrets are not here on purpose,
 # except the Plex token, which only the web form sends.
@@ -192,7 +194,8 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str = Form("a
                       live_pause_minutes: str = Form("30"),
                       adskip_live: str = Form("0"), adskip_final: str = Form("0"),
                       sports_overtime: str = Form("0"),
-                      overtime_cap_minutes: str = Form("180")):
+                      overtime_cap_minutes: str = Form("180"),
+                      oneoff_keep: str = Form(""), oneoff_keep_days: str = Form("")):
     """CouchElephant's own recorder: the tuner, the default, the handover."""
     # An old app may still send the single address: it becomes a typed box.
     if tuner_url.strip():
@@ -212,7 +215,10 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str = Form("a
                live_pause_minutes=live_pause_minutes,
                adskip_live=adskip_live, adskip_final=adskip_final,
                sports_overtime=sports_overtime,
-               overtime_cap_minutes=overtime_cap_minutes))
+               overtime_cap_minutes=overtime_cap_minutes,
+               # Not sent means unchanged: an older client must not reset them.
+               oneoff_keep=oneoff_keep or None,
+               oneoff_keep_days=oneoff_keep_days or None))
     # Setup: look at the chosen library's folders now, on a thread of its own.
     folders.rescan_soon(True)
     return RedirectResponse("/settings", status_code=303)
