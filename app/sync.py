@@ -203,7 +203,9 @@ def sync_guide(plex: Plex, provider: str, shows, sports, movies=None) -> dict[st
                 counts["programs"] += 1
                 counts["airings"] += len(m.get("Media") or [])
         # Drop anything that fell out of the guide window.
-        _prune(c, "airings", "id", seen)
+        # Plex's own airings only: another source's rows are not Plex's to drop.
+        _prune(c, "airings", "id", seen,
+               "AND program_guid NOT LIKE 'xmltv:%' AND program_guid NOT LIKE 'sd:%'")
         c.execute("DELETE FROM programs WHERE guid NOT IN (SELECT program_guid FROM airings)")
     return counts
 
@@ -1195,8 +1197,9 @@ def prune_history(days: int = KEEP_HISTORY_DAYS) -> None:
         c.execute("DELETE FROM pass_actions WHERE begins_at < ?", (cutoff,))
 
 
-def _prune(c, table, key_col, seen):
-    """Drop every row of `table` this pull did not see.
+def _prune(c, table, key_col, seen, only=""):
+    """Drop every row of `table` this pull did not see. `only` narrows it to
+    the rows this pull could have seen (an extra AND clause).
 
     Held in a temporary table rather than bound as one parameter per row.
     """
@@ -1204,7 +1207,7 @@ def _prune(c, table, key_col, seen):
     c.execute("DELETE FROM seen_keys")
     c.executemany("INSERT OR IGNORE INTO seen_keys (k) VALUES (?)",
                   [(str(k),) for k in seen])
-    c.execute(f"DELETE FROM {table} WHERE {key_col} NOT IN (SELECT k FROM seen_keys)")
+    c.execute(f"DELETE FROM {table} WHERE {key_col} NOT IN (SELECT k FROM seen_keys) {only}")
     c.execute("DELETE FROM seen_keys")
 
 

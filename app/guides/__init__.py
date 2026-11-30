@@ -103,4 +103,4 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
     return out
 
 
-from . import plex  # noqa: E402,F401  (registers the plex kind)
+from . import plex, xmltv  # noqa: E402,F401  (registers the plex and xmltv kinds)
