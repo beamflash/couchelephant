@@ -18,8 +18,9 @@ Selection order for a game:
 import threading
 import time
 
-from . import db, expectations, language, recorder, smartfilter, teamcat
+from . import db, expectations, health, language, recorder, smartfilter, teamcat
 from .guides import plex_set_up
+from .guides.keys import guid_source
 from .plex import Plex, PlexError
 
 # Give a game this much slack before treating it as too late to schedule.
@@ -162,6 +163,30 @@ def any_airing(horizon_days: int = 30) -> list:
     return _future("COALESCE(a.drm, 0) = 0", (), horizon_days, limit=1)
 
 
+def match_airings(rule, horizon_days: int = 30, program_guid: str | None = None,
+                  lookback: int = 0) -> list:
+    """A series rule's airings. The stored series key first; when the guide
+    changed source the key matches nothing, so fall back to the series title
+    on the channels the pass has already booked from."""
+    key = rule["series_guid"] or rule["series_title"]
+    found = series_airings(key, horizon_days, program_guid=program_guid,
+                           lookback=lookback)
+    title = rule["series_title"]
+    if found or not title:
+        return found
+    seen = [r["c"] for r in db.query(
+        "SELECT channel_vcn c FROM our_grabs WHERE pass_id = ? "
+        "UNION SELECT channel_vcn FROM recordings WHERE pass_id = ?",
+        (rule["id"], rule["id"])) if r["c"]] if "id" in rule.keys() else []
+    where = "(LOWER(p.title) = LOWER(?) OR LOWER(p.grandparent_title) = LOWER(?))"
+    args = [title, title]
+    if seen:
+        where += f" AND a.channel_vcn IN ({','.join('?' * len(seen))})"
+        args += seen
+    return _future(where, tuple(args), horizon_days, program_guid=program_guid,
+                   lookback=lookback)
+
+
 def rule_airings(rule, horizon_days: int = 30, program_guid: str | None = None,
                  lookback: int = 0) -> list:
     """Everything a rule could record, before the source limit is applied.
@@ -175,9 +200,8 @@ def rule_airings(rule, horizon_days: int = 30, program_guid: str | None = None,
         return smart_airings(db.unjs(rule["filter"], {}) or {}, horizon_days,
                              program_guid=program_guid, lookback=lookback)
     if rule["kind"] == "series":
-        return series_airings(rule["series_guid"] or rule["series_title"],
-                              horizon_days, program_guid=program_guid,
-                              lookback=lookback)
+        return match_airings(rule, horizon_days, program_guid=program_guid,
+                             lookback=lookback)
     # The name goes with the id. A pass followed from the catalogue has only a
     # name until the team first plays, and after Plex renumbers, the name is
     # the half that is still true.
@@ -580,8 +604,42 @@ def _log(pass_id, row, action, reason, dry_run, subscription=None):
         )
 
 
-def templates(plex: Plex, row) -> list[dict]:
-    """Every recording option Plex offers for this programme, in its order."""
+def dry_run_on() -> bool:
+    """Preview mode. Plex-only: with no Plex it is off, so a fresh house books."""
+    return plex_set_up() and db.get_setting("dry_run") == "1"
+
+
+def plex_can_record(row) -> bool:
+    """Whether Plex may record this airing: Plex is set up and the airing came
+    from Plex's own guide. Anything else is CouchElephant's to record."""
+    if not plex_set_up() or guid_source(row["program_guid"]) != "plex":
+        return False
+    ch = db.one("SELECT guide_channel_id g FROM channels WHERE vcn = ?",
+                (row["channel_vcn"],))
+    return not (ch and ch["g"])
+
+
+def ce_templates(row) -> list[dict]:
+    """The choices CouchElephant offers when Plex has none to give: this
+    broadcast, or every airing of the programme. Same shape as Plex's own."""
+    pads = [{"id": "startOffsetMinutes", "label": "Start early (minutes)",
+             "type": "int", "value": "0"},
+            {"id": "endOffsetMinutes", "label": "End late (minutes)",
+             "type": "int", "value": "0"}]
+    name = row["grandparent_title"] or row["title"]
+    return [{"title": "This episode", "type": ONE_SHOT_TYPE, "Setting": pads,
+             "parameters": ""},
+            {"title": f"Every episode of {name}", "type": 2, "Setting": pads,
+             "parameters": ""}]
+
+
+def templates(plex: Plex | None, row) -> list[dict]:
+    """Every recording option Plex offers for this programme, in its order.
+
+    A programme from another guide has no Plex key, so Plex is never asked.
+    """
+    if plex is None or not plex_can_record(row):
+        return ce_templates(row)
     out = []
     for t in plex.template(row["rating_key"]):
         out.extend(t.get("MediaSubscription") or [])
@@ -650,6 +708,8 @@ def _schedule(plex, row, target_section, source="pass", template=None, prefs=Non
     The overlay passes its own template and settings, so the user gets the
     same choices Plex itself offers.
     """
+    if not plex_can_record(row):
+        raise PlexError("Plex cannot record this channel, only CouchElephant can")
     chosen = template
     if chosen is None:
         chosen = single_template(templates(plex, row))
@@ -695,7 +755,10 @@ def _schedule(plex, row, target_section, source="pass", template=None, prefs=Non
 
 
 def pass_recorder(p) -> str:
-    """Who records what this pass books. Anything but our name means Plex."""
+    """Who records what this pass books. Anything but our name means Plex, and
+    with no Plex there is only us."""
+    if not plex_set_up():
+        return "couchelephant"
     mine = p["recorder"] if "recorder" in p.keys() else None
     return "couchelephant" if mine == "couchelephant" else "plex"
 
@@ -723,7 +786,9 @@ def _book(plex, p, pick, expectation_id=None):
     silent switch would hide that the recorder is off.
     """
     prefs = dict(db.unjs(p["prefs"]) or {})
-    if pass_recorder(p) != "couchelephant":
+    # A broadcast from another guide, or on a channel Plex does not guide, is
+    # ours to record even when the pass says Plex.
+    if pass_recorder(p) != "couchelephant" and plex_can_record(pick):
         if plex is None:
             raise RuntimeError("Plex is not set up, so Plex cannot record this.")
         _schedule(plex, pick, None, "pass", prefs=prefs, pass_id=p["id"],
@@ -754,7 +819,7 @@ def rehome(p, plex) -> int:
                           (p["id"], now + LEAD_SECONDS)):
             # Only a key we stored. One looked up by game and start can be a
             # recurring rule, and deleting that removes the whole rule.
-            if not g["subscription"]:
+            if not g["subscription"] or plex is None:
                 continue
             plex.delete_subscription(g["subscription"])
             forget(g["airing_id"])
@@ -1205,11 +1270,12 @@ def rule_label(rule) -> str:
 
 def run_passes(force_dry_run: bool | None = None) -> list[dict]:
     """Evaluate every enabled pass. Returns a list of decision dicts."""
-    dry = db.get_setting("dry_run") == "1" if force_dry_run is None else force_dry_run
+    dry = dry_run_on() if force_dry_run is None else force_dry_run
     results = []
     # First, tidy what older versions double booked. Idempotent.
     dedupe_games(dry)
     rows = db.query("SELECT * FROM passes WHERE enabled = 1")
+    health.record(no_match_notices(), _now(), owns=health.PASS_NO_MATCH_CODES)
     if not rows:
         return results
 
@@ -1222,6 +1288,36 @@ def run_passes(force_dry_run: bool | None = None) -> list[dict]:
         if plex is not None:
             plex.close()
     return results
+
+
+NO_MATCH_DAYS = 14
+
+
+def no_match_notices(now: int | None = None) -> list[dict]:
+    """A series pass whose last booked airing is over 14 days gone and which
+    matches nothing now. That is what a guide source change looks like."""
+    now = now or _now()
+    out = []
+    for p in db.query("SELECT * FROM passes WHERE enabled = 1 AND kind = 'series'"):
+        last = db.one(
+            "SELECT MAX(t) t FROM (SELECT MAX(begins_at) t FROM our_grabs "
+            "WHERE pass_id = ? UNION ALL SELECT MAX(begins_at) FROM recordings "
+            "WHERE pass_id = ?)", (p["id"], p["id"]))["t"]
+        if not last or now - last < NO_MATCH_DAYS * 86400:
+            continue
+        if match_airings(p, horizon_days=NO_MATCH_DAYS):
+            continue
+        out.append(p["series_title"] or "a series")
+    if not out:
+        return []
+    return [{
+        "code": health.PASS_NO_MATCH, "severity": "warn",
+        "title": "A pass has found nothing for two weeks",
+        "detail": "These passes booked before and now match no airing: "
+                  + ", ".join(sorted(out)[:5]) + ".",
+        "hint": "If the guide source changed, check the channel is linked to a "
+                "guide that lists the show.",
+    }]
 
 
 def _handle_pick(p, plex, dry, results, read_at, label, airings, pick, reason, channel):

@@ -31,6 +31,7 @@ BOOKING_REPAIR_FAILED = "booking_repair_failed"
 EXPECTATION_MISSED = "expectation_missed"
 FOLDER_BLOCKED = "folder_blocked"
 RECORDING_ART = "recording_art"
+PASS_NO_MATCH = "pass_no_match_after_source_change"
 
 # A suggestion rather than a fault: something optional that would work better
 # if it were set up. The ONLY severity that may ever be dismissed.
@@ -48,6 +49,7 @@ BOOKING_CODES = frozenset((BOOKING_DRIFT, BOOKING_REPAIR_FAILED))
 EXPECT_CODES = frozenset((EXPECTATION_MISSED,))
 FOLDER_CODES = frozenset((FOLDER_BLOCKED,))
 RECORDING_ART_CODES = frozenset((RECORDING_ART,))
+PASS_NO_MATCH_CODES = frozenset((PASS_NO_MATCH,))
 TIP_CODES = frozenset((KEYS_AVAILABLE,))
 
 # Plex's guide refresh is a daily task. Complaining the first time it slips a

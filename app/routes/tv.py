@@ -53,7 +53,7 @@ from ..guides import plex_set_up
 from . import guide as guide_routes
 from . import passes as pass_routes
 from . import record
-from ._shared import VERSION, _plex, current_user, no_plex_reply, page
+from ._shared import VERSION, _plex, current_user, page, plex_session
 
 router = APIRouter()
 log = logging.getLogger("couchelephant")
@@ -951,7 +951,7 @@ def tv_record(airing_id: str = Form(...), scope: str = Form("one"),
     `scope` is `one` for this broadcast, `series` for every episode, or `team`
     with a `team_id` for every game that team plays.
     """
-    if db.get_setting("dry_run") == "1":
+    if passes.dry_run_on():
         return JSONResponse({"ok": False, "error":
                              "Preview mode is on. Turn it off in Settings to record."},
                             status_code=400)
@@ -1507,13 +1507,15 @@ async def tv_record_move(airing_id: str = Form(...),
             return {"ok": True, "message": "CouchElephant already records this."}
         if record.recorder_off():
             return record.recorder_off()
-        if not db.one("SELECT 1 FROM our_grabs WHERE airing_id = ?", (airing_id,)):
+        if plex_set_up() and not db.one(
+                "SELECT 1 FROM our_grabs WHERE airing_id = ?", (airing_id,)):
             return JSONResponse({"ok": False, "error":
                                  "Plex booked this by its own rule, so it is Plex's to "
                                  "record."}, status_code=409)
-        gone = await record.api_record_cancel(airing_id=airing_id)
-        if gone.status_code >= 400:
-            return gone
+        if plex_set_up():
+            gone = await record.api_record_cancel(airing_id=airing_id)
+            if gone.status_code >= 400:
+                return gone
         made = await asyncio.to_thread(record._record_ourselves, row, {})
         if made.status_code >= 400:
             said = json.loads(made.body).get("error", "")
@@ -1528,11 +1530,13 @@ async def tv_record_move(airing_id: str = Form(...),
         return JSONResponse({"ok": False, "error":
                              "It is already recording. It stays with CouchElephant."},
                             status_code=409)
-    if not plex_set_up():
-        return no_plex_reply()
+    if not passes.plex_can_record(row):
+        # No Plex, or a channel Plex does not guide: it stays with us.
+        return {"ok": True, "message": "Only CouchElephant can record this one, "
+                "so it stays with CouchElephant."}
     await asyncio.to_thread(recorder.cancel, mine["id"])
     try:
-        with _plex() as plex:
+        with plex_session(row) as plex:
             await asyncio.to_thread(passes._schedule, plex, row, None, "manual")
             await asyncio.to_thread(sync.sync_recordings, plex)
     except Exception as e:

@@ -1,14 +1,14 @@
 """What every route module needs: the template engine, the page helper,
 who is asking, and the configured Plex client."""
+import contextlib
 import datetime
 import os
 import time
 import zoneinfo
 
-from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 
-from .. import auth, cf_access, db, health, recorder
+from .. import auth, cf_access, db, health, passes, recorder
 from ..guides import plex_set_up
 from ..plex import Plex
 from ..version import VERSION
@@ -116,9 +116,15 @@ def _plex():
     return plex_or_none()
 
 
-def no_plex_reply():
-    """What a route that needs Plex says when there is none."""
-    return JSONResponse({"ok": False, "error": "Plex is not set up."}, status_code=409)
+@contextlib.contextmanager
+def plex_session(row=None):
+    """A Plex connection for this airing, or None when Plex cannot record it
+    (no Plex, or it came from another guide). Closed when the block ends."""
+    if not plex_set_up() or (row is not None and not passes.plex_can_record(row)):
+        yield None
+        return
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
+        yield plex
 
 
 def plex_or_none():

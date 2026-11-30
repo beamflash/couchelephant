@@ -25,6 +25,7 @@ import uuid
 import httpx
 
 from . import db, paths, recart, tsstart, tuner
+from .guides import plex_set_up
 
 log = logging.getLogger("couchelephant.recorder")
 
@@ -74,6 +75,9 @@ def default_choice() -> str:
     Our recorder is the default wherever it can run, unless the setting says
     Plex. It is never the answer on an install where it cannot run.
     """
+    # With no Plex there is only us.
+    if not plex_set_up():
+        return "couchelephant"
     want = (db.get_setting("recorder_default") or "auto").strip().lower()
     if want == "plex" or not available():
         return "plex"

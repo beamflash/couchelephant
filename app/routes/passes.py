@@ -5,11 +5,11 @@ import time
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .. import db, expectations, passes, smartfilter, sync, teamcat, tuner
+from .. import db, expectations, passes, recorder, smartfilter, sync, teamcat, tuner
 from ..guides import plex_set_up
 from ..plex import PlexError
 from ..sources import tmdb, tvmaze
-from ._shared import _int, _logo_map, _plex, no_plex_reply, page
+from ._shared import _int, _logo_map, _plex, page, plex_session
 from .guide import _PASS_ICON, _why_for  # noqa: F401
 from .record import (
     _PASS_HIDDEN,
@@ -433,7 +433,7 @@ async def api_schedule_retry(airing_id: str = Form(...)):
     work too. A retry that fails writes another `failed` action, which keeps the
     count on the row honest rather than resetting it.
     """
-    if db.get_setting("dry_run") == "1":
+    if passes.dry_run_on():
         return JSONResponse({"ok": False, "error":
                              "Preview mode is on. Turn it off in Settings to record."},
                             status_code=400)
@@ -449,13 +449,18 @@ async def api_schedule_retry(airing_id: str = Form(...)):
     p = db.one("SELECT * FROM passes WHERE id = ?", (f["fail_pass_id"],)) \
         if f["fail_pass_id"] else None
     prefs = dict(db.unjs(p["prefs"], {}) or {}) if p else {}
-    if not plex_set_up():
-        return no_plex_reply()
     try:
-        with _plex() as plex:
-            await asyncio.to_thread(passes._schedule, plex, row, None, "pass",
-                                    None, prefs, f["fail_pass_id"])
-            await asyncio.to_thread(sync.sync_recordings, plex)
+        with plex_session(row) as plex:
+            if p is not None:
+                # The pass's own recorder decides, and Plex only where it can.
+                await asyncio.to_thread(passes._book, plex, p, row)
+            elif plex is not None:
+                await asyncio.to_thread(passes._schedule, plex, row, None, "pass",
+                                        None, prefs, f["fail_pass_id"])
+            else:
+                await asyncio.to_thread(recorder.book, row, "manual")
+            if plex is not None:
+                await asyncio.to_thread(sync.sync_recordings, plex)
     except Exception as e:
         # Written down, like an automatic attempt. A retry that vanished from
         # the log would make the attempt count on the row a lie, and the count
@@ -715,10 +720,8 @@ def api_rule_options(kind: str = "team", team_id: str = "", series: str = "",
                              "Nothing from this is in the guide yet, so Plex has no "
                              "options to offer for it."})
     row = rows[0]
-    if not plex_set_up():
-        return no_plex_reply()
     try:
-        with _plex() as plex:
+        with plex_session(row) as plex:
             options = passes.templates(plex, row)
     except Exception as e:
         # 502, like every other route that could not reach Plex. Answering a
@@ -1243,7 +1246,10 @@ async def api_rule_create(kind: str = Form("team"), team_id: str = Form(""),
             return JSONResponse({"ok": False, "error": "pick a programme"}, status_code=400)
         rows = passes.series_airings(label)
 
-    if not (nets or chans or ours or per_game not in (None, "one")):
+    # A programme Plex does not guide cannot be a Plex rule.
+    plex_rule = bool(rows) and passes.plex_can_record(rows[0])
+    if not (nets or chans or ours or per_game not in (None, "one")) and (
+            plex_rule or not rows):
         return await asyncio.to_thread(_make_plex_rule, label, rows, template, prefs)
 
     _, label, created = await asyncio.to_thread(
@@ -1327,10 +1333,8 @@ def _make_plex_rule(label, rows, template, prefs):
                              f"Nothing from {label} is in the guide yet, so there is "
                              "nothing for Plex to make a rule from."}, status_code=400)
     row = rows[0]
-    if not plex_set_up():
-        return no_plex_reply()
     try:
-        with _plex() as plex:
+        with plex_session(row) as plex:
             every = passes.templates(plex, row)
             recurring = [t for t in every if not passes.is_one_shot(t)]
             if not recurring:
@@ -1361,7 +1365,10 @@ def _make_plex_rule(label, rows, template, prefs):
 def api_plexrule_delete(key: str):
     """Remove one of Plex's own recurring rules."""
     if not plex_set_up():
-        return no_plex_reply()
+        # Plex is gone, so its rule is too. Drop our copy of it.
+        with db.tx() as c:
+            c.execute("DELETE FROM plex_subscriptions WHERE key = ?", (key,))
+        return JSONResponse({"ok": True, "message": "Removed."})
     try:
         with _plex() as plex:
             plex.delete_subscription(key)

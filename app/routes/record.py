@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from .. import db, folders, passes, recorder, smartfilter, sync, tuner
 from ..guides import plex_set_up
 from ..plex import PlexError
-from ._shared import _plex, no_plex_reply
+from ._shared import plex_session
 
 router = APIRouter()
 
@@ -180,6 +180,8 @@ def _who_records(asked: str = "") -> str:
     Our recorder is only ever the answer on an install where it can run.
     """
     want = (asked or "").strip().lower()
+    if not plex_set_up():
+        return "couchelephant"
     if want in ("plex", "couchelephant"):
         return want
     return recorder.default_choice()
@@ -213,10 +215,8 @@ async def api_record_options(airing_id: str):
     if row["drm"]:
         return JSONResponse({"error": "This airing is DRM encrypted and cannot be recorded."},
                             status_code=400)
-    if not plex_set_up():
-        return no_plex_reply()
     try:
-        with _plex() as plex:
+        with plex_session(row) as plex:
             options = await asyncio.to_thread(passes.templates, plex, row)
     except Exception as e:
         return JSONResponse({"ok": False, "error": f"{type(e).__name__}: {e}"}, status_code=502)
@@ -236,7 +236,8 @@ async def api_record_options(airing_id: str):
         # The choice is only offered where our recorder can run.
         "recorder": {"available": recorder.available(),
                      "default": _who_records()},
-        "dry_run": db.get_setting("dry_run") == "1",
+        "dry_run": passes.dry_run_on(),
+        "plex": passes.plex_can_record(row),
         "networks": [{"name": n, "channels": v} for n, v in
                      sorted(nets.items(), key=lambda kv: kv[0].lower())],
         "channels": chans,
@@ -408,7 +409,7 @@ async def api_record(airing_id: str = Form(...), template: int = Form(0),
     recurring choice, CouchElephant keeps the rule itself and pins each airing
     as it comes, rather than handing Plex a rule that would ignore the limit.
     """
-    if db.get_setting("dry_run") == "1":
+    if passes.dry_run_on():
         return JSONResponse({"ok": False, "error":
                              "Preview mode is on. Turn it off in Settings to record."},
                             status_code=400)
@@ -421,10 +422,13 @@ async def api_record(airing_id: str = Form(...), template: int = Form(0),
                             status_code=400)
     nets = db.unjs(networks, []) or []
     chans = db.unjs(channels, []) or []
-    if not plex_set_up():
-        return no_plex_reply()
+    asked = (recorder_choice or "").strip().lower()
+    if asked == "plex" and plex_set_up() and not passes.plex_can_record(row):
+        return JSONResponse({"ok": False, "error":
+                             "Only CouchElephant can record this channel."},
+                            status_code=400)
     try:
-        with _plex() as plex:
+        with plex_session(row) as plex:
             options = await asyncio.to_thread(passes.templates, plex, row)
             if not options:
                 raise PlexError("Plex offered no recording options")
@@ -435,6 +439,8 @@ async def api_record(airing_id: str = Form(...), template: int = Form(0),
             prefs = {k: v for k, v in prefs.items() if v is not None}
 
             who = _who_records(recorder_choice)
+            if who == "plex" and plex is None:
+                who = "couchelephant"
             if who == "couchelephant" and recorder_off():
                 return recorder_off()
             if who == "couchelephant" and one_shot:
@@ -475,9 +481,12 @@ async def api_record_cancel(airing_id: str = Form(...)):
         return JSONResponse({"ok": False, "error": "CouchElephant did not schedule this."},
                             status_code=404)
     if not plex_set_up():
-        return no_plex_reply()
+        # Plex was removed after this was booked there. Nothing of ours is
+        # left to stop, so drop our note of it.
+        await asyncio.to_thread(passes.forget, airing_id)
+        return JSONResponse({"ok": True, "message": "Recording cancelled."})
     key = mine["subscription"]
-    with _plex() as plex:
+    with plex_session() as plex:
         if not key:
             # Scheduled before the key was being stored, or Plex was slow to
             # list it. Look it up again rather than refusing to cancel.
