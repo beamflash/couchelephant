@@ -401,13 +401,22 @@ def test_our_copy_is_kept_until_plex_lists_the_file(tuner, library, monkeypatch)
     assert recorder.get(rec["id"])["state"] == "in_plex"
 
 
-def test_a_handover_that_is_not_set_up_holds_the_recording_and_says_why(tuner, plex):
+def test_a_handover_that_is_not_set_up_files_the_recording_in_our_library(tuner, plex):
     rec = _record()
     handover.tick(wait=True)
+    done = recorder.get(rec["id"])
+    assert done["state"] == "finished" and not done["error"]
+    assert os.path.isfile(done["library_path"])
+    assert not os.path.exists(recorder.broadcast_path(rec["uid"]))
+
+
+def test_a_mount_that_is_missing_holds_the_recording_and_says_why(tuner, library, monkeypatch):
+    rec = _record()
+    monkeypatch.setattr(handover, "LIB_DIR", handover.LIB_DIR + "-gone")
+    handover.tick(wait=True)
     held = recorder.get(rec["id"])
-    assert held["state"] == "finished"
-    assert "No library folder is chosen for TV" in held["error"]
-    assert "CouchElephant DVR" in held["error"], "it names the settings tab to go to"
+    assert held["state"] == "finished" and not held["library_path"]
+    assert "Mount the Plex library" in held["error"]
     assert os.path.exists(recorder.broadcast_path(rec["uid"]))
 
 

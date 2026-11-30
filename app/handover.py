@@ -232,6 +232,8 @@ def hand_over(rec) -> None:
     section = db.get_setting(f"recorder_{k}_section").strip()
     root = os.path.join(LIB_DIR or "", folder)
     src = recorder.broadcast_path(rec["uid"])
+    if not os.path.exists(src) and rec["library_path"] and os.path.exists(rec["library_path"]):
+        src = rec["library_path"]       # it was filed in our own library first
     if not os.path.exists(src):
         raise HandoverError("The recorded file is missing.")
     # Ask Plex how it numbers this episode: the guide is sometimes one off.
@@ -320,6 +322,10 @@ def hand_over(rec) -> None:
         os.remove(src)
     except OSError:
         pass
+    if rec["library_path"]:
+        recorder._set(rec["id"], library_path=None)
+        from . import library
+        library.prune(os.path.dirname(rec["library_path"]))
 
 
 def _run(rec):
@@ -375,18 +381,28 @@ def tick(now: int | None = None, wait: bool = False) -> int | None:
     with _lock:
         if _worker and _worker.is_alive():
             return
-        rows = due(now)
-        if not rows:
-            return
-        rec = rows[0]
-        if why_unavailable(rec):
-            # Not set up is not a failure to retry every ten minutes and not
-            # an error to show on every recording. It is held, and says why.
+        from . import library
+        # Nothing set up to hand a recording to Plex means it is filed in our
+        # own library. A handover that is set up and failing stays here and
+        # retries: it is never moved there instead.
+        rows = [r for r in due(now) if not library.off_by_config(r)]
+        if rows:
+            rec = rows[0]
             why = why_unavailable(rec)
-            if rec["error"] != why:
-                recorder._set(rec["id"], error=why, tried_at=now)
-            return
-        _worker = threading.Thread(target=_run, args=(rec,), daemon=True,
+            if why:
+                # Not set up is not a failure to retry every ten minutes and not
+                # an error to show on every recording. It is held, and says why.
+                if rec["error"] != why:
+                    recorder._set(rec["id"], error=why, tried_at=now)
+                return
+            target = _run
+        else:
+            filing = library.due(now)
+            if not filing:
+                return
+            rec = filing[0]
+            target = library.run
+        _worker = threading.Thread(target=target, args=(rec,), daemon=True,
                                    name="ce-handover")
         _worker.start()
         w = _worker
@@ -489,4 +505,6 @@ def delete(rec) -> None:
             raise HandoverError(f"Plex did not answer, so nothing was deleted: {e}") from e
         except OSError as e:
             raise HandoverError(f"Could not remove the file from the Plex library: {e}") from e
+    from . import library
+    library.remove_file(rec)
     recorder.cancel(rec["id"])

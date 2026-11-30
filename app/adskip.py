@@ -318,7 +318,7 @@ def _start_final(now):
             continue
         src = recorder.broadcast_path(rec["uid"])
         if not os.path.exists(src):
-            src = rec["plex_path"] or ""
+            src = rec["library_path"] or rec["plex_path"] or ""
         if not src or not os.path.exists(src):
             # Nothing left to read. Not a failure to try again.
             recorder._set(rec["id"], ads_final=-1)

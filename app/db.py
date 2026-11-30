@@ -555,6 +555,9 @@ DEFAULTS = {
     "recorder_movies_section": "",
     # Days a viewing copy is kept after Plex has the recording.
     "recorder_keep_days": "2",
+    # Where finished recordings Plex does not take are filed. Empty means
+    # "library" inside the recordings folder.
+    "library_folder": "",
 }
 
 
@@ -736,6 +739,8 @@ MIGRATIONS = [
     # boxes (a JSON list).
     ("recordings", "tuner_box", "TEXT"),
     ("recordings", "gaps", "TEXT"),
+    # Where a finished recording lives in the CouchElephant library folder.
+    ("recordings", "library_path", "TEXT"),
     # Which guide source a program and a channel came from (null = Plex).
     ("programs", "source_id", "INTEGER"),
     ("channels", "guide_source_id", "INTEGER"),

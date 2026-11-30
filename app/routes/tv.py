@@ -674,7 +674,8 @@ def recording(request: Request, rec_id: int):
                             status_code=404)
     # A recording whose copy was tidied away gets a new one made on demand.
     if rec["state"] in ("finished", "moving", "in_plex"):
-        recorder.ensure_view(rec, rec["plex_path"] if rec["state"] == "in_plex" else None)
+        recorder.ensure_view(rec, rec["plex_path"] if rec["state"] == "in_plex"
+                             else rec["library_path"])
     return {"ok": True, "recording": recording_json(request, rec)}
 
 
@@ -1594,6 +1595,11 @@ def tv_recording_retry(rec_id: int):
     recorder._set(rec_id, tried_at=0)
     started = handover.tick()
     if started == rec_id:
+        from .. import library
+        if library.off_by_config(recorder.get(rec_id)):
+            return {"ok": True, "outcome": "library", "message":
+                    "Plex is not set to take it, so it is going into the "
+                    "CouchElephant library folder."}
         return {"ok": True, "outcome": "started", "message": "Copying it to Plex now."}
     held = handover.why_unavailable(recorder.get(rec_id))
     if held:

@@ -81,7 +81,7 @@ def _write(uid: str, name: str, text: str):
 
 
 def _source(rec) -> str | None:
-    for p in (rec["plex_path"], recorder.broadcast_path(rec["uid"])):
+    for p in (rec["plex_path"], rec["library_path"], recorder.broadcast_path(rec["uid"])):
         if p and os.path.exists(p):
             return p
     return None
@@ -91,7 +91,9 @@ def use(uid: str):
     """The recording row when its stream is made on demand: in Plex, nothing of
     ours converting it, no whole viewing copy, and a file to read from."""
     rec = db.one("SELECT * FROM recordings WHERE uid = ?", (uid,))
-    if (not rec or rec["state"] != "in_plex" or recorder.busy(rec["id"])
+    if (not rec or not (rec["state"] == "in_plex"
+                        or (rec["state"] == "finished" and rec["library_path"]))
+            or recorder.busy(rec["id"])
             or recorder.view_info(uid)["complete"] or not _source(rec)):
         return None
     return rec

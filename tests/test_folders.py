@@ -918,13 +918,14 @@ def test_the_fix_is_on_its_own_line_with_nothing_after_it_to_copy(lib):
 
 # ---- retry says the real reason ----
 
-def test_retry_now_says_why_when_the_handover_is_held_back(tuner, lib, client, monkeypatch):
+def test_retry_now_files_into_our_library_when_the_handover_is_off(tuner, lib, client, monkeypatch):
     rid = _failed(tuner, lib)
     db.set_setting("recorder_shows_section", "")
     got = client.post(f"/api/tv/recordings/{rid}/retry").json()
-    assert got["outcome"] == "held"
-    assert "No Plex library is chosen" in got["message"]
-    assert "Another recording" not in got["message"]
+    assert got["outcome"] == "library"
+    assert "CouchElephant library" in got["message"]
+    handover._worker.join()
+    assert recorder.get(rid)["library_path"]
 
 
 def test_the_handover_keeps_no_unused_current():

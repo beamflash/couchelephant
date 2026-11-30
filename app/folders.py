@@ -260,6 +260,11 @@ def _root_settings() -> dict[str, str]:
         elif not os.path.isabs(folder):
             continue
         out[k] = folder
+    # Our own library, once it exists (made when the first recording is filed).
+    from . import library
+    mine = library.library_dir()
+    if os.path.isdir(mine) and mine not in out.values():
+        out["library"] = mine
     return out
 
 
@@ -324,6 +329,13 @@ def describe(folder: str) -> dict:
     if not kind:
         return {"label": f'the folder {folder}', "root": False,
                 "cmd": f"chmod -R a+rwX {shlex.quote(folder)}"}
+    if kind == "library":
+        if folder == root:
+            return {"label": "the CouchElephant library folder", "root": True,
+                    "cmd": f"chmod a+rwx {shlex.quote(root)}"}
+        sub = os.path.relpath(folder, root)
+        return {"label": f'the folder "{sub}" in the CouchElephant library',
+                "root": False, "cmd": f"chmod -R a+rwX {shlex.quote(folder)}"}
     word = "TV" if kind == "shows" else "movies"
     plex = _plex_roots().get(kind)
     if not handover.LIB_DIR:

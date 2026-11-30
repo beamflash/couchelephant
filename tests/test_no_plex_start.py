@@ -90,5 +90,7 @@ def test_a_finished_recording_stays_put_with_no_plex(no_plex, tuner):
     db.set_setting("recorder_shows_folder", "tv")
     db.set_setting("recorder_shows_section", "2")
     rec = _record(show="NFL Football")
-    assert handover.tick(wait=True) is None
-    assert recorder.get(rec["id"])["state"] == "finished"
+    handover.tick(wait=True)       # files it in our own library, not Plex
+    done = recorder.get(rec["id"])
+    assert done["state"] == "finished" and not done["plex_path"]
+    assert done["library_path"]
