@@ -1447,6 +1447,71 @@ window.wireSettings = function (root) {
     });
   }
 
+  // Channel numbers and guide links: each change is saved at once.
+  var cnlist = root.querySelector('#cnlist');
+  if (cnlist) {
+    var cnq = cnlist.parentNode.querySelector('#cnq');
+    var cnerr = cnlist.parentNode.querySelector('#cnerr');
+    var cnpost = function (vcn, o) {
+      var body = Object.keys(o).map(function (k) {
+        return encodeURIComponent(k) + '=' + encodeURIComponent(o[k]);
+      }).join('&');
+      return fetch('/api/channels/' + encodeURIComponent(vcn), {method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: body})
+        .then(CE.readJson);
+    };
+    var cndraw = function () {
+      var q = cnq ? cnq.value.trim() : '';
+      fetch('/api/channels?q=' + encodeURIComponent(q)).then(CE.readJson).then(function (d) {
+        if (!d.ok) return;
+        cnlist.innerHTML = d.channels.map(function (c) {
+          var link = c.guide_name ? c.guide_name + ' (' + c.guide_source + ')' :
+            (c.guide_link_by === 'user' ? 'No guide' : 'Automatic');
+          return '<div class="chrow cnrow" data-vcn="' + CE.esc(c.vcn) + '">' +
+            '<div class="chmeta"><b>' + CE.esc(c.vcn + ' ' + c.call_sign) + '</b> ' +
+            '<span class="dim tiny cnlink">' + CE.esc(link) + '</span></div>' +
+            '<input class="cnnum" aria-label="Number of ' + CE.esc(c.vcn) + '" value="' +
+            CE.esc(c.user_number) + '" placeholder="' + CE.esc(c.vcn) + '" style="width:76px"> ' +
+            '<label class="tiny"><input type="checkbox" class="cnhide"' +
+            (c.hidden ? ' checked' : '') + '> Hide</label> ' +
+            '<button type="button" class="tiny cnpick">Guide link</button>' +
+            '<span class="cnpicker"></span><span class="chsay"></span></div>';
+        }).join('') || '<span class="help">No channels yet.</span>';
+      });
+    };
+    if (cnq) cnq.addEventListener('input', function () {
+      clearTimeout(cnq._t);
+      cnq._t = setTimeout(cndraw, 250);
+    });
+    cnlist.addEventListener('change', function (e) {
+      var row = e.target.closest('.cnrow');
+      if (!row) return;
+      var say = row.querySelector('.chsay'), vcn = row.dataset.vcn, o = null;
+      if (e.target.classList.contains('cnnum')) o = {number: e.target.value};
+      else if (e.target.classList.contains('cnhide')) o = {hidden: e.target.checked ? '1' : '0'};
+      else if (e.target.classList.contains('cnsel')) o = {guide_channel_id: e.target.value};
+      if (!o) return;
+      cnpost(vcn, o).then(function (d) {
+        say.textContent = d.ok ? 'Saved' : (d.error || 'Did not work.');
+        say.className = 'chsay' + (d.ok ? '' : ' bad');
+        if (d.ok && o.guide_channel_id !== undefined) cndraw();
+      });
+    });
+    cnlist.addEventListener('click', function (e) {
+      var btn = e.target.closest('.cnpick');
+      if (!btn) return;
+      var host = btn.parentNode.querySelector('.cnpicker');
+      fetch('/api/guide-channels?limit=200').then(CE.readJson).then(function (d) {
+        host.innerHTML = '<select class="cnsel" aria-label="Guide channel"><option value="">Automatic</option>' +
+          '<option value="none">No guide</option>' + (d.channels || []).map(function (g) {
+            return '<option value="' + g.id + '">' + CE.esc(g.name + ' (' + g.source + ')') + '</option>';
+          }).join('') + '</select>';
+        host.querySelector('select').focus();
+      });
+    });
+    cndraw();
+  }
+
   // Channel languages: a pick is saved at once, and "use detected" clears it.
   var lglist = root.querySelector('#lglist');
   if (lglist) {

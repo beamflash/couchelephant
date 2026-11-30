@@ -49,7 +49,7 @@ from .. import (
     tls,
     tuner,
 )
-from ..guides import plex_set_up
+from ..guides import HIDDEN_OFF, plex_set_up
 from . import guide as guide_routes
 from . import passes as pass_routes
 from . import record
@@ -609,7 +609,8 @@ def _on_now(request, now):
         """SELECT a.channel_vcn, a.channel_title, a.begins_at, a.ends_at,
                   p.guid, p.title, p.grandparent_title, p.thumb, p.art, p.section
            FROM airings a JOIN programs p ON p.guid = a.program_guid
-           WHERE a.begins_at <= ? AND a.ends_at > ? AND COALESCE(a.drm, 0) = 0""",
+           WHERE a.begins_at <= ? AND a.ends_at > ? AND COALESCE(a.drm, 0) = 0
+             AND """ + HIDDEN_OFF,
         (now, now))
     seen, out = set(), []
     for r in sorted(rows, key=lambda r: _vcn_key(r["channel_vcn"])):
@@ -809,7 +810,7 @@ def tv_guide(request: Request, hours: int = GUIDE_HOURS, tab: str = ""):
         """SELECT a.id, a.channel_vcn, a.begins_at, a.ends_at, a.premiere,
                   COALESCE(a.drm, 0) AS drm, p.title, p.grandparent_title, p.section
            FROM airings a JOIN programs p ON p.guid = a.program_guid
-           WHERE a.ends_at > ? AND a.begins_at < ? """ + " ".join(tabfrags) + """
+           WHERE a.ends_at > ? AND a.begins_at < ? AND """ + HIDDEN_OFF + " " + " ".join(tabfrags) + """
            ORDER BY a.begins_at""", (now, until, *tabargs))
     by = {}
     for r in rows:
@@ -905,7 +906,7 @@ def tv_program(request: Request, airing_id: str):
         """SELECT a.*, p.title, p.grandparent_title, p.summary, p.teams, p.thumb,
                   p.art, p.year, p.section, p.season, p.episode, p.content_rating
            FROM airings a JOIN programs p ON p.guid = a.program_guid
-           WHERE a.id = ?""", (airing_id,))
+           WHERE a.id = ? AND """ + HIDDEN_OFF, (airing_id,))
     if not a:
         return JSONResponse({"ok": False, "error":
                              "That broadcast is no longer in the guide."}, status_code=404)

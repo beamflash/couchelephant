@@ -314,6 +314,19 @@
         <div class="setblock" id="gsources" data-find="guide sources remove xmltv">
           <h3>Guide sources</h3>
           <div id="gsrclist" class="tunerlist"></div>
+          <div class="field" data-find="add xmltv guide url file">
+            <label for="gsrcloc">Add an XMLTV guide</label>
+            <div class="row">
+              <input id="gsrcname" placeholder="Name" autocomplete="off">
+              <input id="gsrcloc" type="password" placeholder="Web address or file path" autocomplete="off">
+              <input id="gsrchours" type="number" min="1" max="168" value="12" style="width:76px"
+                     aria-label="Refresh every this many hours">
+              <input id="gsrcoff" type="number" min="-24" max="24" value="0" style="width:76px"
+                     aria-label="Time fix in hours">
+              <button type="button" class="primary" id="gsrcadd">Add</button>
+            </div>
+            <span class="help">Refresh hours, then a time fix in hours for a file whose times are off.</span>
+          </div>
           <span class="help bad" id="gsrcerr"></span>
         </div>
         {% include "_confirm_remove.html" %}
@@ -487,6 +500,14 @@
               markers if its library's "Ad detection" is set to "For all items".</span>
           </div>
 
+          {% if configured %}
+          {% if settings.recorder_shows_folder and not settings.recorder_shows_section %}
+          <p class="help" id="rechalf-shows">Shows are saved in the CouchElephant library because no Plex library is chosen.</p>
+          {% endif %}
+          {% if settings.recorder_movies_folder and not settings.recorder_movies_section %}
+          <p class="help" id="rechalf-movies">Movies are saved in the CouchElephant library because no Plex library is chosen.</p>
+          {% endif %}
+          {% endif %}
           <h3>Moving a finished recording into Plex</h3>
           <p class="dim" id="rechandsay">When a recording has ended and nobody is watching
             it, it is copied into your Plex library and Plex is asked to scan it.</p>
@@ -728,6 +749,16 @@
         </table>
         <form method="post" action="/settings/logos" class="setform" style="margin-top:12px">
           <button>Re-fetch all logos</button><span class="saved"></span></form>
+      </section>
+
+      <section data-sec="channels" data-tab="numbers" data-tab-label="Numbers and guide" hidden>
+        <h2>Channel numbers and guide</h2>
+        <p class="dim">Give a channel your own number, hide it from the guide, or choose
+          which guide channel it shows. A link you choose is kept.</p>
+        <input class="settings-search chq" id="cnq" placeholder="Search channels..."
+               autocomplete="off" style="margin-bottom:12px">
+        <div class="chlist" id="cnlist" data-find="channel number hide guide link favorite prefer"></div>
+        <span class="help bad" id="cnerr"></span>
       </section>
 
       <section data-sec="channels" data-tab="language" data-tab-label="Languages" hidden>

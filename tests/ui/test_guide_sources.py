@@ -1,0 +1,52 @@
+"""Guide sources and channel numbers in Settings, clicked through."""
+import time
+
+from app import db
+from tests import fake_xmltv as fx
+
+
+def test_add_an_xmltv_source_and_see_its_last_result(page, tmp_path):
+    now = int(time.time())
+    path = fx.write(str(tmp_path / "g.xml"), fx.channel("a.us", "Alpha")
+                    + fx.programme("a.us", now + 3600, now + 7200, "Show"))
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="plex"]')
+    page.click('#settabs .tab:has-text("Sources")')
+    page.fill("#gsrcname", "Cable")
+    page.fill("#gsrcloc", path)
+    page.click("#gsrcadd")
+    row = page.locator('#gsrclist .tbox:has-text("Cable")')
+    row.wait_for()
+    assert "Last result: not run yet" in row.inner_text()
+    row.locator('button[data-act="gsrc-refresh"]').click()
+    page.wait_for_selector('#gsrclist .gsres:has-text("Last result: fine")')
+    assert path not in page.content()
+    assert page.csp_violations == []
+
+
+def test_edit_a_channel_number_and_pick_a_guide_link(page):
+    with db.tx() as c:
+        sid = c.execute("INSERT INTO guide_sources (kind, name) VALUES ('xmltv', 'Cable')"
+                        ).lastrowid
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name) VALUES (?,?,?)",
+                  (sid, "a.us", "Alpha Guide"))
+        c.execute("INSERT OR REPLACE INTO channels (vcn, title, call_sign) "
+                  "VALUES ('901.1', '901.1 ZZTEST', 'ZZTEST')")
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="channels"]')
+    page.click('#settabs .tab:has-text("Numbers and guide")')
+    page.fill("#cnq", "ZZTEST")
+    row = page.locator('.cnrow[data-vcn="901.1"]')
+    row.wait_for()
+    row.locator(".cnnum").fill("44")
+    row.locator(".cnnum").press("Tab")
+    row.locator(".chsay:has-text('Saved')").wait_for()
+    assert db.one("SELECT user_number FROM channels WHERE vcn = '901.1'")[0] == "44"
+    row.locator(".cnpick").click()
+    row.locator(".cnsel").select_option(label="Alpha Guide (Cable)")
+    page.wait_for_selector('.cnrow[data-vcn="901.1"] .cnlink:has-text("Alpha Guide")')
+    link = db.one("SELECT guide_link_by FROM channels WHERE vcn = '901.1'")[0]
+    assert link == "user"
+    assert page.csp_violations == []

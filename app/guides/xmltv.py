@@ -364,6 +364,42 @@ def _fetch(location: str):
     return tmp, True
 
 
+def check(location: str) -> None:
+    """Can this location be read at all? Looks at the first bytes only. Raises
+    Failed with a sentence that never holds the location."""
+    location = (location or "").strip()
+    if not location:
+        raise Failed("no location given")
+    if not re.match(r"^https?://", location, re.I):
+        try:
+            with open(location, "rb") as f:
+                if not f.read(1):
+                    raise Failed("the file is empty")
+        except OSError:
+            raise Failed("file not found") from None
+        return
+    quiet = _QuietHere()
+    for n in _HTTP_LOGGERS:
+        logging.getLogger(n).addFilter(quiet)
+    try:
+        with httpx.stream("GET", location, follow_redirects=True,
+                          timeout=httpx.Timeout(15.0, read=30.0)) as r:
+            if r.status_code != 200:
+                raise Failed(f"download failed (HTTP {r.status_code})")
+            for _ in r.iter_raw(1024):
+                return
+            raise Failed("the file is empty")
+    except Failed:
+        raise
+    except httpx.TimeoutException:
+        raise Failed("download failed (timed out)") from None
+    except Exception:
+        raise Failed("download failed (could not connect)") from None
+    finally:
+        for n in _HTTP_LOGGERS:
+            logging.getLogger(n).removeFilter(quiet)
+
+
 def _parse_file(path, source_id, offset, now):
     try:
         with open(path, "rb") as f:

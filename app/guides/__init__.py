@@ -1,6 +1,7 @@
 """Where the guide comes from. Each source is a row in guide_sources with a
 kind (plex, and later others); a kind is a class that knows how to run it."""
 import logging
+import threading
 import time
 
 from .. import db
@@ -12,6 +13,21 @@ KINDS: dict[str, type] = {}
 # The loop sleeps a whole interval after a sync that started a moment before
 # next_run_at was set, so it wakes a hair early. Due means due within this.
 SLACK = 60
+
+
+# One source runs at a time. The sync loop and "Refresh now" both take it:
+# an xmltv download sweeps the whole temp folder, so two at once would delete
+# each other's file.
+RUN_LOCK = threading.Lock()
+
+# A source that is turned off keeps its airings but they are not shown or
+# booked. Add to a query that joins programs as p.
+HIDDEN_OFF = ("(p.source_id IS NULL OR p.source_id NOT IN "
+              "(SELECT id FROM guide_sources WHERE enabled = 0))")
+
+
+class Busy(Exception):
+    """A guide run is already going."""
 
 
 def plex_set_up() -> bool:
@@ -61,9 +77,47 @@ def ensure_plex_source() -> None:
                   "VALUES ('plex', 'Plex', '{}', ?)", (int(time.time()),))
 
 
+def _run_row(row, now: int, wait: int):
+    """Run one source and record the result. Nothing here raises."""
+    cls = KINDS[row["kind"]]
+    try:
+        ok, detail = cls().run(row)
+    except Exception as e:
+        log.exception("guide source %s failed", row["name"])
+        ok, detail = False, f"failed ({type(e).__name__})"
+    try:
+        with db.tx() as c:
+            c.execute("UPDATE guide_sources SET last_ok_at = ?, last_error = ?, "
+                      "next_run_at = ? WHERE id = ?",
+                      (now if ok else row["last_ok_at"], None if ok else detail,
+                       now + wait, row["id"]))
+    except Exception:
+        log.exception("could not record the run of guide source %s", row["name"])
+    return bool(ok), detail
+
+
+def refresh(source_id: int) -> tuple[bool, str]:
+    """Run one source now, due or not. Raises Busy when another run is going."""
+    if not RUN_LOCK.acquire(blocking=False):
+        raise Busy("A guide refresh is already running")
+    try:
+        row = db.one("SELECT * FROM guide_sources WHERE id = ?", (source_id,))
+        cls = KINDS.get(row["kind"]) if row else None
+        if cls is None:
+            return False, "no such guide source"
+        return _run_row(row, int(time.time()), cls().interval_seconds(row))
+    finally:
+        RUN_LOCK.release()
+
+
 def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
     """Run every enabled source that is due. One failing never stops the
     next, and nothing here raises."""
+    with RUN_LOCK:
+        return _run_due(now)
+
+
+def _run_due(now):
     now = int(time.time()) if now is None else now
     out = []
     try:
@@ -76,8 +130,8 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
         cls = KINDS.get(row["kind"])
         if cls is None:
             continue
-        src = cls()
         try:
+            src = cls()
             if not src.active(row):
                 continue
             wait = src.interval_seconds(row)
@@ -88,20 +142,8 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
         except Exception:
             log.exception("guide source %s failed", row["name"])
             continue
-        try:
-            ok, detail = src.run(row)
-        except Exception as e:
-            log.exception("guide source %s failed", row["name"])
-            ok, detail = False, f"failed ({type(e).__name__})"
-        try:
-            with db.tx() as c:
-                c.execute("UPDATE guide_sources SET last_ok_at = ?, last_error = ?, "
-                          "next_run_at = ? WHERE id = ?",
-                          (now if ok else row["last_ok_at"], None if ok else detail,
-                           now + wait, row["id"]))
-        except Exception:
-            log.exception("could not record the run of guide source %s", row["name"])
-        out.append((row["id"], bool(ok), detail))
+        ok, detail = _run_row(row, now, wait)
+        out.append((row["id"], ok, detail))
     return out
 
 

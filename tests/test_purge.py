@@ -229,7 +229,7 @@ def test_a_failed_file_delete_does_not_undo_the_purge(client, monkeypatch):
     _seed(sid, 1)
     from app.routes import art
 
-    def boom(urls):
+    def boom(urls, lib_keys=()):
         raise OSError("/secret/path")
     monkeypatch.setattr(art, "forget", boom)
     r = _del(client, sid)

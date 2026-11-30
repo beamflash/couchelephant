@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .. import db, filters, passes, recorder, smartfilter
+from ..guides import HIDDEN_OFF
 from . import record
 from ._shared import _logo_map, page, templates, tz
 
@@ -61,6 +62,7 @@ def _airings_query(day: str, channel: str, sports: int, q: str, offset: int, lim
         sql.append("WHERE a.ends_at > ? AND a.begins_at < ?")
         args += [start, start + 86400]
         order = "ORDER BY a.begins_at, CAST(a.channel_vcn AS REAL), a.id"
+    sql.append("AND " + HIDDEN_OFF)
     if channel:
         sql.append("AND a.channel_vcn = ?")
         args.append(channel)
@@ -136,7 +138,8 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
     if len(shown) > MAX_VCNS or any(len(v) > MAX_VCN_CHARS for v in shown) \
             or chlimit > MAX_VCNS:
         raise HTTPException(400, "too many channels asked for")
-    csql = ["SELECT vcn, call_sign, logo_path FROM channels WHERE vcn IS NOT NULL"]
+    csql = ["SELECT vcn, call_sign, logo_path FROM channels WHERE vcn IS NOT NULL "
+            "AND COALESCE(hidden, 0) = 0"]
     cargs = []
     if channel:
         csql.append("AND vcn = ?")
@@ -197,6 +200,7 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
                        p.title, p.grandparent_title, p.summary, p.section
                 FROM airings a JOIN programs p ON p.guid = a.program_guid
                 WHERE a.channel_vcn IN ({marks}) AND a.begins_at < ? AND a.ends_at > ?
+                AND {HIDDEN_OFF}
                 {' '.join(frags)}
                 ORDER BY a.channel_vcn, a.begins_at, a.id""",
             tuple(vcns) + (end, start) + tuple(fargs))
@@ -285,7 +289,7 @@ def api_program(airing_id: str):
         """SELECT a.*, p.title, p.grandparent_title, p.summary, p.teams, p.genres,
                   p.thumb, p.art, p.rating_key, p.originally_available, p.year, p.section
            FROM airings a JOIN programs p ON p.guid = a.program_guid
-           WHERE a.id = ?""", (airing_id,))
+           WHERE a.id = ? AND """ + HIDDEN_OFF, (airing_id,))
     if not a:
         # Say which thing is missing. "not found" reads as a broken page, and
         # the usual cause is not a broken page: the guide has moved on, either

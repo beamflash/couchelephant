@@ -9,7 +9,7 @@ from fastapi import APIRouter, Form
 from fastapi.responses import JSONResponse
 
 from .. import db, folders, passes, recorder, smartfilter, sync, tuner
-from ..guides import plex_set_up
+from ..guides import HIDDEN_OFF, plex_set_up
 from ..plex import PlexError
 from ._shared import plex_session
 
@@ -199,7 +199,7 @@ def _airing_row(airing_id):
     return db.one(
         """SELECT a.*, p.rating_key, p.title, p.grandparent_title, p.teams
            FROM airings a JOIN programs p ON p.guid = a.program_guid
-           WHERE a.id = ?""", (airing_id,))
+           WHERE a.id = ? AND """ + HIDDEN_OFF, (airing_id,))
 
 
 @router.get("/api/record/options")

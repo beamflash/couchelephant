@@ -1,0 +1,216 @@
+"""Settings routes for guide sources and channels."""
+import json
+import threading
+import time
+
+from app import auth, db, guides, passes
+from app.guides import keys, linking
+from app.routes import guide as guide_routes
+from app.routes import record
+from tests import fake_xmltv as fx
+
+NOW = int(time.time())
+H = 3600
+
+
+def _file(tmp_path, name="g.xml"):
+    body = (fx.channel("kctv.us", "KCTV 5")
+            + fx.programme("kctv.us", NOW + H, NOW + 2 * H, "Evening News", dd="EP0123456700.0001"))
+    return fx.write(str(tmp_path / name), body)
+
+
+def _add(client, tmp_path, **kw):
+    data = {"kind": "xmltv", "name": "Cable", "location": _file(tmp_path),
+            "hours": "6", "offset_hours": "0", **kw}
+    return client.post("/api/guide-sources", data=data)
+
+
+def test_the_list_never_shows_a_location(client, no_plex, tmp_path):
+    r = _add(client, tmp_path)
+    assert r.status_code == 200, r.text
+    got = client.get("/api/guide-sources")
+    assert got.status_code == 200
+    s = got.json()["sources"][0]
+    assert set(s) >= {"id", "kind", "name", "enabled", "last_ok_at", "last_error",
+                      "interval_hours", "next_run_at"}
+    assert s["interval_hours"] == 6
+    assert str(tmp_path) not in got.text and "location" not in got.text
+    assert str(tmp_path) not in r.text
+
+
+def test_a_bad_path_is_a_plain_400_and_saves_nothing(client, no_plex, tmp_path):
+    bad = str(tmp_path / "secret-name" / "nope.xml")
+    r = client.post("/api/guide-sources", data={"kind": "xmltv", "name": "X", "location": bad})
+    assert r.status_code == 400
+    assert r.json()["ok"] is False
+    assert "secret-name" not in r.text, "the error never echoes the location"
+    assert db.query("SELECT * FROM guide_sources") == []
+
+
+def test_rename_interval_and_keeping_the_location(client, no_plex, tmp_path):
+    sid = _add(client, tmp_path).json()["source"]["id"]
+    before = json.loads(db.one("SELECT settings FROM guide_sources WHERE id = ?",
+                               (sid,))["settings"])["location"]
+    r = client.post(f"/api/guide-sources/{sid}",
+                    data={"name": "Renamed", "hours": "24", "offset_hours": "-1",
+                          "location": ""})
+    assert r.json()["source"]["name"] == "Renamed"
+    assert r.json()["source"]["interval_hours"] == 24
+    st = json.loads(db.one("SELECT settings FROM guide_sources WHERE id = ?",
+                           (sid,))["settings"])
+    assert st["location"] == before and st["offset_hours"] == -1
+    bad = client.post(f"/api/guide-sources/{sid}", data={"location": "/nowhere/x.xml"})
+    assert bad.status_code == 400 and "/nowhere" not in bad.text
+    assert json.loads(db.one("SELECT settings FROM guide_sources WHERE id = ?",
+                             (sid,))["settings"])["location"] == before
+
+
+def test_refresh_now_runs_and_reports(client, no_plex, tmp_path):
+    sid = _add(client, tmp_path).json()["source"]["id"]
+    r = client.post(f"/api/guide-sources/{sid}/refresh")
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert r.json()["source"]["last_ok_at"]
+    assert str(tmp_path) not in r.text
+
+
+def test_a_refresh_during_a_run_is_a_409(client, no_plex, tmp_path):
+    sid = _add(client, tmp_path).json()["source"]["id"]
+    got = []
+    started = threading.Event()
+    done = threading.Event()
+
+    def hold():
+        with guides.RUN_LOCK:
+            started.set()
+            done.wait(5)
+    t = threading.Thread(target=hold)
+    t.start()
+    started.wait(5)
+    try:
+        r = client.post(f"/api/guide-sources/{sid}/refresh")
+        got.append(r)
+    finally:
+        done.set()
+        t.join()
+    assert got[0].status_code == 409
+    assert got[0].json()["error"] == "A guide refresh is already running"
+
+
+def test_run_due_waits_for_a_manual_refresh(no_plex):
+    """The sync loop takes the same lock, so the two never run together."""
+    order = []
+
+    class Slow(guides.Source):
+        kind = "slow"
+
+        def run(self, row):
+            order.append("run")
+            return True, "ok"
+    guides.KINDS["slow"] = Slow
+    try:
+        with db.tx() as c:
+            c.execute("INSERT INTO guide_sources (kind, name) VALUES ('slow', 's')")
+        with guides.RUN_LOCK:
+            t = threading.Thread(target=guides.run_due)
+            t.start()
+            time.sleep(0.2)
+            assert order == [], "run_due waited for the lock"
+        t.join(5)
+        assert order == ["run"]
+    finally:
+        guides.KINDS.pop("slow", None)
+
+
+def _seed_airing(sid, vcn="7.1"):
+    guid = keys.make_xmltv(sid, "p1")
+    with db.tx() as c:
+        c.execute("INSERT OR IGNORE INTO channels (vcn, call_sign, title) VALUES (?,?,?)",
+                  (vcn, "KCTV", "7.1 KCTV"))
+        c.execute("INSERT INTO programs (guid, title, section, source_id) VALUES (?,?,?,?)",
+                  (guid, "Evening News", "shows", sid))
+        c.execute("INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, "
+                  "drm) VALUES (?,?,?,?,?,0)",
+                  (f"{guid}#{vcn}@1", guid, vcn, NOW + H, NOW + 2 * H))
+    return f"{guid}#{vcn}@1"
+
+
+def test_turning_a_source_off_hides_its_airings_and_on_shows_them(client, no_plex, tmp_path):
+    sid = _add(client, tmp_path).json()["source"]["id"]
+    aid = _seed_airing(sid)
+
+    def seen():
+        return [r["id"] for r in guide_routes._airings_query(
+            "", "", 0, "Evening", 0, 10)]
+
+    def bookable():
+        return record._airing_row(aid) is not None and any(
+            a["id"] == aid for a in passes._future())
+    assert seen() == [aid] and bookable()
+    client.post(f"/api/guide-sources/{sid}", data={"enabled": "0"})
+    assert seen() == [] and not bookable()
+    assert db.one("SELECT COUNT(*) n FROM airings")["n"] == 1, "hidden, not purged"
+    client.post(f"/api/guide-sources/{sid}", data={"enabled": "1"})
+    assert seen() == [aid] and bookable()
+
+
+def test_a_user_link_into_a_disabled_source_stays(client, no_plex, tmp_path):
+    sid = _add(client, tmp_path).json()["source"]["id"]
+    with db.tx() as c:
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name) VALUES (?,?,?)",
+                  (sid, "kctv.us", "KCTV 5"))
+        c.execute("INSERT INTO channels (vcn, title) VALUES ('7.1', 'KCTV')")
+    gid = db.one("SELECT id FROM guide_channels")["id"]
+    assert client.post("/api/channels/7.1", data={"guide_channel_id": str(gid)}).status_code == 200
+    client.post(f"/api/guide-sources/{sid}", data={"enabled": "0"})
+    linking.link_all()
+    row = db.one("SELECT guide_channel_id, guide_link_by FROM channels WHERE vcn = '7.1'")
+    assert (row["guide_channel_id"], row["guide_link_by"]) == (gid, "user")
+
+
+def test_edit_a_channel_number_and_link(client, no_plex, tmp_path):
+    sid = _add(client, tmp_path).json()["source"]["id"]
+    with db.tx() as c:
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name) VALUES (?,?,?)",
+                  (sid, "kctv.us", "KCTV 5"))
+        c.execute("INSERT INTO channels (vcn, title) VALUES ('7.1', 'KCTV')")
+    gid = db.one("SELECT id FROM guide_channels")["id"]
+    r = client.post("/api/channels/7.1", data={
+        "number": "12", "hidden": "1", "favorite": "1", "prefer": "iptv",
+        "guide_channel_id": str(gid)})
+    ch = r.json()["channel"]
+    assert (ch["user_number"], ch["hidden"], ch["favorite"], ch["prefer"]) == \
+        ("12", True, True, "iptv")
+    assert ch["guide_name"] == "KCTV 5" and ch["guide_link_by"] == "user"
+    listed = client.get("/api/channels").json()["channels"]
+    assert listed[0]["user_number"] == "12"
+    assert client.post("/api/channels/7.1", data={"number": "abc"}).status_code == 400
+    assert client.post("/api/channels/7.1", data={"guide_channel_id": "none"}).status_code == 200
+    row = db.one("SELECT guide_channel_id, guide_link_by FROM channels WHERE vcn = '7.1'")
+    assert row["guide_channel_id"] is None and row["guide_link_by"] == "user"
+    assert client.post("/api/channels/99", data={"number": "1"}).status_code == 404
+    found = client.get("/api/guide-channels?q=kctv").json()["channels"]
+    assert found[0]["name"] == "KCTV 5"
+
+
+def test_a_viewer_cannot_change_guide_sources_or_channels(client, no_plex, tmp_path):
+    db.set_setting("auth_mode", "local")
+    auth.create_user("owner", "a-good-password")
+    viewer = auth.create_user("kid", "a-good-password", role="user")
+    client.cookies.set(auth.SESSION_COOKIE, auth.create_session(viewer))
+    for r in (client.get("/api/guide-sources"),
+              client.post("/api/guide-sources", data={"kind": "xmltv", "location": "x"}),
+              client.post("/api/guide-sources/1", data={"name": "x"}),
+              client.post("/api/guide-sources/1/refresh"),
+              client.get("/api/channels"),
+              client.post("/api/channels/7.1", data={"number": "9"}),
+              client.get("/api/guide-channels")):
+        assert r.status_code == 403
+    assert db.query("SELECT * FROM guide_sources") == []
+
+
+def test_a_half_set_house_says_where_shows_go(client):
+    db.set_setting("recorder_shows_folder", "tv")
+    db.set_setting("recorder_shows_section", "")
+    body = client.get("/settings").text
+    assert "Shows are saved in the CouchElephant library because no Plex library is chosen." in body
+    assert "Movies are saved in the CouchElephant library" not in body

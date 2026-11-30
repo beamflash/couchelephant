@@ -1,7 +1,9 @@
 """Settings: the Plex connection, accounts, channel artwork, sync."""
 import asyncio
 import concurrent.futures as cf
+import json
 import os
+import re
 import tempfile
 import threading
 import time
@@ -19,6 +21,7 @@ from .. import (
     demo,
     exposure,
     folders,
+    guides,
     handover,
     health,
     language,
@@ -31,7 +34,7 @@ from .. import (
     tuner,
     tunerbox,
 )
-from ..guides import plex_set_up
+from ..guides import linking, plex_set_up, xmltv
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
 from .tv import device_for
@@ -326,16 +329,260 @@ def _source_row(source_id: int):
     return db.one("SELECT * FROM guide_sources WHERE id = ?", (source_id,))
 
 
-@router.get("/api/guide-sources")
-def guide_sources_list(request: Request):
-    """The sources, by name and kind. Never the settings: the location of a
-    guide is a secret."""
+def _hours(row) -> float:
+    cls = guides.KINDS.get(row["kind"])
+    try:
+        h = cls().interval_seconds(row) / 3600 if cls else 12
+    except Exception:
+        h = 12
+    return int(h) if h == int(h) else round(h, 2)
+
+
+def _settings_of(row) -> dict:
+    try:
+        return json.loads(row["settings"] or "{}")
+    except ValueError:
+        return {}
+
+
+def _source_out(r) -> dict:
+    """Never the settings: the location of a guide can carry a password."""
+    s = _settings_of(r) if r["kind"] == "xmltv" else {}
+    return {"id": r["id"], "kind": r["kind"], "name": r["name"],
+            "enabled": bool(r["enabled"]), "removable": r["kind"] != "plex",
+            "last_ok_at": r["last_ok_at"], "last_error": r["last_error"],
+            "interval_hours": _hours(r), "next_run_at": r["next_run_at"],
+            "offset_hours": s.get("offset_hours") or 0}
+
+
+def _admin_only(request: Request):
     if not _may_change(request):
         return _no("Only an administrator may change the guide sources.", 403)
+    return None
+
+
+def _int_in(text: str, lo: int, hi: int, what: str, default: int | None = None):
+    text = (text or "").strip()
+    if not text:
+        if default is None:
+            raise ValueError(f"{what} is needed.")
+        return default
+    try:
+        n = int(text)
+    except ValueError:
+        raise ValueError(f"{what} must be a whole number.") from None
+    if not lo <= n <= hi:
+        raise ValueError(f"{what} must be from {lo} to {hi}.")
+    return n
+
+
+@router.get("/api/guide-sources")
+def guide_sources_list(request: Request):
+    if (no := _admin_only(request)):
+        return no
     return JSONResponse({"ok": True, "sources": [
-        {"id": r["id"], "kind": r["kind"], "name": r["name"],
-         "enabled": bool(r["enabled"]), "removable": r["kind"] != "plex"}
-        for r in db.query("SELECT * FROM guide_sources ORDER BY id")]})
+        _source_out(r) for r in db.query("SELECT * FROM guide_sources ORDER BY id")]})
+
+
+@router.post("/api/guide-sources")
+def guide_source_add(request: Request, kind: str = Form("xmltv"), name: str = Form(""),
+                     location: str = Form(""), hours: str = Form(""),
+                     offset_hours: str = Form("")):
+    if (no := _admin_only(request)):
+        return no
+    if kind != "xmltv":
+        return _no("Only XMLTV guides can be added here.")
+    try:
+        hrs = _int_in(hours, 1, 168, "Refresh hours", 12)
+        off = _int_in(offset_hours, -24, 24, "The time fix", 0)
+    except ValueError as e:
+        return _no(str(e))
+    name = name.strip()[:80] or "XMLTV guide"
+    try:
+        xmltv.check(location)
+    except xmltv.Failed as e:
+        return _no(f"That guide could not be read: {e}.")
+    with db.tx() as c:
+        sid = c.execute(
+            "INSERT INTO guide_sources (kind, name, settings, added_at) VALUES "
+            "('xmltv', ?, ?, ?)",
+            (name, db.js({"location": location.strip(), "hours": hrs,
+                          "offset_hours": off}), int(time.time()))).lastrowid
+    return JSONResponse({"ok": True, "source": _source_out(_source_row(sid))})
+
+
+@router.post("/api/guide-sources/{source_id}")
+def guide_source_edit(request: Request, source_id: int, name: str | None = Form(None),
+                      enabled: str | None = Form(None), hours: str | None = Form(None),
+                      offset_hours: str | None = Form(None),
+                      location: str | None = Form(None)):
+    if (no := _admin_only(request)):
+        return no
+    row = _source_row(source_id)
+    if not row:
+        return _no("No such guide source.", 404)
+    sets = {}
+    if name is not None:
+        if not name.strip():
+            return _no("A guide source needs a name.")
+        sets["name"] = name.strip()[:80]
+    if enabled is not None:
+        if row["kind"] == "plex":
+            return _no("Plex stays on. Turn it off in Settings, Plex.")
+        sets["enabled"] = 1 if enabled in ("1", "true", "on") else 0
+    if row["kind"] == "xmltv":
+        st = _settings_of(row)
+        changed = False
+        try:
+            if hours is not None:
+                st["hours"] = _int_in(hours, 1, 168, "Refresh hours")
+            if offset_hours is not None:
+                new = _int_in(offset_hours, -24, 24, "The time fix", 0)
+                changed |= new != (st.get("offset_hours") or 0)
+                st["offset_hours"] = new
+        except ValueError as e:
+            return _no(str(e))
+        # Blank means keep the one we have.
+        if location is not None and location.strip():
+            try:
+                xmltv.check(location)
+            except xmltv.Failed as e:
+                return _no(f"That guide could not be read: {e}.")
+            st["location"] = location.strip()
+            changed = True
+        sets["settings"] = db.js(st)
+        if changed or sets.get("enabled") == 1:
+            sets["next_run_at"] = 0
+    elif hours is not None or offset_hours is not None or location is not None:
+        return _no("Plex has no settings here.")
+    if sets:
+        with db.tx() as c:
+            c.execute("UPDATE guide_sources SET " + ", ".join(f"{k} = ?" for k in sets)
+                      + " WHERE id = ?", (*sets.values(), source_id))
+    return JSONResponse({"ok": True, "source": _source_out(_source_row(source_id))})
+
+
+@router.post("/api/guide-sources/{source_id}/refresh")
+def guide_source_refresh(request: Request, source_id: int):
+    if (no := _admin_only(request)):
+        return no
+    row = _source_row(source_id)
+    if not row:
+        return _no("No such guide source.", 404)
+    if not row["enabled"]:
+        return _no("Turn this guide source on first.")
+    try:
+        ok, detail = guides.refresh(source_id)
+    except guides.Busy as e:
+        return _no(str(e), 409)
+    out = {"ok": ok, "detail": detail, "source": _source_out(_source_row(source_id))}
+    if not ok:
+        out["error"] = detail
+    return JSONResponse(out)
+
+
+# ---------- channels ----------
+
+_PREFER = ("", "hdhr", "iptv")
+_NUMBER = re.compile(r"^\d{1,5}(\.\d{1,3})?$")
+
+
+def _channel_out(r) -> dict:
+    return {"vcn": r["vcn"], "title": r["title"] or "", "call_sign": r["call_sign"] or "",
+            "user_number": r["user_number"] or "", "hidden": bool(r["hidden"]),
+            "favorite": bool(r["fav"]), "prefer": r["prefer"] or "",
+            "guide_channel_id": r["guide_channel_id"], "guide_link_by": r["guide_link_by"],
+            "guide_name": r["gname"], "guide_source": r["sname"]}
+
+
+_CHANNEL_SQL = """SELECT c.*, g.name AS gname, s.name AS sname,
+       EXISTS (SELECT 1 FROM favorite_channels f WHERE f.vcn = c.vcn) AS fav
+       FROM channels c LEFT JOIN guide_channels g ON g.id = c.guide_channel_id
+       LEFT JOIN guide_sources s ON s.id = g.source_id"""
+
+
+@router.get("/api/channels")
+def channels_list(request: Request, q: str = "", limit: int = 200, offset: int = 0):
+    if (no := _admin_only(request)):
+        return no
+    limit = max(1, min(limit, 500))
+    where, args = "", []
+    if q.strip():
+        like = f"%{q.strip().lower()}%"
+        where = (" WHERE ulower(c.title) LIKE ? OR ulower(c.call_sign) LIKE ? "
+                 "OR c.vcn = ? OR c.user_number = ?")
+        args = [like, like, q.strip(), q.strip()]
+    rows = db.query(_CHANNEL_SQL + where + " ORDER BY CAST(c.vcn AS REAL), c.vcn "
+                    "LIMIT ? OFFSET ?", (*args, limit + 1, max(0, offset)))
+    return JSONResponse({"ok": True, "more": len(rows) > limit,
+                         "channels": [_channel_out(r) for r in rows[:limit]]})
+
+
+@router.post("/api/channels/{vcn}")
+def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
+                 hidden: str | None = Form(None), favorite: str | None = Form(None),
+                 guide_channel_id: str | None = Form(None), prefer: str | None = Form(None)):
+    if (no := _admin_only(request)):
+        return no
+    if not db.one("SELECT 1 FROM channels WHERE vcn = ?", (vcn,)):
+        return _no("No such channel.", 404)
+    sets = {}
+    if number is not None:
+        number = number.strip()
+        if number and not _NUMBER.match(number):
+            return _no("A channel number is digits, like 7 or 7.1.")
+        sets["user_number"] = number or None
+    if hidden is not None:
+        sets["hidden"] = 1 if hidden in ("1", "true", "on") else 0
+    if prefer is not None:
+        if prefer not in _PREFER:
+            return _no("Prefer hdhr, iptv or nothing.")
+        sets["prefer"] = prefer or None
+    link = None
+    if guide_channel_id is not None:
+        gid = guide_channel_id.strip()
+        # "none" is the person's choice of no guide; blank goes back to automatic.
+        if gid not in ("", "none"):
+            if not gid.isdigit() or not db.one(
+                    "SELECT 1 FROM guide_channels WHERE id = ?", (int(gid),)):
+                return _no("No such guide channel.")
+        link = gid
+    with db.tx() as c:
+        if sets:
+            c.execute("UPDATE channels SET " + ", ".join(f"{k} = ?" for k in sets)
+                      + " WHERE vcn = ?", (*sets.values(), vcn))
+        if favorite is not None:
+            if favorite in ("1", "true", "on"):
+                c.execute("INSERT OR IGNORE INTO favorite_channels (vcn, added_at) "
+                          "VALUES (?, ?)", (vcn, int(time.time())))
+            else:
+                c.execute("DELETE FROM favorite_channels WHERE vcn = ?", (vcn,))
+    if link is not None:
+        if link == "":
+            with db.tx() as c:
+                c.execute("UPDATE channels SET guide_channel_id = NULL, "
+                          "guide_link_by = NULL WHERE vcn = ?", (vcn,))
+            linking.link_all()
+        else:
+            linking.set_link(vcn, None if link == "none" else int(link))
+    row = db.one(_CHANNEL_SQL + " WHERE c.vcn = ?", (vcn,))
+    return JSONResponse({"ok": True, "channel": _channel_out(row)})
+
+
+@router.get("/api/guide-channels")
+def guide_channels_list(request: Request, q: str = "", limit: int = 50):
+    """What a channel can be linked to: every guide channel of a source."""
+    if (no := _admin_only(request)):
+        return no
+    like = f"%{q.strip().lower()}%"
+    rows = db.query(
+        "SELECT g.id, g.name, g.callsign, g.ext_id, s.name AS sname FROM guide_channels g "
+        "JOIN guide_sources s ON s.id = g.source_id WHERE s.kind != 'plex' AND "
+        "(ulower(g.name) LIKE ? OR ulower(g.callsign) LIKE ? OR ulower(g.ext_id) LIKE ?) "
+        "ORDER BY g.name LIMIT ?", (like, like, like, max(1, min(limit, 200))))
+    return JSONResponse({"ok": True, "channels": [
+        {"id": r["id"], "name": r["name"] or r["ext_id"], "callsign": r["callsign"] or "",
+         "source": r["sname"]} for r in rows]})
 
 
 @router.get("/api/guide-sources/{source_id}/remove-preview")

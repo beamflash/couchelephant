@@ -42,7 +42,9 @@ _AIRING_SQL = """SELECT a.*, p.title, p.grandparent_title, p.rating_key, p.teams
            FROM airings a
            JOIN programs p ON p.guid = a.program_guid
            LEFT JOIN channels c ON c.vcn = a.channel_vcn
-           WHERE a.begins_at BETWEEN ? AND ?"""
+           WHERE a.begins_at BETWEEN ? AND ?
+             AND (p.source_id IS NULL OR p.source_id NOT IN
+                  (SELECT id FROM guide_sources WHERE enabled = 0))"""
 
 
 def _future(extra="", args=(), horizon_days=30, limit=None, program_guid=None,

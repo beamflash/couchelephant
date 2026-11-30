@@ -755,6 +755,12 @@ MIGRATIONS = [
     # Which guide source a program and a channel came from (null = Plex).
     ("programs", "source_id", "INTEGER"),
     ("channels", "guide_source_id", "INTEGER"),
+    # What the person set in Settings, Channels: their own number (text, so
+    # 4.1 works), hidden from the guide, and which tuner kind to prefer when
+    # two carry the channel ('hdhr', 'iptv' or empty).
+    ("channels", "user_number", "TEXT"),
+    ("channels", "hidden", "INTEGER DEFAULT 0"),
+    ("channels", "prefer", "TEXT"),
 ]
 
 
