@@ -63,6 +63,11 @@ def make_scrubber() -> Scrubber:
             continue
         if isinstance(got, dict):
             secrets_ += [str(got.get(k) or "") for k in SECRET_SOURCE_KEYS]
+    # So is a playlist's location and every stream link in it.
+    for r in db.query("SELECT location, headers FROM playlists"):
+        secrets_ += [r["location"] or "", r["headers"] or ""]
+    for r in db.query("SELECT url FROM playlist_channels"):
+        secrets_.append(r["url"] or "")
     hosts = [s.get(k) or "" for k in HOST_SETTINGS]
     hosts += [b["address"] for b in db.query("SELECT address FROM tuner_boxes")]
     return Scrubber(known_secrets=[x for x in secrets_ if len(x) >= 4],

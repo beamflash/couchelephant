@@ -1,0 +1,303 @@
+"""M3U playlists as tuners: read the list, number the channels, keep them.
+
+The location and every stream link are secrets (they often hold a login), so
+nothing here puts one in a log line, an error or a reply. A playlist is named
+by its name."""
+import hashlib
+import json
+import logging
+import os
+import re
+import stat
+import time
+
+import httpx
+
+from . import db
+from .guides.xmltv import _HTTP_LOGGERS, Failed, _QuietHere
+
+log = logging.getLogger("couchelephant.playlist")
+
+# Over this many entries a new playlist starts with every channel off.
+BIG_PLAYLIST = 500
+MAX_BYTES = 200 * 1024 ** 2
+MAX_SECONDS = 300
+
+_ATTR = re.compile(r'''([A-Za-z0-9_-]+)=(?:"([^"]*)"|'([^']*)'|([^\s,"']+))''')
+_NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
+_NAME_NUMBER = re.compile(r"^\s*(\d+(?:\.\d+)?)\b")
+
+
+def _split(line):
+    """The attributes and the display name of one #EXTINF line."""
+    body = line.split(":", 1)[1] if ":" in line else ""
+    attrs, pos = {}, 0
+    # Skip the duration, then read key=value pairs until the first bare comma.
+    m = re.match(r"\s*-?[\d.]+", body)
+    pos = m.end() if m else 0
+    while pos < len(body):
+        while pos < len(body) and body[pos] == " ":
+            pos += 1
+        if pos >= len(body) or body[pos] == ",":
+            break
+        a = _ATTR.match(body, pos)
+        if not a:
+            break
+        attrs[a.group(1).lower()] = next(g for g in a.groups()[1:] if g is not None)
+        pos = a.end()
+    comma = body.find(",", pos)
+    return attrs, (body[comma + 1:].strip() if comma >= 0 else "")
+
+
+def parse(source, stats=None):
+    """Yield one dict per usable entry from an open file or any iterable of
+    lines. An entry with no stream line is skipped and counted in
+    stats['skipped']."""
+    stats = stats if stats is not None else {}
+    stats.setdefault("skipped", 0)
+    seen: dict[str, int] = {}
+    pending = None
+    group = None
+    for raw in source:
+        line = raw.strip()
+        if not line:
+            continue
+        if line.upper().startswith("#EXTINF"):
+            if pending is not None:
+                stats["skipped"] += 1
+            attrs, name = _split(line)
+            pending = {"attrs": attrs, "name": name}
+            group = None
+        elif line.upper().startswith("#EXTGRP:"):
+            group = line.split(":", 1)[1].strip() or None
+        elif line.startswith("#"):
+            continue
+        elif pending is not None:
+            a = pending["attrs"]
+            name = pending["name"] or a.get("tvg-name") or ""
+            grp = a.get("group-title") or group
+            base = hashlib.sha1("|".join(
+                [a.get("tvg-id", ""), name, grp or ""]).encode("utf-8", "replace")).hexdigest()[:20]
+            n = seen[base] = seen.get(base, 0) + 1
+            yield {
+                "ext_key": base if n == 1 else f"{base}-{n}",
+                "name": name or None, "tvg_id": a.get("tvg-id") or None,
+                "tvg_name": a.get("tvg-name") or None,
+                "chno": a.get("tvg-chno") or None,
+                "channel_number": a.get("channel-number") or None,
+                "logo_url": a.get("tvg-logo") or None,
+                "group_title": grp, "url": line,
+            }
+            pending = None
+    if pending is not None:
+        stats["skipped"] += 1
+
+
+def _num(text):
+    t = (text or "").strip()
+    return t if _NUMBER.match(t) and float(t) > 0 else None
+
+
+def _wanted(entry, from_name):
+    """(rule rank, number) the entry asks for, or None. Rank 1 is the user's
+    own number, 3 the playlist's: tvg-chno, channel-number, a number in the
+    name."""
+    mine = db.one("SELECT user_number FROM channels WHERE vcn = ? AND made_by = 'm3u'",
+                  (entry["vcn"],)) if entry["vcn"] else None
+    if mine and _num(mine["user_number"]):
+        return 1, _num(mine["user_number"])
+    if _num(entry["number"]):
+        return 3, _num(entry["number"])
+    if from_name:
+        m = _NAME_NUMBER.match(entry["tvg_name"] or "")
+        if m and _num(m.group(1)):
+            return 4, _num(m.group(1))
+    return None
+
+
+def _range_start(pl):
+    if pl["number_start"]:
+        return int(pl["number_start"])
+    before = db.one("SELECT count(*) AS n FROM playlists WHERE id < ?", (pl["id"],))["n"]
+    return 1000 * (before + 1)
+
+
+def assign_numbers(playlist_id: int) -> dict:
+    """Give every entry its channel number, by the rules in order. HDHomeRun
+    numbers (and any other channel not from a playlist) are taken before the
+    playlist asks; a clash keeps the first by rule, the other moves to the next
+    free number in the range and is marked."""
+    pl = db.one("SELECT * FROM playlists WHERE id = ?", (playlist_id,))
+    if pl is None:
+        return {"clashes": 0, "assigned": 0}
+    taken = {r["vcn"] for r in db.query(
+        "SELECT vcn FROM channels WHERE made_by IS NOT 'm3u'")}
+    taken |= {r["vcn"] for r in db.query(
+        "SELECT vcn FROM playlist_channels WHERE playlist_id != ? AND vcn IS NOT NULL",
+        (playlist_id,))}
+    entries = db.query("SELECT * FROM playlist_channels WHERE playlist_id = ? ORDER BY id",
+                       (playlist_id,))
+    wants = {e["id"]: _wanted(e, pl["number_from_name"]) for e in entries}
+    result: dict[int, tuple[str, int]] = {}
+    asked = sorted((e for e in entries if wants[e["id"]]),
+                   key=lambda e: (wants[e["id"]][0], e["id"]))
+    for e in asked:
+        n = wants[e["id"]][1]
+        if n not in taken:
+            taken.add(n)
+            result[e["id"]] = (n, 0)
+    nxt = _range_start(pl)
+    clashes = 0
+    for e in entries:
+        if e["id"] in result:
+            continue
+        old = e["vcn"]
+        if old and old not in taken and not wants[e["id"]]:
+            n = old
+        else:
+            while str(nxt) in taken:
+                nxt += 1
+            n = str(nxt)
+        taken.add(n)
+        clash = 1 if wants[e["id"]] else 0
+        clashes += clash
+        result[e["id"]] = (n, clash)
+    with db.tx() as c:
+        for eid, (n, clash) in result.items():
+            c.execute("UPDATE playlist_channels SET vcn = ?, number_clash = ? WHERE id = ?",
+                      (n, clash, eid))
+    return {"clashes": clashes, "assigned": len(result)}
+
+
+def _lines(pl):
+    """Every line of the playlist, or Failed with words that never hold the
+    location."""
+    loc = (pl["location"] or "").strip()
+    if not re.match(r"^https?://", loc, re.I):
+        try:
+            if not stat.S_ISREG(os.stat(loc).st_mode):
+                raise Failed("not a file")
+            if os.path.getsize(loc) > MAX_BYTES:
+                raise Failed("the playlist is too large")
+            with open(loc, encoding="utf-8", errors="replace") as f:
+                return f.read().splitlines()
+        except OSError:
+            raise Failed("file not found") from None
+    try:
+        extra = json.loads(pl["headers"] or "{}")
+    except ValueError:
+        extra = {}
+    headers = {str(k): str(v) for k, v in (extra if isinstance(extra, dict) else {}).items()}
+    headers["User-Agent"] = pl["user_agent"] or "CouchElephant"
+    quiet = _QuietHere()
+    for n in _HTTP_LOGGERS:
+        logging.getLogger(n).addFilter(quiet)
+    out, size, started = [], 0, time.time()
+    try:
+        with httpx.stream("GET", loc, headers=headers, follow_redirects=True,
+                          timeout=httpx.Timeout(30.0, read=60.0)) as r:
+            if r.status_code != 200:
+                raise Failed(f"download failed (HTTP {r.status_code})")
+            for line in r.iter_lines():
+                size += len(line) + 1
+                if size > MAX_BYTES:
+                    raise Failed("the playlist is too large")
+                if time.time() - started > MAX_SECONDS:
+                    raise Failed("download failed (too slow)")
+                out.append(line)
+    except Failed:
+        raise
+    except httpx.TimeoutException:
+        raise Failed("download failed (timed out)") from None
+    except Exception:
+        raise Failed("download failed (could not connect)") from None
+    finally:
+        for n in _HTTP_LOGGERS:
+            logging.getLogger(n).removeFilter(quiet)
+    return out
+
+
+def _fail(playlist_id, name, text):
+    log.warning("playlist %s: %s", name, text)
+    with db.tx() as c:
+        c.execute("UPDATE playlists SET last_error = ? WHERE id = ?", (text, playlist_id))
+    return {"ok": False, "error": text}
+
+
+def refresh(playlist_id: int) -> dict:
+    """Fetch, parse, upsert, number. A bad download changes nothing but the
+    playlist's error text."""
+    pl = db.one("SELECT * FROM playlists WHERE id = ?", (playlist_id,))
+    if pl is None:
+        return {"ok": False, "error": "no such playlist"}
+    try:
+        lines = _lines(pl)
+        if not any(ln.strip().upper().startswith("#EXTM3U") for ln in lines[:5]):
+            raise Failed("that is not an M3U playlist")
+        stats: dict = {}
+        entries = list(parse(lines, stats))
+    except Failed as e:
+        return _fail(playlist_id, pl["name"], str(e))
+    except Exception:
+        return _fail(playlist_id, pl["name"], "could not read the playlist")
+    big = len(entries) > BIG_PLAYLIST
+    keys = {e["ext_key"] for e in entries}
+    with db.tx() as c:
+        have = {r["ext_key"] for r in c.execute(
+            "SELECT ext_key FROM playlist_channels WHERE playlist_id = ?", (playlist_id,))}
+        for e in entries:
+            number = _num(e["chno"]) or _num(e["channel_number"])
+            if e["ext_key"] in have:
+                c.execute(
+                    "UPDATE playlist_channels SET name = ?, tvg_id = ?, tvg_name = ?, "
+                    "group_title = ?, logo_url = ?, url = ?, number = ? "
+                    "WHERE playlist_id = ? AND ext_key = ?",
+                    (e["name"], e["tvg_id"], e["tvg_name"], e["group_title"],
+                     e["logo_url"], e["url"], number, playlist_id, e["ext_key"]))
+            else:
+                c.execute(
+                    "INSERT INTO playlist_channels (playlist_id, ext_key, name, tvg_id, "
+                    "tvg_name, group_title, logo_url, url, number, enabled) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (playlist_id, e["ext_key"], e["name"], e["tvg_id"], e["tvg_name"],
+                     e["group_title"], e["logo_url"], e["url"], number, 0 if big else 1))
+        # Gone from the list: turned off, not forgotten, so a recording that
+        # points at the number still finds its channel.
+        for r in c.execute("SELECT id, ext_key FROM playlist_channels WHERE playlist_id = ?",
+                           (playlist_id,)).fetchall():
+            if r["ext_key"] not in keys:
+                c.execute("UPDATE playlist_channels SET enabled = 0 WHERE id = ?", (r["id"],))
+    nums = assign_numbers(playlist_id)
+    _write_channels(playlist_id)
+    with db.tx() as c:
+        c.execute("UPDATE playlists SET last_ok_at = ?, last_error = NULL WHERE id = ?",
+                  (int(time.time()), playlist_id))
+    return {"ok": True, "entries": len(entries), "skipped": stats.get("skipped", 0),
+            "clashes": nums["clashes"], "big": big}
+
+
+def _write_channels(playlist_id):
+    """Channel rows for the enabled entries. A Plex house keeps Plex's own
+    channels and gets none from a playlist."""
+    from .guides import plex_set_up
+    if plex_set_up():
+        return
+    now = int(time.time())
+    with db.tx() as c:
+        rows = c.execute("SELECT * FROM playlist_channels WHERE playlist_id = ?",
+                         (playlist_id,)).fetchall()
+        for r in rows:
+            if not r["vcn"]:
+                continue
+            if r["enabled"]:
+                c.execute(
+                    "INSERT INTO channels (vcn, call_sign, title, thumb_url, tvg_id, "
+                    "made_by, hidden, updated_at) VALUES (?, ?, ?, ?, ?, 'm3u', 0, ?) "
+                    "ON CONFLICT(vcn) DO UPDATE SET call_sign = excluded.call_sign, "
+                    "title = excluded.title, thumb_url = excluded.thumb_url, "
+                    "tvg_id = excluded.tvg_id, hidden = 0, updated_at = excluded.updated_at "
+                    "WHERE channels.made_by = 'm3u'",
+                    (r["vcn"], r["name"], r["name"], r["logo_url"], r["tvg_id"], now))
+            else:
+                c.execute("UPDATE channels SET hidden = 1 WHERE vcn = ? AND made_by = 'm3u'",
+                          (r["vcn"],))

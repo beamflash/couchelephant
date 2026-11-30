@@ -1,0 +1,13 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="news.one" tvg-name="News One" tvg-chno="12" tvg-logo="http://logo.example/n1.png" group-title="News",News One HD
+http://stream.example/n1.ts
+#EXTINF:-1 tvg-id='sports.two' tvg-name='Sports Two' channel-number='7' group-title='Sports, Live',Sports Two
+http://stream.example/s2.ts
+#EXTINF:-1 tvg-id=plain.three tvg-name=Three group-title=Movies,Movie Three
+http://stream.example/m3.ts
+#EXTINF:-1 tvg-name="205 Comedy" group-title="Fun",Comedy
+http://stream.example/c.ts
+#EXTINF:-1 tvg-name="No Link",No Link
+#EXTINF:-1 tvg-name="After",After
+#EXTGRP:Misc
+http://stream.example/a.ts

@@ -491,6 +491,41 @@ CREATE TABLE IF NOT EXISTS guide_sources (
     added_at     INTEGER
 );
 
+-- An M3U playlist is a tuner. `location` (a URL or a path) and each entry's
+-- `url` are secrets: they can carry a login.
+CREATE TABLE IF NOT EXISTS playlists (
+    id               INTEGER PRIMARY KEY,
+    name             TEXT NOT NULL,
+    location         TEXT NOT NULL,
+    hours            INTEGER DEFAULT 24,
+    max_streams      INTEGER DEFAULT 1,
+    user_agent       TEXT,
+    headers          TEXT DEFAULT '{}',
+    number_start     INTEGER,
+    number_from_name INTEGER DEFAULT 0,
+    enabled          INTEGER DEFAULT 1,
+    last_ok_at       INTEGER,
+    last_error       TEXT,
+    added_at         INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS playlist_channels (
+    id           INTEGER PRIMARY KEY,
+    playlist_id  INTEGER NOT NULL,
+    ext_key      TEXT NOT NULL,
+    name         TEXT,
+    tvg_id       TEXT,
+    tvg_name     TEXT,
+    group_title  TEXT,
+    logo_url     TEXT,
+    url          TEXT NOT NULL,
+    number       TEXT,
+    vcn          TEXT,
+    number_clash INTEGER DEFAULT 0,
+    enabled      INTEGER DEFAULT 1,
+    UNIQUE (playlist_id, ext_key)
+);
+
 -- The channels a guide source lists. A tuner channel links to at most one.
 CREATE TABLE IF NOT EXISTS guide_channels (
     id           INTEGER PRIMARY KEY,
