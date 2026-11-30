@@ -108,3 +108,140 @@ def test_refresh_keeps_the_box_row_in_step(no_plex):
     playlist.refresh(pid)
     assert (_box(pid)["tuner_count"], _box(pid)["kind"]) == (3, "m3u")
     assert tuner.pick("7")[0][0]["address"] == f"playlist:{pid}"
+
+
+# ---------- fix round 1 ----------
+
+import threading
+import time
+
+import httpx
+
+from app import recorder
+from tests.test_recorder import _airing, _until
+
+PW_URL = "http://user:hunter2@stream.example/live/abc123.ts"
+
+
+class _Stream:
+    """A stand-in for httpx.stream: a status, and then bytes until `stop`."""
+    opened = []
+    stop = threading.Event()
+
+    def __init__(self, status=200):
+        self.status_code = status
+        self.closed = threading.Event()
+
+    def __enter__(self):
+        _Stream.opened.append(1)
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            req = httpx.Request("GET", PW_URL)
+            raise httpx.HTTPStatusError(
+                f"Client error '{self.status_code}' for url '{PW_URL}'", request=req,
+                response=httpx.Response(self.status_code, request=req))
+
+    def close(self):
+        self.closed.set()
+
+    def iter_bytes(self, n):
+        while not _Stream.stop.is_set() and not self.closed.is_set():
+            yield b"x" * 188
+            time.sleep(0.05)
+
+
+@pytest.fixture
+def streams(monkeypatch):
+    _Stream.opened = []
+    _Stream.stop = threading.Event()
+    monkeypatch.setattr(recorder.Job, "start_converter", lambda self: None)
+    yield _Stream
+    _Stream.stop.set()
+    recorder.shutdown()
+
+
+def _pw_playlist(max_streams=1, vcn="2001"):
+    pid = _playlist(max_streams)
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET url = ?, vcn = ?, number = ?", (PW_URL, vcn, vcn))
+    return pid
+
+
+def test_a_refused_stream_never_puts_the_url_in_the_error(streams, monkeypatch):
+    _pw_playlist()
+    monkeypatch.setattr(recorder.httpx, "stream", lambda *a, **k: _Stream(403))
+    now = int(time.time())
+    rec_id = recorder.book(_airing("a1", "g1", "2001", now - 60))
+    recorder.tick()
+    rec = _until(lambda: (recorder.tick() or recorder.get(rec_id))["error"]
+                 and recorder.get(rec_id))
+    assert "hunter2" not in rec["error"] and "abc123" not in rec["error"]
+    assert "403" in rec["error"]
+    assert "hunter2" not in str(dict(rec))
+
+
+def test_a_transport_error_never_puts_the_url_in_the_error(streams, monkeypatch):
+    _pw_playlist()
+
+    def boom(*a, **k):
+        raise httpx.ConnectError(f"cannot reach {PW_URL}")
+    monkeypatch.setattr(recorder.httpx, "stream", boom)
+    rec_id = recorder.book(_airing("a1", "g1", "2001", int(time.time()) - 60))
+    recorder.tick()
+    rec = _until(lambda: (recorder.tick() or recorder.get(rec_id))["error"]
+                 and recorder.get(rec_id))
+    assert "hunter2" not in rec["error"] and "stream.example" not in rec["error"]
+
+
+def test_a_due_recording_takes_a_full_playlist_from_a_live_session(streams, monkeypatch):
+    pid = _pw_playlist(max_streams=1)
+    monkeypatch.setattr(recorder.httpx, "stream", lambda *a, **k: _Stream(200))
+    live_id = recorder.start_live("2001")
+    _until(lambda: tuner._held_on(_box(pid)["id"]))
+    assert tuner.free() == 0
+    rec_id = recorder.book(_airing("a1", "g1", "2001", int(time.time()) - 60))
+    recorder.tick()
+    _until(lambda: recorder.get(live_id) is None)
+    assert recorder.get(rec_id)["error"] != "Every tuner is in use."
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+
+
+def test_two_starts_on_one_stream_connect_once(streams, monkeypatch, tmp_path):
+    _pw_playlist(max_streams=1)
+    monkeypatch.setattr(recorder.httpx, "stream", lambda *a, **k: _Stream(200))
+    gate = threading.Barrier(2)
+
+    def pick():
+        got = tuner.pick("2001")
+        try:
+            gate.wait(2)        # both see the one free stream before either connects
+        except threading.BrokenBarrierError:
+            pass
+        return got
+    caps = [recorder.Capture(pick, str(tmp_path / f"{i}" / "f.ts"), 900 + i) for i in (1, 2)]
+    for c in caps:
+        c.start()
+    time.sleep(1)
+    try:
+        assert len(_Stream.opened) == 1
+    finally:
+        for c in caps:
+            c.stop()
+
+
+def test_two_boxes_fixture_tests_still_pass_unchanged(two_boxes):
+    a, b = two_boxes
+    assert [x["address"] for x, _ in tuner.pick("62.1")] == [b.url]
+    assert [x["address"] for x, _ in tuner.pick("9.1")] == [a.url]
+    assert tuner.free() == 6 and tuner.total() == 6
+
+
+def test_the_recorder_status_tuner_url_is_never_a_playlist(client):
+    _pw_playlist()
+    got = client.get("/api/recorder/status").json()
+    assert not got["tuner"]["url"].startswith("playlist:")

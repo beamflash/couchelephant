@@ -24,7 +24,7 @@ import uuid
 
 import httpx
 
-from . import db, paths, recart, tsstart, tuner
+from . import db, paths, recart, tsstart, tuner, tunerbox
 from .guides import plex_set_up
 
 log = logging.getLogger("couchelephant.recorder")
@@ -410,6 +410,18 @@ NO_DATA_SECONDS = 15
 GAP_MIN_SECONDS = 2
 
 
+def _why(e: Exception) -> str:
+    """What went wrong with a stream, without the address: an httpx error's
+    own text carries the whole URL, and a playlist's URL is a secret."""
+    if isinstance(e, httpx.HTTPStatusError):
+        return f"the server answered {e.response.status_code}"
+    if isinstance(e, httpx.TimeoutException):
+        return "it timed out"
+    if isinstance(e, httpx.TransportError):
+        return "the connection failed"
+    return type(e).__name__
+
+
 class Capture(threading.Thread):
     """The tuner's stream, appended to a file, untouched.
 
@@ -460,6 +472,9 @@ class Capture(threading.Thread):
                 self.error = str(e)
             if options:
                 box, url = options[0]
+                if tunerbox.is_m3u(box) and not tuner.reserve(self.job_id, box, self._vcn()):
+                    failed.add(box["id"])       # another job took the last stream
+                    continue
                 if self._stream(box, url):
                     failed.clear()
                 failed.add(box["id"])
@@ -470,10 +485,15 @@ class Capture(threading.Thread):
             failed.clear()
             self._halt.wait(3)
 
+    def _vcn(self) -> str:
+        rec = get(self.job_id)
+        return rec["channel_vcn"] if rec else ""
+
     def _stream(self, box, url) -> bool:
         """Read one box until it stops. True if it sent anything."""
         got = False
-        held = False
+        # A playlist's stream was reserved at pick time; it goes back on any exit.
+        held = tunerbox.is_m3u(box)
         try:
             with httpx.stream("GET", url,
                               timeout=httpx.Timeout(10, read=NO_DATA_SECONDS)) as r:
@@ -503,7 +523,7 @@ class Capture(threading.Thread):
                     self.error = f"The tuner sent nothing for channel {vcn}."
         except Exception as e:
             if not self._halt.is_set():
-                self.error = f"The tuner stream stopped: {e}"
+                self.error = f"The tuner stream stopped: {_why(e)}"
         finally:
             self._resp = None
             if held:
@@ -1094,9 +1114,17 @@ def _start_due(now):
         try:
             # Asked once here for the refusal and its words; the capture asks
             # again each time it has to choose a box.
-            tuner.pick(rec["channel_vcn"])
-            if rec["kind"] == "recording":
+            try:
+                tuner.pick(rec["channel_vcn"])
+            except tuner.NoTunerFree:
+                # A full playlist: a live session of ours may be on it.
+                if rec["kind"] != "recording":
+                    raise
                 _make_room(now, rec["channel_vcn"])
+                tuner.pick(rec["channel_vcn"])
+            else:
+                if rec["kind"] == "recording":
+                    _make_room(now, rec["channel_vcn"])
         except tuner.TunerError as e:
             _set(rec["id"], error=str(e))
             continue

@@ -59,6 +59,17 @@ def hold(job_id: int, box_id: int, vcn: str) -> None:
         _holds[job_id] = (box_id, str(vcn))
 
 
+def reserve(job_id: int, box, vcn: str) -> bool:
+    """Take one of a playlist's streams for a job, in one step, so two jobs
+    cannot both see the last one free. False when none is left."""
+    with _hold_lock:
+        taken = [j for j, (b, _) in _holds.items() if b == box["id"] and j != job_id]
+        if len(taken) >= (box["tuner_count"] or 1):
+            return False
+        _holds[job_id] = (box["id"], str(vcn))
+        return True
+
+
 def release(job_id: int) -> None:
     with _hold_lock:
         _holds.pop(job_id, None)

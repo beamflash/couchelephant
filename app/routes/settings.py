@@ -632,7 +632,8 @@ def guide_source_remove(request: Request, source_id: int, confirm: str = Form(""
 def recorder_status():
     """Everything the Recorder settings show: whether it can run and why not,
     what the tuner says, and the choices for the handover."""
-    boxes = tuner.allowed_boxes()
+    every = tuner.allowed_boxes()
+    boxes = [b for b in every if not tunerbox.is_m3u(b)]
     listed = _box_list()
     out = {"ok": True, "plex": plex_set_up(), "available": recorder.available(),
            "why": recorder.why_unavailable(),
@@ -643,7 +644,7 @@ def recorder_status():
            "library": {"mounted": bool(handover.LIB_DIR) and os.path.isdir(handover.LIB_DIR),
                        "path": handover.LIB_DIR, "folders": [], "sections": []},
            "handover_why": handover.why_unavailable() if recorder.available() else None}
-    if boxes:
+    if every:
         try:
             out["tuner"]["total"] = tuner.total()
             out["tuner"]["free"] = tuner.free()
