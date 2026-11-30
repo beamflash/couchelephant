@@ -41,12 +41,11 @@ def test_suggestions_show_and_nothing_is_saved_until_the_button(folders):
 def test_the_button_posts_the_recorder_form_with_folders_and_sections(folders):
     page, tv = folders
     page.wait_for_selector("#recsuggest:not([hidden])")
-    page.click("#recsugbtn")
-    page.wait_for_load_state()
-    for _ in range(50):
-        if db.get_setting("recorder_shows_folder"):
-            break
-        page.wait_for_timeout(100)
+    # Wait for the save's reply: the settings are saved one by one, so
+    # checking the first one alone raced the rest.
+    with page.expect_response(lambda r: r.url.endswith("/settings/recorder")
+                              and r.request.method == "POST"):
+        page.click("#recsugbtn")
     assert db.get_setting("recorder_shows_folder") == str(tv)
     assert db.get_setting("recorder_shows_section") == "2"
     # The Movies folder is missing, so it is left alone.
