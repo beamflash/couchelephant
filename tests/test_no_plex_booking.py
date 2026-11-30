@@ -60,7 +60,8 @@ def test_a_pass_survives_a_move_to_another_guide_source(no_plex, tuner):
     p = _series_pass()
     recorder.book(old, "pass", pass_id=p["id"], pass_uid=p["uid"])
     # The new source: same title, a new key, and no show-name column.
-    _airing("new", "sd:EP1", "5.1", int(time.time()) + SOON, title="quiz night", show="")
+    _airing("new", "sd:EP1", "5.1", int(time.time()) + SOON, title="Ep 9",
+             show="Quiz Night")
     with db.tx() as c:
         c.execute("UPDATE passes SET series_guid = 'xmltv:1:gone' WHERE id = ?", (p["id"],))
     p = db.one("SELECT * FROM passes WHERE id = ?", (p["id"],))
@@ -71,6 +72,9 @@ def test_a_pass_with_no_airing_for_14_days_gets_a_notice(no_plex, tuner):
     old = _xmltv("old", at=int(time.time()) - 15 * 86400, key="old")
     p = _series_pass()
     recorder.book(old, "pass", pass_id=p["id"], pass_uid=p["uid"])
+    # The channel now takes its guide from another source.
+    with db.tx() as c:
+        c.execute("UPDATE channels SET guide_channel_id = 1 WHERE vcn = '5.1'")
     passes.run_passes()
     codes = [n["code"] for n in health.open_notices()]
     assert "pass_no_match_after_source_change" in codes
@@ -150,3 +154,44 @@ def test_retrying_a_failed_booking_books_with_us_with_no_plex(no_plex, tuner, cl
     passes._log(p["id"], row, "failed", "tuner busy", False)
     r = client.post("/api/schedule/retry", data={"airing_id": row["id"]})
     assert r.status_code < 400, r.text
+    assert recorder.booked(row)
+
+
+def _plex_house_pass_that_missed(title="NFL Football"):
+    """A Plex-house pass that booked once and whose key now finds nothing."""
+    old = _airing("old", "plex://old", "5.1", int(time.time()) - 20 * 86400,
+                  title="Old game", show=title)
+    p = _series_pass(title, recorder_name="plex")
+    recorder.book(old, "pass", pass_id=p["id"], pass_uid=p["uid"])
+    with db.tx() as c:
+        c.execute("UPDATE passes SET series_guid = 'plex://gone' WHERE id = ?", (p["id"],))
+        c.execute("DELETE FROM airings WHERE program_guid IN "
+                  "(SELECT guid FROM programs WHERE grandparent_title = ?)", (title,))
+    return db.one("SELECT * FROM passes WHERE id = ?", (p["id"],))
+
+
+def test_a_plex_house_pass_never_falls_back_to_a_same_titled_airing(plex_house):
+    p = _plex_house_pass_that_missed()
+    # A movie with the series name, and an episode on another channel.
+    _airing("film", "plex://film", "5.1", int(time.time()) + SOON, title="NFL Football",
+            show="")
+    _airing("other", "plex://other", "9.1", int(time.time()) + SOON, title="Ep",
+            show="NFL Football")
+    assert passes.match_airings(p) == []
+    before = len(fake_plex.STATE.created)
+    assert not [d for d in passes.run_passes() if d["action"] == "scheduled"]
+    assert len(fake_plex.STATE.created) == before
+
+
+def test_a_plex_house_off_season_pass_raises_no_notice(plex_house):
+    _plex_house_pass_that_missed()
+    passes.run_passes()
+    assert "pass_no_match_after_source_change" not in [
+        n["code"] for n in health.open_notices()]
+
+
+def test_a_rule_for_a_show_not_in_the_guide_waits_with_no_plex(no_plex, tuner, client):
+    r = client.post("/api/rules", data={"kind": "series", "series": "Quiz Night"})
+    assert r.status_code < 400, r.text
+    assert db.one("SELECT recorder FROM passes WHERE series_title = 'Quiz Night'")[
+        "recorder"] == "couchelephant"

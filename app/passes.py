@@ -163,27 +163,52 @@ def any_airing(horizon_days: int = 30) -> list:
     return _future("COALESCE(a.drm, 0) = 0", (), horizon_days, limit=1)
 
 
+def _booked_from(rule) -> tuple[list[str], set[str]]:
+    """The channels a pass has booked from, and the guide sources of what it booked."""
+    pid = rule["id"] if "id" in rule.keys() else None
+    if pid is None:
+        return [], set()
+    rows = db.query(
+        "SELECT channel_vcn c, program_guid g FROM our_grabs WHERE pass_id = ? "
+        "UNION SELECT channel_vcn, program_guid FROM recordings WHERE pass_id = ?",
+        (pid, pid))
+    return (sorted({r["c"] for r in rows if r["c"]}),
+            {guid_source(r["g"]) for r in rows if r["g"]})
+
+
+def guide_changed(rule) -> bool:
+    """Whether the guide behind a pass's channels is no longer the one it booked
+    from: a channel moved to another guide source, or what airs there now comes
+    from a different kind of guide than what the pass booked. A house that never
+    changed guide never answers yes, so nothing here widens a Plex house."""
+    seen, old = _booked_from(rule)
+    if not seen or not old:
+        return False
+    marks = ",".join("?" * len(seen))
+    if db.one(f"SELECT 1 FROM channels WHERE vcn IN ({marks}) "
+              "AND guide_channel_id IS NOT NULL LIMIT 1", tuple(seen)):
+        return True
+    now = {guid_source(r["program_guid"]) for r in db.query(
+        f"SELECT DISTINCT program_guid FROM airings WHERE channel_vcn IN ({marks}) "
+        "AND begins_at > ?", (*seen, _now()))}
+    return bool(now - old)
+
+
 def match_airings(rule, horizon_days: int = 30, program_guid: str | None = None,
                   lookback: int = 0) -> list:
-    """A series rule's airings. The stored series key first; when the guide
-    changed source the key matches nothing, so fall back to the series title
-    on the channels the pass has already booked from."""
+    """A series rule's airings. The stored series key first. Only when the
+    guide really changed (see guide_changed) and the key matches nothing, fall
+    back to the series title on the channels the pass booked from."""
     key = rule["series_guid"] or rule["series_title"]
     found = series_airings(key, horizon_days, program_guid=program_guid,
                            lookback=lookback)
     title = rule["series_title"]
-    if found or not title:
+    if found or not title or not guide_changed(rule):
         return found
-    seen = [r["c"] for r in db.query(
-        "SELECT channel_vcn c FROM our_grabs WHERE pass_id = ? "
-        "UNION SELECT channel_vcn FROM recordings WHERE pass_id = ?",
-        (rule["id"], rule["id"])) if r["c"]] if "id" in rule.keys() else []
-    where = "(LOWER(p.title) = LOWER(?) OR LOWER(p.grandparent_title) = LOWER(?))"
-    args = [title, title]
-    if seen:
-        where += f" AND a.channel_vcn IN ({','.join('?' * len(seen))})"
-        args += seen
-    return _future(where, tuple(args), horizon_days, program_guid=program_guid,
+    seen, _ = _booked_from(rule)
+    where = ("LOWER(p.grandparent_title) = LOWER(?) AND a.channel_vcn IN ("
+             + ",".join("?" * len(seen)) + ")")
+    return _future(where, (title, *seen), horizon_days, program_guid=program_guid,
                    lookback=lookback)
 
 
@@ -1305,7 +1330,9 @@ def no_match_notices(now: int | None = None) -> list[dict]:
             "WHERE pass_id = ?)", (p["id"], p["id"]))["t"]
         if not last or now - last < NO_MATCH_DAYS * 86400:
             continue
-        if match_airings(p, horizon_days=NO_MATCH_DAYS):
+        # Only after a real guide change. An off-season show in a house that
+        # never changed guide is not a fault.
+        if not guide_changed(p) or match_airings(p, horizon_days=NO_MATCH_DAYS):
             continue
         out.append(p["series_title"] or "a series")
     if not out:

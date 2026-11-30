@@ -1520,7 +1520,8 @@ async def tv_record_move(airing_id: str = Form(...),
         if made.status_code >= 400:
             said = json.loads(made.body).get("error", "")
             return JSONResponse({"ok": False, "error":
-                                 "Plex's booking was cancelled, and CouchElephant could "
+                                 ("Plex's booking" if plex_set_up() else "The booking")
+                                 + " was cancelled, and CouchElephant could "
                                  f"not book it: {said} It is not set to record now."},
                                 status_code=409)
         return {"ok": True, "message": "CouchElephant records this now."}
