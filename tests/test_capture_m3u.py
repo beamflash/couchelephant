@@ -17,6 +17,19 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SHIM = os.path.join(HERE, "fake_ffmpeg_copyfail.py")
 
 
+def _real_ffmpeg():
+    ff = shutil.which("ffmpeg")
+    if not ff:
+        pytest.skip("no real ffmpeg here")
+    return ff
+
+
+@pytest.fixture(autouse=True)
+def in_scratch(tmp_path, monkeypatch):
+    """Nothing a stray ffmpeg writes can land in the repo."""
+    monkeypatch.chdir(tmp_path)
+
+
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
     monkeypatch.setattr(recorder, "NO_DATA_SECONDS", 5)
@@ -26,7 +39,7 @@ def quick(monkeypatch):
 def iptv(monkeypatch):
     """A provider on localhost, the real ffmpeg for the capture, and a
     playlist with a channel for each stream it serves."""
-    monkeypatch.setenv("COUCHELEPHANT_CAPTURE_FFMPEG", shutil.which("ffmpeg"))
+    monkeypatch.setenv("COUCHELEPHANT_CAPTURE_FFMPEG", _real_ffmpeg())
     db.set_setting("recorder_encoder", "software")
     base, stop, state = fake_iptv.start()
     made = []
@@ -96,7 +109,7 @@ def test_the_viewing_copy_and_ad_map_still_run(iptv, comskip):  # noqa: F811
 def test_a_stream_that_needs_aac_gets_one_retry(iptv, monkeypatch, tmp_path):
     calls = tmp_path / "calls"
     monkeypatch.setenv("COUCHELEPHANT_CAPTURE_FFMPEG", SHIM)
-    monkeypatch.setenv("REAL_FFMPEG", shutil.which("ffmpeg"))
+    monkeypatch.setenv("REAL_FFMPEG", _real_ffmpeg())
     monkeypatch.setenv("FAKE_FFMPEG_CALLS", str(calls))
     iptv("/odd.mkv")
     rec_id = _go()
@@ -186,4 +199,59 @@ def test_a_recording_never_fails_over_between_kinds(monkeypatch, tmp_path):
     monkeypatch.setattr(rec, "_stream", stream)
     monkeypatch.setattr(rec._halt, "wait", lambda t: None)
     rec.run()
+    assert 2 not in seen
+
+
+def test_a_dead_stream_is_not_hammered(iptv):
+    iptv("/fail")
+    rec_id = recorder.book(_airing("a1", "g1", "2001", int(time.time()) - 60))
+    recorder.tick()
+    time.sleep(10)
+    times = iptv.state.times
+    assert 1 <= len(times) <= 3             # 0 s, 3 s, 9 s
+    assert all(b - a > 2.5 for a, b in zip(times, times[1:]))
+    recorder.tick()
+    assert recorder.get(rec_id)["error"]
+
+
+def test_a_stream_that_never_opened_gets_no_aac_retry(iptv, monkeypatch, tmp_path):
+    calls = tmp_path / "calls"
+    monkeypatch.setenv("COUCHELEPHANT_CAPTURE_FFMPEG", SHIM)
+    monkeypatch.setenv("FAKE_FFMPEG_NO_OPEN", "1")
+    monkeypatch.setenv("FAKE_FFMPEG_CALLS", str(calls))
+    iptv("/live.ts")
+    rec_id = recorder.book(_airing("a1", "g1", "2001", int(time.time()) - 60))
+    recorder.tick()
+    _until(lambda: (recorder.tick() or recorder.get(rec_id))["error"])
+    time.sleep(1)
+    assert calls.read_text().split() == ["copy"]
+
+
+def test_a_missing_capture_ffmpeg_leaks_no_url(iptv, monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setenv("COUCHELEPHANT_CAPTURE_FFMPEG", "/no/such/ffmpeg")
+    iptv("/live.ts", secret="user:hunter2@")
+    rec_id = recorder.book(_airing("a1", "g1", "2001", int(time.time()) - 60))
+    recorder.tick()
+    rec = _until(lambda: (recorder.tick() or recorder.get(rec_id))["error"]
+                 and recorder.get(rec_id))
+    assert rec["error"] == "Could not read the playlist stream Mine."
+    for secret in ("hunter2", "127.0.0.1", "live.ts"):
+        assert secret not in caplog.text + str(dict(rec))
+
+
+def test_the_kind_is_fixed_when_the_first_box_is_chosen(monkeypatch, tmp_path):
+    hd = {"id": 1, "kind": "hdhr"}
+    pl = {"id": 2, "kind": "m3u"}
+    cap = recorder.Capture(lambda: [(hd, "u1"), (pl, "u2")], str(tmp_path / "f.ts"), 1)
+    seen = []
+
+    def stream(box, url):
+        seen.append(box["id"])
+        if len(seen) >= 3:
+            cap._halt.set()
+        return False                      # the first box never sends a byte
+    monkeypatch.setattr(cap, "_stream", stream)
+    monkeypatch.setattr(cap._halt, "wait", lambda t: None)
+    cap.run()
     assert 2 not in seen

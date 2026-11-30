@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
@@ -21,6 +22,7 @@ _hls_dir: list[str] = []
 class State:
     def __init__(self):
         self.requests: list[tuple[str, dict]] = []
+        self.times: list[float] = []
 
 
 def _make(kind: str) -> bytes:
@@ -64,6 +66,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        self.state.times.append(time.monotonic())
         self.state.requests.append((path, {k: v for k, v in self.headers.items()}))
         if path == "/live.ts":
             return self._send(_make("ts"), "video/mp2t")

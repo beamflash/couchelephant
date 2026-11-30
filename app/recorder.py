@@ -31,6 +31,8 @@ log = logging.getLogger("couchelephant.recorder")
 
 REC_DIR = str(paths.recordings_dir())
 FFMPEG = paths.tool("ffmpeg")
+# COUCHELEPHANT_CAPTURE_FFMPEG overrides the ffmpeg that reads a playlist's
+# stream, for tests and packagers, like COUCHELEPHANT_FFMPEG does for FFMPEG.
 VAAPI_DEVICE = "/dev/dri/renderD128"
 SEGMENT_SECONDS = 4
 # The shortest a live session nobody keeps alive is held, before its tuner is
@@ -430,7 +432,9 @@ def _capture_ffmpeg() -> str:
 def _capture_argv(url: str, user_agent: str, headers: dict, aac: bool) -> list[str]:
     """ffmpeg reading one stream into MPEG-TS on stdout. The address is the one
     secret in it: the command line is never logged."""
-    args = [_capture_ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin"]
+    # "info" because its "Input #0" line is how we know the stream opened; the
+    # rest of what ffmpeg says is read and thrown away.
+    args = [_capture_ffmpeg(), "-hide_banner", "-loglevel", "info", "-nostats", "-nostdin"]
     if url.lower().startswith(("http://", "https://")):
         args += ["-user_agent", user_agent]
         extra = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
@@ -517,6 +521,8 @@ class Capture(threading.Thread):
             pass
         self._fresh = False         # a new connection, no byte read from it yet
         self._kind: tuple[bool, ...] = ()   # (is a playlist,) once a box has carried it
+        self._delay = 3             # seconds to wait after a failed playlist round
+        self._slow = False          # the last failure was a playlist's
         self._aac: set[int] = set() # playlists whose stream needed its sound re-encoded
         self._halt = threading.Event()
         self._resp = None
@@ -543,16 +549,25 @@ class Capture(threading.Thread):
                     failed.add(box["id"])       # another job took the last stream
                     self.error = "Every stream of this playlist is in use."
                     continue
-                if self._stream(box, url):
+                if not self._kind:
                     self._kind = (tunerbox.is_m3u(box),)
+                if self._stream(box, url):
+                    self._delay, self._slow = 3, False
                     failed.clear()
+                elif tunerbox.is_m3u(box):
+                    self._slow = True
                 failed.add(box["id"])
                 continue
             # The whole list failed. A dropped stream is tried again for as
             # long as the recording is wanted: a gap in a game is better than
             # half a game.
             failed.clear()
-            self._halt.wait(3)
+            if self._slow:
+                # A playlist provider bans a client that keeps knocking.
+                self._halt.wait(self._delay)
+                self._delay = min(self._delay * 2, 60)
+            else:
+                self._halt.wait(3)
 
     def _vcn(self) -> str:
         rec = get(self.job_id)
@@ -566,13 +581,18 @@ class Capture(threading.Thread):
             # First a plain copy; a stream that cannot be copied into MPEG-TS
             # gets its sound re-encoded, once. What worked is remembered.
             for aac in ([True] if box["id"] in self._aac else [False, True]):
-                got = self._run_ffmpeg(box, _capture_argv(url, agent, headers, aac), name)
+                if self._halt.is_set():
+                    return False
+                got, opened = self._run_ffmpeg(
+                    box, _capture_argv(url, agent, headers, aac), name)
                 if got:
                     if aac:
                         self._aac.add(box["id"])
                     return True
-                if self._halt.is_set():
-                    return False
+                if self._halt.is_set() or not opened:
+                    # Never opened (refused, unreachable): a second try would
+                    # only be a second knock on the door.
+                    break
         except Exception as e:
             if not self._halt.is_set():
                 log.warning("playlist %s: ffmpeg did not start: %s", name, type(e).__name__)
@@ -580,20 +600,34 @@ class Capture(threading.Thread):
             self.error = f"Could not read the playlist stream {name}."
         return False
 
-    def _run_ffmpeg(self, box, argv, name) -> bool:
+    def _run_ffmpeg(self, box, argv, name) -> tuple[bool, bool]:
+        """(sent anything, the input opened)."""
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL)
+                                stderr=subprocess.PIPE)
         self._resp = _Proc(proc)
         last = [time.monotonic()]
+        opened = [False]
         done = threading.Event()
+
+        def read_stderr():
+            # Only to learn the input opened. What it says can carry the
+            # address, so none of it is kept or logged.
+            for line in proc.stderr:
+                if line.startswith(b"Input #0"):
+                    opened[0] = True
 
         def watch():
             # A stream that connects and then says nothing is a dead one.
             while not done.wait(0.25):
                 if time.monotonic() - last[0] > NO_DATA_SECONDS:
-                    self._resp.close()
+                    try:
+                        proc.kill()
+                    except OSError:
+                        pass
                     return
         threading.Thread(target=watch, daemon=True, name="ce-capture-watch").start()
+        err = threading.Thread(target=read_stderr, daemon=True, name="ce-capture-err")
+        err.start()
         got = False
         try:
             with open(self.path, "ab", buffering=0) as f:
@@ -613,10 +647,12 @@ class Capture(threading.Thread):
             if proc.poll() is None:
                 proc.kill()
             rc = proc.wait()
+            err.join(timeout=2)
             proc.stdout.close()
+            proc.stderr.close()
             if not got and not self._halt.is_set():
                 log.warning("playlist %s: ffmpeg sent nothing (exit %s)", name, rc)
-        return got
+        return got, opened[0]
 
     def _stream(self, box, url) -> bool:
         """Read one box until it stops. True if it sent anything."""

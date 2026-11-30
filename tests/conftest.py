@@ -21,6 +21,10 @@ os.environ["COUCHELEPHANT_LIBRARY"] = os.path.join(_ROOT, "library")
 # Not the real ffmpeg: no codecs to install, and nothing to wait for.
 os.environ["COUCHELEPHANT_FFMPEG"] = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "fake_ffmpeg.py")
+# The capture of a playlist stream gets a guard that fails and writes nothing;
+# a test that needs the real ffmpeg (or a shim) sets its own.
+os.environ["COUCHELEPHANT_CAPTURE_FFMPEG"] = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "fake_capture_guard.py")
 # No comskip unless a test brings its stand-in, so a comskip installed on the
 # machine running the suite is never started by it.
 # Updates off unless a test brings a fake feed; never the real GitHub.
