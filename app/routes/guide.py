@@ -347,7 +347,7 @@ def api_program(airing_id: str):
         "scheduled_by_us": bool(ours),
         "settings": settings,
         "why": _why_for(a),
-        "dry_run": db.get_setting("dry_run") == "1",
+        "dry_run": passes.dry_run_on(),
         "airings": [{
             "id": r["id"], "vcn": r["channel_vcn"], "call_sign": r["channel_call_sign"] or "",
             "logo": bool(logos.get(r["channel_vcn"])),

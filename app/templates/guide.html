@@ -120,7 +120,7 @@
    the edge, and stop when the data runs out. #}
 <div class="legend">
   <span><i class="ce"></i> Recording, scheduled by CouchElephant</span>
-  <span><i class="plex"></i> Recording, scheduled in Plex</span>
+  {% if plex %}<span><i class="plex"></i> Recording, scheduled in Plex</span>{% endif %}
   <span><i class="ce" style="opacity:.45"></i> Live broadcast</span>
 </div>
 <div class="gridwrap" id="gw" data-day="{{ day }}" data-overlay="{{ 1 if overlay else 0 }}"
@@ -467,8 +467,8 @@
         // Nothing at all. On a new install that means the first sync has not
         // finished, and "End of the channel list" reads as a broken app.
         status.textContent = SYNCED
-          ? 'No channels. Check that your Plex DVR has a tuner and a guide.'
-          : 'Fetching your channels and guide from Plex. This takes a minute '
+          ? {% if plex %}'No channels. Check that your Plex DVR has a tuner and a guide.'{% else %}'No channels. Check that a tuner and a guide source are added.'{% endif %}
+          : {% if plex %}'Fetching your channels and guide from Plex. This takes a minute '{% else %}'Fetching your channels and guide. This takes a minute '{% endif %}
             + 'the first time, and the page fills in as it arrives.';
         status.style.display = 'block';
         if (!SYNCED) setTimeout(function () { location.reload(); }, 8000);

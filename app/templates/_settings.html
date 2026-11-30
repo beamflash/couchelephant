@@ -108,7 +108,7 @@
     <input class="settings-search" id="setq" placeholder="Search settings..."
            autocomplete="off">
     <div id="setnav">
-      <button type="button" class="nav-item sel" data-sec="plex">Plex</button>
+      <button type="button" class="nav-item sel" data-sec="plex">{{ 'Plex' if plex else 'Guide' }}</button>
       <button type="button" class="nav-item" data-sec="recording">Recording</button>
       <button type="button" class="nav-item" data-sec="notify">Notifications</button>
       <button type="button" class="nav-item" data-sec="accounts">Accounts</button>
@@ -193,12 +193,19 @@
       </section>
 
       {# ---------------- Plex ---------------- #}
-      <section data-sec="plex" data-tab="server" data-tab-label="Server">
+      <section data-sec="plex" data-tab="server" data-tab-label="{{ 'Server' if plex else 'Other server' }}">
+        {% if plex %}
         <h2>Plex server</h2>
         <p class="dim">The server CouchElephant rides on.</p>
+        {% else %}
+        {# The one place a house with no Plex can turn it on later. #}
+        <h2>Add Plex (optional)</h2>
+        <p class="dim">Hand finished recordings to a media server you already run.</p>
+        {% endif %}
         {% if tested %}
           <div class="banner {{ 'ok' if tested.startswith('OK') else 'bad' }}">{{ tested }}</div>
         {% endif %}
+        {% if plex %}
         <div class="setblock" data-find="sign in with plex account servers">
           <div id="settingsplexsignin" data-plex-signin data-after="reload">
             <button class="psi-go" type="button">Sign in with Plex</button>
@@ -207,6 +214,7 @@
               its address and token below.</span>
           </div>
         </div>
+        {% endif %}
         <form method="post" action="/settings" class="setform">
           <div class="field" data-find="plex server address url">
             <label>Address</label>
@@ -218,16 +226,16 @@
             <label>Token</label>
             <input name="plex_token" type="password"
                    value="{{ '*' * 12 if settings.plex_token else '' }}"
-                   placeholder="X-Plex-Token">
+                   placeholder="{{ 'X-Plex-Token' if plex else 'Token' }}">
             <span class="help">Kept in the local database, never logged. Leave the dots
-              alone to keep the current token. On the server it is the
-              <code>PlexOnlineToken</code> in Preferences.xml.</span>
+              alone to keep the current token.{% if plex %} On the server it is the
+              <code>PlexOnlineToken</code> in Preferences.xml.{% endif %}</span>
           </div>
           {# These two live on the other tab, and a form only submits its own
              fields. Carrying them here keeps a save from wiping them. #}
           <input type="hidden" name="timezone" value="{{ settings.timezone }}">
           <input type="hidden" name="sync_minutes" value="{{ settings.sync_minutes }}">
-          <input type="hidden" name="dry_run" value="{{ settings.dry_run }}">
+          {% if plex %}<input type="hidden" name="dry_run" value="{{ settings.dry_run }}">{% endif %}
           <div class="row">
             <button class="primary">Save</button>
             <span class="saved"></span>
@@ -252,7 +260,7 @@
         <form method="post" action="/settings" class="setform">
           <input type="hidden" name="plex_url" value="{{ settings.plex_url }}">
           <input type="hidden" name="plex_token" value="{{ '*' * 12 if settings.plex_token else '' }}">
-          <input type="hidden" name="dry_run" value="{{ settings.dry_run }}">
+          {% if plex %}<input type="hidden" name="dry_run" value="{{ settings.dry_run }}">{% endif %}
           <div class="field" data-find="timezone time zone clock">
             <label>Timezone</label>
             <select name="timezone">
@@ -282,6 +290,7 @@
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
 
+        {% if plex %}
         <div class="setblock" data-find="epg provider sections discovered">
           <h3>Discovered from the server</h3>
           <p class="dim">Found on its own. Nothing to set.</p>
@@ -293,6 +302,7 @@
             <tr><td class="dim">Movies section</td><td><code>{{ settings.movies_section or '-' }}</code></td></tr>
           </table>
         </div>
+        {% endif %}
 
         {% if last_sync %}
         <div class="setblock" data-find="last sync result">
@@ -330,9 +340,9 @@
           <span class="help bad" id="gsrcerr"></span>
         </div>
         {% include "_confirm_remove.html" %}
-        <h2>Looking past the Plex guide</h2>
+        <h2>Looking past the {{ 'Plex ' if plex }}guide</h2>
         <p class="dim">
-          The Plex guide reaches about twelve days ahead. No guide source
+          The {{ 'Plex ' if plex }}guide reaches about twelve days ahead. No guide source
           anywhere reaches much further, paid ones included, because no
           broadcaster has decided that far out. These fill in what has been
           announced beyond it, so you can follow a series or a season before the
@@ -365,6 +375,7 @@
       </section>
 
       {# ---------------- Recording ---------------- #}
+      {% if plex %}
       <section data-sec="recording" data-tab="behaviour" data-tab-label="Behaviour" hidden>
         <h2>Recording</h2>
         <p class="dim">What CouchElephant is allowed to do to your DVR.</p>
@@ -387,12 +398,13 @@
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
       </section>
+      {% endif %}
 
       <section data-sec="recording" data-tab="recorder" data-tab-label="CouchElephant DVR" hidden>
         <h2>CouchElephant DVR</h2>
         <p class="dim">Records from your tuner itself, so you can watch from the start
-          while it is still recording. Plex DVR cannot do that. Plex DVR stays the
-          recorder for everything that does not say otherwise.</p>
+          while it is still recording.{% if plex %} Plex DVR cannot do that. Plex DVR stays the
+          recorder for everything that does not say otherwise.{% endif %}</p>
         <div class="verdict" id="recverdict" hidden>
           <span class="vmark"></span><span class="vtext"></span></div>
         <div class="field" id="recpausebox" data-find="pause resume recordings stop">
@@ -401,6 +413,7 @@
         </div>
         <form method="post" action="/settings/recorder" class="setform" id="recform"
               style="margin-top:14px">
+          {% if plex %}
           <div class="field" data-find="recorded by default recorder dvr couchelephant plex">
             <label for="recdef">New recordings are made by</label>
             <select id="recdef" name="recorder_default">
@@ -412,6 +425,7 @@
               still choose the other, and nothing already booked changes. Right now a
               new one is made by <b>{{ 'CouchElephant DVR' if recorder_info.default == 'couchelephant' else 'Plex DVR' }}</b>.</span>
           </div>
+          {% endif %}
           <div class="field" id="tunerbox" data-find="tuner tuners hdhomerun address box boxes">
             <label>Tuners</label>
             <span class="help" id="tunersay">Looking for your tuners.</span>
@@ -424,8 +438,8 @@
               <button type="button" id="tuneradd">Add by address</button>
               <span class="help bad" id="tunererr"></span>
             </div>
-            <span class="help">HDHomeRun boxes. Plex's boxes and the ones on your network
-              are found by themselves.</span>
+            <span class="help">HDHomeRun boxes.{% if plex %} Plex's boxes and the ones on your network
+              are found by themselves.{% endif %}</span>
           </div>
           <div class="field" data-find="padding early late lead trail minutes">
             <label>Padding</label>
@@ -460,8 +474,8 @@
               <option value="software" {{ 'selected' if settings.recorder_encoder == 'software' }}>Software</option>
             </select>
             <span class="help">A television cannot play the picture a station sends, so a
-              second copy is made for watching. The recording Plex receives is never
-              changed. <span id="recencsay"></span></span>
+              second copy is made for watching. {% if plex %}The recording Plex receives is never
+              changed.{% endif %} <span id="recencsay"></span></span>
           </div>
           <div class="field" data-find="sports overtime game runs long extend">
             <label>Games that run long</label>
@@ -496,11 +510,11 @@
             <span class="help">The players show a Skip button during an ad break. Nothing
               is skipped unless you press it. While a recording is still being made, a
               break shows a minute or so after it ends, and can be shorter than the
-              real one. The copy Plex gets is never changed; Plex finds its own ad
-              markers if its library's "Ad detection" is set to "For all items".</span>
+              real one. {% if plex %}The copy Plex gets is never changed; Plex finds its own ad
+              markers if its library's "Ad detection" is set to "For all items".{% endif %}</span>
           </div>
 
-          {% if configured %}
+          {% if plex %}
           {% if settings.recorder_shows_folder and not settings.recorder_shows_section %}
           <p class="help" id="rechalf-shows">Shows are saved in the CouchElephant library because no Plex library is chosen.</p>
           {% endif %}
@@ -508,6 +522,7 @@
           <p class="help" id="rechalf-movies">Movies are saved in the CouchElephant library because no Plex library is chosen.</p>
           {% endif %}
           {% endif %}
+          {% if plex %}
           <h3>Moving a finished recording into Plex</h3>
           <p class="dim" id="rechandsay">When a recording has ended and nobody is watching
             it, it is copied into your Plex library and Plex is asked to scan it.</p>
@@ -547,6 +562,7 @@
             <span class="help">After that it is made again the first time somebody
               plays the recording here.</span>
           </div>
+          {% endif %}
           <div class="field" data-find="keep delete one-off recordings watched">
             <label for="oneoffkeep">Recordings no pass made</label>
             <label class="row">
@@ -763,7 +779,7 @@
 
       <section data-sec="channels" data-tab="language" data-tab-label="Languages" hidden>
         <h2>Channel languages</h2>
-        <p class="dim">Plex's guide does not say what language a channel is in, so
+        <p class="dim">{{ "Plex's guide" if plex else "A guide" }} does not say what language a channel is in, so
           CouchElephant reads it from the titles and descriptions. Where it is wrong or
           cannot tell, choose the language yourself. Yours wins until you go back to
           the detected one.</p>
@@ -833,10 +849,10 @@
         <div class="setblock" data-find="export download backup file zip">
           <h3>Export</h3>
           <p class="dim">The guide is not in it. Programmes and airings rebuild from
-            your Plex server in seconds, so a stale copy would be bigger and wrong.</p>
+            your {{ 'Plex server' if plex else 'guide sources' }} in seconds, so a stale copy would be bigger and wrong.</p>
           <label class="chk"><input type="checkbox" id="expsecrets">
             <span>Include secrets</span></label>
-          <div class="help">The Plex token, the Cloudflare AUD and the backing-store
+          <div class="help">{% if plex %}The Plex token, the{% else %}The{% endif %} Cloudflare AUD and the backing-store
             passwords. Off by default: they are credentials, and an export is a
             file that ends up in an email.</div>
           <div class="row" style="margin-top:12px">
@@ -935,7 +951,7 @@
           <tr><td class="dim">What it does</td>
               <td>Follow a team, or a programme, and it records every one that comes up.
                   It always picks the live broadcast, not the repeat a day or two later,
-                  which is the part Plex gets wrong on its own.</td></tr>
+                  {% if plex %}which is the part Plex gets wrong on its own.{% endif %}</td></tr>
           <tr><td class="dim">Channels</td>
               <td>{{ logos.channels }} in your guide</td></tr>
           <tr><td class="dim">Sign-in</td>

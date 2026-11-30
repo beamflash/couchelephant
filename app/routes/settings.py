@@ -72,7 +72,7 @@ def settings_page(request: Request, tested: str = "", autherror: str = "",
                 logos=sync.logo_coverage(),
                 channels=_channel_rows(), users=auth.list_users(),
                 dests=notify.destinations(), catalog=notify.CATALOG,
-                faults=notify.FAULTS, activity=notify.ACTIVITY,
+                faults=notify.faults_for(plex_set_up()), activity=notify.ACTIVITY,
                 cf_ready=cf_access.available())
 
 
@@ -86,7 +86,7 @@ def settings_partial(request: Request, tested: str = "", autherror: str = "",
                 logos=sync.logo_coverage(),
                 channels=_channel_rows(), users=auth.list_users(),
                 dests=notify.destinations(), catalog=notify.CATALOG,
-                faults=notify.FAULTS, activity=notify.ACTIVITY,
+                faults=notify.faults_for(plex_set_up()), activity=notify.ACTIVITY,
                 cf_ready=cf_access.available())
 
 
@@ -190,11 +190,11 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str = Form("a
                       recorder_encoder: str = Form("auto"),
                       recorder_lead_minutes: str = Form("1"),
                       recorder_trail_minutes: str = Form("3"),
-                      recorder_shows_folder: str = Form(""),
-                      recorder_shows_section: str = Form(""),
-                      recorder_movies_folder: str = Form(""),
-                      recorder_movies_section: str = Form(""),
-                      recorder_keep_days: str = Form("2"),
+                      recorder_shows_folder: str | None = Form(None),
+                      recorder_shows_section: str | None = Form(None),
+                      recorder_movies_folder: str | None = Form(None),
+                      recorder_movies_section: str | None = Form(None),
+                      recorder_keep_days: str | None = Form(None),
                       live_pause_minutes: str = Form("30"),
                       adskip_live: str = Form("0"), adskip_final: str = Form("0"),
                       sports_overtime: str = Form("0"),
@@ -220,7 +220,8 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str = Form("a
                adskip_live=adskip_live, adskip_final=adskip_final,
                sports_overtime=sports_overtime,
                overtime_cap_minutes=overtime_cap_minutes,
-               # Not sent means unchanged: an older client must not reset them.
+               # Not sent means unchanged: an older client, or a house with no
+               # Plex (no handover fields on the page), must not reset them.
                oneoff_keep=oneoff_keep or None,
                oneoff_keep_days=oneoff_keep_days or None))
     # Setup: look at the chosen library's folders now, on a thread of its own.
@@ -623,7 +624,7 @@ def recorder_status():
     what the tuner says, and the choices for the handover."""
     boxes = tuner.allowed_boxes()
     listed = _box_list()
-    out = {"ok": True, "available": recorder.available(),
+    out = {"ok": True, "plex": plex_set_up(), "available": recorder.available(),
            "why": recorder.why_unavailable(),
            "paused": db.get_setting("recorder_paused") == "1",
            "tuner": {"url": (boxes[0]["address"] if boxes else ""),

@@ -10,6 +10,11 @@
     });
   }
 
+  // False only when the server says there is no Plex. Words about Plex wait on it.
+  function plex() {
+    return !(w.CE_RECORDER && w.CE_RECORDER.plex === false);
+  }
+
   function coarse() {
     return !!(w.matchMedia && w.matchMedia('(pointer:coarse)').matches);
   }
@@ -97,6 +102,8 @@
   function recorderField(current) {
     var info = window.CE_RECORDER || {};
     if (!info.available) return '';
+    // With no Plex there is nothing to choose, so the row is not drawn.
+    if (!plex()) return '';
     var who = current || info['default'] || 'plex';
     var c = '<select id="recby">' +
       '<option value="plex"' + (who === 'plex' ? ' selected' : '') + '>Plex</option>' +
@@ -272,7 +279,7 @@
     localizeTimes();
   }
 
-  w.CE = {esc: esc, coarse: coarse, fmtTime: fmtTime, fmtWhen: fmtWhen,
+  w.CE = {esc: esc, plex: plex, coarse: coarse, fmtTime: fmtTime, fmtWhen: fmtWhen,
           localizeTimes: localizeTimes, weekStart: weekStart,
           dayNames: dayNames,
           fmtDay: fmtDay, readJson: readJson, KIND_ICON: KIND_ICON,

@@ -32,7 +32,7 @@
 {# Versioned, or a deploy never reaches the browser. The scripts carry the
    whole UI, so a cached copy means shipping a fix nobody can see. That is
    exactly what happened to the setting tooltips. #}
-<script>window.CE_RECORDER = {{ recorder_info|default({'available': false, 'default': 'plex'})|tojson }};</script>
+<script>window.CE_RECORDER = {{ recorder_info|default({'available': false, 'default': 'plex', 'plex': true})|tojson }};</script>
 <script src="/static/js/ce.js?v={{ asset_v }}"></script>
 <script src="/static/js/report.js?v={{ asset_v }}"></script>
 <script src="/static/js/update.js?v={{ asset_v }}" defer></script>
@@ -69,7 +69,7 @@
     </span>
   </a>
   <div class="right">
-    {% if settings.dry_run == '1' %}<span class="pill warn">PREVIEW MODE</span>{% endif %}
+    {% if plex and settings.dry_run == '1' %}<span class="pill warn">PREVIEW MODE</span>{% endif %}
     {% if last_sync and not last_sync.ok %}<span class="pill bad">sync failed</span>{% endif %}
 
     {# The last sync time is reference, not news. It belongs on the control it
@@ -90,11 +90,12 @@
       {% if notices %}
         {% set count = notices|length %}
         {% set plural = '' if count == 1 else 's' %}
+        {% set withplex = ' with Plex' if plex else '' %}
         <button type="button" class="iconbtn" id="syncbtn" data-notice-toggle
                 aria-haspopup="true" aria-expanded="false"
                 title="{{ sync_title }}
-Plex has {{ count }} problem{{ plural }}. Click to read {{ 'it' if count == 1 else 'them' }}, or to sync anyway."
-                aria-label="{{ count }} problem{{ plural }} with Plex">
+{{ 'Plex has' if plex else ('There is' if count == 1 else 'There are') }} {{ count }} problem{{ plural }}. Click to read {{ 'it' if count == 1 else 'them' }}, or to sync anyway."
+                aria-label="{{ count }} problem{{ plural }} {{ withplex }}">
           {{ sync_icon() }}
         </button>
         {# The badge is a control of its own, sitting over the sync icon. Both
@@ -103,13 +104,13 @@ Plex has {{ count }} problem{{ plural }}. Click to read {{ 'it' if count == 1 el
         <button type="button" class="sync-badge {{ notices[0].severity }}"
                 id="noticebtn" data-notice-toggle
                 aria-haspopup="true" aria-expanded="false"
-                aria-label="{{ count }} problem{{ plural }} with Plex">
+                aria-label="{{ count }} problem{{ plural }} {{ withplex }}">
           <span aria-hidden="true">!</span>
         </button>
         <div class="notice-menu" id="noticemenu" role="dialog"
-             aria-label="Problems with Plex">
+             aria-label="Problems {{ withplex }}">
           <div class="nm-head">
-            {{ count }} problem{{ plural }} with Plex
+            {{ count }} problem{{ plural }}{{ withplex }}
           </div>
           {% for n in notices %}
             <div class="nm-item {{ n.severity }}">
@@ -221,9 +222,12 @@ Click to sync the guide now." aria-label="Sync the guide now">
 <div class="ovl" id="ovl"><div class="ovlbox" id="ovlbox"></div></div>
 {% include "_report.html" %}
 <main>
-{% if not configured %}
+{% if not configured and plex %}
   <div class="banner bad">No Plex server configured yet. Open
     <a href="/settings"><b>Settings</b></a> and add your server address and token.</div>
+{% elif not configured %}
+  <div class="banner bad">Nothing is set up yet. Open
+    <a href="/settings"><b>Settings</b></a> and add a tuner and a guide source.</div>
 {% elif last_sync and not last_sync.ok %}
   <div class="banner bad">Last sync failed: {{ last_sync.detail }}
     <button type="button" class="reportbtn tiny" data-report='{{ {"error": "Last sync failed: " ~ last_sync.detail, "screen": ""}|tojson }}'>Report this problem</button></div>

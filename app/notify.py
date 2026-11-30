@@ -104,6 +104,15 @@ FAULTS = [
     (health.RECORDING_ART, "A recording could not be given its details"),
 ]
 
+# Faults that only a Plex house can have, so a house with no Plex is not offered them.
+PLEX_FAULTS = frozenset({health.EPG_REFRESH_OFF, health.EPG_STALE,
+                         health.PLEX_UNREACHABLE, health.FOLDER_BLOCKED})
+
+
+def faults_for(plex: bool) -> list:
+    return [f for f in FAULTS if plex or f[0] not in PLEX_FAULTS]
+
+
 PASS_BOOKED = "pass_booked"
 RECORDING_STARTED = "recording_started"
 RECORDING_FINISHED = "recording_finished"

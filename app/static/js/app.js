@@ -281,13 +281,13 @@
       bar.className = 'optbar ce';
       bar.innerHTML = '<i class="own ce"></i><span><b>CouchElephant records ' +
         'this.</b> You can watch it from the start while it is still recording. ' +
-        'When it has ended it goes into your Plex library.</span>';
+        (CE.plex() ? 'When it has ended it goes into your Plex library.' : '') + '</span>';
     } else if (bar) {
       bar.className = 'optbar ' + v;
-      bar.innerHTML = '<i class="own ' + v + '"></i>' + (v === 'ce'
+      bar.innerHTML = '<i class="own ' + v + '"></i>' + (v === 'ce' || !CE.plex()
         ? '<span><b>CouchElephant schedule.</b> It watches the guide and books ' +
-          'each airing itself, because a Plex rule takes one channel and you ' +
-          'have named more than one source.</span>'
+          'each airing itself' + (CE.plex() ? ', because a Plex rule takes one channel and you ' +
+          'have named more than one source.' : '.') + '</span>'
         : '<span><b>Plex schedule.</b> This becomes an ordinary Plex recording, ' +
           'and Plex takes it from here.</span>');
     }
@@ -315,7 +315,7 @@
 
     h += '<div class="ovlsec"><h3>Options</h3>';
     h += '<div class="ownkey"><span><i class="own ce"></i>CouchElephant</span>' +
-         '<span><i class="own plex"></i>Plex DVR</span></div>';
+         (CE.plex() ? '<span><i class="own plex"></i>Plex DVR</span>' : '') + '</div>';
     if (t.one_shot) {
       h += '<div class="note" style="margin-bottom:10px">CouchElephant has already set ' +
            '<b>Limit to channel</b> and <b>Limit to airing time</b> to the broadcast ' +
@@ -861,7 +861,7 @@ window.wireSettings = function (root) {
           });
           verdict(v, true, 'A CouchElephant export' +
             (d.created_at ? ' from ' + new Date(d.created_at * 1000).toLocaleString() : '') +
-            (d.includes_secrets ? ', with the Plex token' : '') + '.');
+            (d.includes_secrets ? (CE.plex() ? ', with the Plex token' : ', with its secrets') : '') + '.');
           var what = root.querySelector('#impwhat');
           what.hidden = false;
           what.textContent = bits.length ? 'It holds ' + bits.join(', ') + '.'
@@ -903,6 +903,7 @@ window.wireSettings = function (root) {
   var recform = root.querySelector('#recform');
   if (recform) {
     var fill = function (sel, items, label) {
+      if (!sel) return;
       var want = sel.dataset.value || '';
       var h = '<option value="">Not chosen</option>';
       var seen = false;
@@ -1008,7 +1009,7 @@ window.wireSettings = function (root) {
       drawPause(d.paused);
       verdict(root.querySelector('#recverdict'), d.available,
         d.available ? 'CouchElephant DVR can run on this install.'
-                    : d.why + ' Until then every recording is made by Plex.');
+                    : d.why + (d.plex ? ' Until then every recording is made by Plex.' : ''));
       drawTuners();
       var enc = root.querySelector('#recencsay');
       if (enc && d.encoder) {
@@ -1018,7 +1019,7 @@ window.wireSettings = function (root) {
       var lib = d.library || {}, hs = root.querySelector('#rechandsay');
       if (hs && d.available && !lib.mounted) {
         hs.textContent = 'There is no ' + lib.path + ' folder on this container, so ' +
-          'recordings are kept here and not moved. Mount your Plex library there.';
+          'recordings are kept here' + (d.plex ? ' and not moved. Mount your Plex library there.' : '.');
       } else if (hs && (lib.error || lib.plex_error)) {
         hs.textContent = lib.error || lib.plex_error;
       }
@@ -1181,7 +1182,7 @@ window.wireSettings = function (root) {
            '><span>Include the database files as well as the export</span></label>';
       h += '<label class="chk"><input type="checkbox" data-f="with_secrets"' +
            (j && j.with_secrets ? ' checked' : '') +
-           '><span>Include the Plex token</span></label>';
+           '><span>' + (CE.plex() ? 'Include the Plex token' : 'Include the secrets') + '</span></label>';
       if (j && j.last_run) {
         h += '<div class="note ' + (j.last_ok ? '' : 'said bad') + '">Last run ' +
              new Date(j.last_run * 1000).toLocaleString() + ': ' +

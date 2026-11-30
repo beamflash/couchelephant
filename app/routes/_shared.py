@@ -188,7 +188,9 @@ def page(request, name, **ctx):
     ctx.setdefault("theme", auth.get_pref(user["id"], "theme") if user else None)
     ctx.setdefault("auth_mode", auth.mode())
     ctx.setdefault("settings", db.all_settings())
-    ctx.setdefault("configured", bool(db.get_setting("plex_url") and db.get_setting("plex_token")))
+    # Plex words on a page follow this, so a house with no Plex never reads one.
+    ctx.setdefault("plex", plex_set_up())
+    ctx.setdefault("configured", ctx["plex"])
     ctx.setdefault("last_sync", db.one("SELECT * FROM sync_log ORDER BY id DESC LIMIT 1"))
     # Rendered into the header on every page, so a problem with Plex is visible
     # wherever you happen to be rather than only on the page that noticed it.
@@ -199,6 +201,7 @@ def page(request, name, **ctx):
     ctx.setdefault("recorder_info", {
         "available": recorder.available(),
         "default": recorder.default_choice(),
+        "plex": ctx["plex"],
     })
     ctx.setdefault("version", VERSION)
     ctx.setdefault("asset_v", ASSET_V)

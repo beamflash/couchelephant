@@ -5,7 +5,7 @@
 <div class="pagehead">
   <div>
     <h1>Recordings</h1>
-    <div class="sub" style="margin:0">What your Plex server will actually record{% if recorder_info is defined and recorder_info.available %}, and what CouchElephant records itself{% endif %}.</div>
+    <div class="sub" style="margin:0">What {{ "your Plex server" if plex else "CouchElephant" }} will actually record{% if recorder_info is defined and recorder_info.available %}, and what CouchElephant records itself{% endif %}.</div>
   </div>
   <button type="button" class="addbtn" id="addrule"
           title="Add a recording schedule" aria-label="Add a recording schedule">
@@ -27,10 +27,10 @@
 {# Filled from /api/expectations. Hidden until there is something in it, so a
    server with no waiting passes looks exactly as it did before. #}
 <div class="card" id="plancard" hidden>
-  <h2 style="margin:0 0 4px;font-size:15px">Waiting for the Plex guide data</h2>
+  <h2 style="margin:0 0 4px;font-size:15px">Waiting for the {{ "Plex " if plex }}guide data</h2>
   <div class="sub" style="margin-bottom:10px">
     Announced, but not in the guide yet. Nothing here is booked. Each one
-    becomes a real recording the moment Plex Guide data carries an airing for it.
+    becomes a real recording the moment {{ "Plex Guide" if plex else "guide" }} data carries an airing for it.
   </div>
   <div id="planlist"></div>
 </div>
@@ -40,8 +40,8 @@
   <div class="row" style="justify-content:space-between;margin-bottom:14px">
     <div class="legend" style="margin:0">
       <span><i class="ce"></i> CouchElephant booked it</span>
-      <span><i class="plex"></i> Scheduled in Plex</span>
-      <span><i class="wait"></i> Waiting for the Plex guide data</span>
+      {% if plex %}<span><i class="plex"></i> Scheduled in Plex</span>{% endif %}
+      <span><i class="wait"></i> Waiting for the {{ "Plex " if plex }}guide data</span>
     </div>
     <div class="viewsw">
       <button type="button" class="on" data-view="agenda">Agenda</button>
@@ -68,9 +68,9 @@
        — the thing `precision` exists to stop. They belong to the month, so they
        sit under it. Hidden whenever the month has none. #}
     <div class="calwait" id="calwait" hidden>
-      <h3>Waiting for the Plex guide data</h3>
+      <h3>Waiting for the {{ "Plex " if plex }}guide data</h3>
       <div class="sub">Announced for this month, but no date yet. Nothing here is
-        booked. Each one becomes a real recording the moment Plex Guide data
+        booked. Each one becomes a real recording the moment {{ "Plex Guide" if plex else "guide" }} data
         carries an airing for it.</div>
       <div id="calwaitlist"></div>
     </div>
@@ -88,7 +88,7 @@
 <div data-pane="recorded" hidden>
   <div class="row" style="justify-content:space-between;margin-bottom:14px">
     <div class="sub" style="margin:0">Everything CouchElephant DVR has recorded. It plays
-      here before, during and after its move into Plex.</div>
+      here before, during and after {% if plex %}its move into Plex{% else %}it is recorded{% endif %}.</div>
     <div class="viewsw" id="recfilter">
       <button type="button" class="on" data-cat="all">All</button>
       <button type="button" data-cat="sports">Sports</button>
@@ -137,7 +137,7 @@ window.passTab = 'sports';
     // The legend above promises a colour per side. It has to appear on the
     // rows too, or it is a key to nothing.
     h += '<i class="own ' + (r.who === 'ce' ? 'ce' : 'plex') + '" title="' +
-         (r.who === 'ce' ? 'CouchElephant booked it' : 'Scheduled in Plex') + '"></i>';
+         (r.who === 'ce' ? 'CouchElephant booked it' : CE.plex() ? 'Scheduled in Plex' : 'Booked elsewhere') + '"></i>';
     h += '<div class="agwhen">' + (r.b ? fmtTime(r.b) : '') + '</div>';
     h += r.logo ? '<img src="/logo/' + esc(r.vcn) + '" alt="">'
                 : '<span style="width:44px;flex:0 0 44px"></span>';
@@ -181,9 +181,9 @@ window.passTab = 'sports';
     h += '<b>' + esc(r.title) + '</b>';
     // The error itself, not a summary of it. Plex's own words are usually the
     // only thing that says what to change.
-    h += '<span class="agerr">' + esc(r.error || 'Plex refused the recording') +
+    h += '<span class="agerr">' + esc(r.error || (CE.plex() ? 'Plex refused the recording' : 'It did not record')) +
          '</span>' + CEReport.button({
-           error: (r.title || '') + ': ' + (r.error || 'Plex refused the recording'),
+           error: (r.title || '') + ': ' + (r.error || (CE.plex() ? 'Plex refused the recording' : 'It did not record')),
            screen: 'recordings'}) + '</div>';
     h += '<div class="agwhy">' + (KIND_ICON[r.kind] || '') +
          '<span>' + esc(r.reason) + '</span>' +
@@ -328,7 +328,7 @@ window.passTab = 'sports';
               // precision and the browser must not re-guess one.
               h += '<div class="calitem wait" data-cal-expectation="' +
                    esc(r.exp.source_id || '') + '" title="' +
-                   esc(r.title + '  (waiting for the Plex guide data: ' +
+                   esc(r.title + '  (waiting for the ' + (CE.plex() ? 'Plex ' : '') + 'guide data: ' +
                        (r.exp.when || '') + ')') + '">' +
                    '<span>' + esc(r.title) + '</span></div>';
               return;
@@ -337,7 +337,7 @@ window.passTab = 'sports';
               h += '<div class="calitem fail" data-aid="' + esc(r.airing_id || '') +
                    '" data-fail="1" title="' +
                    esc(fmtTime(r.b) + '  ' + r.title +
-                       '  (NOT RECORDING: ' + (r.error || 'Plex refused it') + ')') +
+                       '  (NOT RECORDING: ' + (r.error || (CE.plex() ? 'Plex refused it' : 'it was refused')) + ')') +
                    '">' + '<span>' + esc(r.title) + '</span></div>';
               return;
             }
@@ -422,7 +422,7 @@ window.passTab = 'sports';
              '<i class="own ' + r.who + '" title="' +
              (r.who === 'ce' ? 'CouchElephant keeps this rule'
                              : r.who === 'orphan' ? 'The pass was deleted'
-                             : 'Plex holds this rule') + '"></i>' +
+                             : CE.plex() ? 'Plex holds this rule' : 'This rule is held elsewhere') + '"></i>' +
              (KIND_ICON[r.icon] || '');
         h += '<div class="pmeta"><b>' + esc(r.title) + '</b><span class="dim tiny">' +
              esc(r.detail) +
@@ -432,7 +432,7 @@ window.passTab = 'sports';
         if (r.who === 'ce' && window.CE_RECORDER && window.CE_RECORDER.available) {
           h += r.recorder === 'couchelephant'
             ? '<span class="pill ce">Recorded by CouchElephant</span>'
-            : '<span class="pill plexsrc">Recorded by Plex</span>';
+            : CE.plex() ? '<span class="pill plexsrc">Recorded by Plex</span>' : '';
         }
         h += '<div class="pacts">';
         if (r.who === 'ce') {
@@ -1425,8 +1425,8 @@ window.passTab = 'sports';
 
   function badge(r) {
     if (r.state === 'recording') return '<span class="pill ce">Recording</span>';
-    if (r.state === 'moving') return '<span class="pill warn">Moving to Plex</span>';
-    if (r.state === 'in_plex') return '<span class="pill plexsrc">In Plex</span>';
+    if (r.state === 'moving') return '<span class="pill warn">' + (CE.plex() ? 'Moving to Plex' : 'Saving') + '</span>';
+    if (r.state === 'in_plex') return CE.plex() ? '<span class="pill plexsrc">In Plex</span>' : '';
     return '';
   }
 
@@ -1459,7 +1459,7 @@ window.passTab = 'sports';
         h += '<button type="button" class="tiny danger sure" data-del="1">' +
              (live ? 'Yes, stop it and delete the recording and its file'
                    : 'Yes, delete the recording and its file' +
-                     (r.state === 'in_plex' ? ', and from Plex' : '')) + '</button>' +
+                     (r.state === 'in_plex' && CE.plex() ? ', and from Plex' : '')) + '</button>' +
              '<button type="button" class="tiny" data-undo="1">Keep it</button>' +
              '<span class="dim tiny" role="alert">Deletes ' + esc(r.title || 'this recording') +
              ' for good.</span>';
