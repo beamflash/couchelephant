@@ -286,13 +286,24 @@ def purge_playlist(pl) -> dict:
     pid = pl["id"]
     now = int(time.time())
     before = playlist_counts(pl, now)
-    for rec in _waiting_on(_playlist_vcns(pid), now):
+    vcns = _playlist_vcns(pid)
+    for rec in _waiting_on(vcns, now):
         recorder.cancel_if_waiting(rec["id"])
     with db.tx() as c:
         c.execute("DELETE FROM playlist_channels WHERE playlist_id = ?", (pid,))
         c.execute("DELETE FROM playlists WHERE id = ?", (pid,))
+        # Its channel rows go, so a later playlist landing on the same number
+        # starts clean. One a recording, pass or booking leans on keeps its
+        # data but is no longer a playlist's: nothing adopts it, and its number
+        # stays taken.
+        for v in vcns:
+            if c.execute("SELECT 1 FROM playlist_channels WHERE vcn = ?", (v,)).fetchone():
+                continue
+            if plmod._in_use(c, v):
+                c.execute("UPDATE channels SET made_by = NULL WHERE vcn = ? "
+                          "AND made_by = 'm3u'", (v,))
+            else:
+                c.execute("DELETE FROM channels WHERE vcn = ? AND made_by = 'm3u'", (v,))
     plmod._sync_box(pid)
-    # Their channel rows go, or hide where something still leans on them.
-    plmod._write_channels(pid)
     log.info("playlist removed: %d bookings cancelled", before["cancels"])
     return before

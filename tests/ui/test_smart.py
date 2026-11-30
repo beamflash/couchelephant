@@ -524,3 +524,16 @@ def test_a_sports_pass_shows_thirty_minutes_before_a_team_is_picked(add):
     add.wait_for_selector('[data-set="endOffsetMinutes"]', timeout=20000)
     assert add.input_value('[data-set="endOffsetMinutes"]') == "30"
     assert "Sport overruns" in add.locator("#ovlbox").inner_text()
+
+
+def test_a_saved_channel_that_is_no_longer_listed_stays_chosen(page):
+    page.goto("/recordings")
+    got = page.evaluate("""async () => {
+        const sf = new CE.SmartFilter({tree: {op: 'all', nodes:
+            [{field: 'channel', cmp: 'is', value: '9999'}]}});
+        await sf.ready();
+        const d = document.createElement('div');
+        d.innerHTML = sf.html();
+        return d.querySelector('select.sfval').value;
+    }""")
+    assert got == "9999"

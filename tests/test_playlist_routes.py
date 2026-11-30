@@ -330,3 +330,28 @@ def test_sources_and_smart_rule_lists_leave_out_hidden_and_disabled(client, no_p
     client.post(f"/api/playlists/{pid}", data={"enabled": "0"})
     s, o = seen()
     assert b not in s
+
+
+def test_a_new_playlist_does_not_inherit_a_deleted_ones_channel_settings(client, no_plex):
+    a = _add(client, name="A").json()["playlist"]["id"]
+    vcn = _vcn("News One HD")
+    client.post(f"/api/channels/{vcn}", data={"hidden": "1", "prefer": "iptv"})
+    client.request("DELETE", f"/api/playlists/{a}", data={"confirm": "1"})
+    b = _add(client, name="B").json()["playlist"]["id"]
+    row = db.one("SELECT * FROM channels WHERE vcn = ?", (_vcn("News One HD"),))
+    assert (row["hidden"], row["prefer"]) == (0, None)
+    assert b
+
+
+def test_a_deleted_playlist_keeps_a_referenced_row_but_not_its_owner_mark(client, no_plex):
+    a = _add(client, name="A").json()["playlist"]["id"]
+    vcn = _vcn("News One HD")
+    with db.tx() as c:
+        c.execute("INSERT INTO recordings (uid, kind, state, title, channel_vcn) VALUES "
+                  "('r1', 'recording', 'finished', 'T', ?)", (vcn,))
+    client.request("DELETE", f"/api/playlists/{a}", data={"confirm": "1"})
+    row = db.one("SELECT * FROM channels WHERE vcn = ?", (vcn,))
+    assert row is not None and row["made_by"] != "m3u"
+    _add(client, name="B")
+    assert _vcn("News One HD") != vcn
+    assert db.one("SELECT made_by FROM channels WHERE vcn = ?", (vcn,))["made_by"] != "m3u"

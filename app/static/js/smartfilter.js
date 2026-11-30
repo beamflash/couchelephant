@@ -51,13 +51,19 @@
   /* ------------------------------------------------------------- rendering */
 
   function optionList(items, chosen) {
-    var h = '';
+    var h = '', found = false;
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
       var v = (typeof it === 'object') ? it.value : it;
       var l = (typeof it === 'object') ? it.label : it;
+      if (String(v) === String(chosen)) found = true;
       h += '<option value="' + esc(v) + '"' +
            (String(v) === String(chosen) ? ' selected' : '') + '>' + esc(l) + '</option>';
+    }
+    // A saved choice that is no longer listed (a channel since hidden) stays
+    // chosen, so opening the filter never changes it.
+    if (!found && chosen != null && chosen !== '') {
+      h = '<option value="' + esc(chosen) + '" selected>' + esc(chosen) + '</option>' + h;
     }
     return h;
   }
