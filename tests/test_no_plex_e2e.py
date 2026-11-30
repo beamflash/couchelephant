@@ -110,8 +110,8 @@ def test_the_no_plex_panel_has_no_plex_words(no_plex, client):
     assert ">I use Plex<" in html and ">No Plex<" in html
     text = _words(_panel(html))
     assert not re.search(r"plex", text, re.I)
-    assert "Playlists arrive in a later version" in text
-    assert re.search(r'id="nplay"[^>]*disabled', html)
+    assert "Add a playlist (M3U)" in text
+    assert not re.search(r'id="nplay"[^>]*disabled', html)
 
 
 def test_the_guide_reads_progress_after_setup_with_no_plex(no_plex, tuner, client, tmp_path):

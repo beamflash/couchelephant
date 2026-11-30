@@ -387,8 +387,10 @@ def _write_channels(playlist_id):
         return
     now = int(time.time())
     with db.tx() as c:
-        rows = c.execute("SELECT * FROM playlist_channels WHERE playlist_id = ? "
-                         "AND enabled = 1", (playlist_id,)).fetchall()
+        # A playlist that is off shows nothing, like a guide source that is off.
+        rows = c.execute("SELECT e.* FROM playlist_channels e JOIN playlists p ON "
+                         "p.id = e.playlist_id WHERE e.playlist_id = ? AND e.enabled = 1 "
+                         "AND p.enabled = 1", (playlist_id,)).fetchall()
         for r in rows:
             if not r["vcn"]:
                 continue
@@ -403,7 +405,8 @@ def _write_channels(playlist_id):
         # A number nobody holds any more (moved, switched off, gone): remove
         # the row, or hide it when something still points at it.
         live = {r["vcn"] for r in c.execute(
-            "SELECT vcn FROM playlist_channels WHERE enabled = 1 AND vcn IS NOT NULL")}
+            "SELECT e.vcn FROM playlist_channels e JOIN playlists p ON p.id = e.playlist_id "
+            "WHERE e.enabled = 1 AND p.enabled = 1 AND e.vcn IS NOT NULL")}
         for r in c.execute("SELECT vcn, user_number FROM channels "
                            "WHERE made_by = 'm3u'").fetchall():
             if r["vcn"] in live:
@@ -416,18 +419,19 @@ def _write_channels(playlist_id):
                 c.execute("DELETE FROM channels WHERE vcn = ?", (r["vcn"],))
 
 
-def run_due(now: int | None = None) -> int:
-    """Refresh every playlist whose hours are up. One failing never stops the
-    next. Returns how many were tried."""
+def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
+    """Refresh every playlist whose hours are up, as (id, ok, detail) like a
+    guide source's run. One failing never stops the next."""
     now = int(time.time()) if now is None else now
-    n = 0
+    out = []
     for pl in db.query("SELECT * FROM playlists WHERE enabled = 1 ORDER BY id"):
         last = pl["last_ok_at"] or 0
         if last and now - last < max(1, int(pl["hours"] or 24)) * 3600 and last <= now:
             continue
-        n += 1
         try:
-            refresh(pl["id"])
+            got = refresh(pl["id"])
+            out.append((pl["id"], bool(got["ok"]), got.get("error") or "ok"))
         except Exception:
             log.exception("playlist %s could not be refreshed", pl["name"])
-    return n
+            out.append((pl["id"], False, "failed"))
+    return out

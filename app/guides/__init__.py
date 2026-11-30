@@ -140,7 +140,7 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
         done = _run_due(now)
         try:
             from .. import playlist
-            playlist.run_due(now)
+            done = done + playlist.run_due(now)
         except Exception:
             log.exception("the playlist refresh pass failed")
         return done

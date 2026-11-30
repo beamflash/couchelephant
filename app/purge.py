@@ -252,14 +252,15 @@ def playlist_counts(pl, now: int | None = None) -> dict:
     now = int(time.time()) if now is None else now
     vcns = _playlist_vcns(pl["id"])
     cancels = len(_waiting_on(vcns, now))
-    on = db.one("SELECT COUNT(*) FROM playlist_channels WHERE playlist_id = ? AND enabled = 1",
-                (pl["id"],))[0]
+    # Every entry goes, switched on or not.
+    on = db.one("SELECT COUNT(*) FROM playlist_channels WHERE playlist_id = ?", (pl["id"],))[0]
     kept = 0
     for i in range(0, len(vcns), 500):
         part = vcns[i:i + 500]
         kept += db.one("SELECT COUNT(*) FROM recordings WHERE kind = 'recording' AND "
-                       "channel_vcn IN (" + ",".join("?" * len(part)) + ")", part)[0]
-    return {"channels": on, "cancels": cancels, "recordings_stay": max(0, kept - cancels)}
+                       "state IN ('finished', 'moving', 'in_plex') AND channel_vcn IN ("
+                       + ",".join("?" * len(part)) + ")", part)[0]
+    return {"channels": on, "cancels": cancels, "recordings_stay": kept}
 
 
 def playlist_text(c: dict) -> str:

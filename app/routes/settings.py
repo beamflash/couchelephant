@@ -46,10 +46,17 @@ log = logging.getLogger("couchelephant.settings")
 
 # ---------- settings ----------
 
+# A playlist channel counts only while its playlist and the entry are on.
+_LIVE = ("NOT (COALESCE(c.made_by, '') = 'm3u' AND NOT EXISTS (SELECT 1 FROM playlist_channels p "
+         "JOIN playlists l ON l.id = p.playlist_id WHERE p.vcn = c.vcn AND p.enabled = 1 "
+         "AND l.enabled = 1))")
+
+
 def _channel_rows():
     """Every channel, and where its logo comes from."""
     out = []
-    for c in db.query("SELECT * FROM channels ORDER BY CAST(vcn AS REAL), vcn"):
+    for c in db.query("SELECT c.* FROM channels c WHERE " + _LIVE
+                      + " ORDER BY CAST(c.vcn AS REAL), c.vcn"):
         custom = bool(c["custom_logo"] and os.path.exists(c["custom_logo"]))
         theirs = bool(c["logo_path"] and os.path.exists(c["logo_path"]))
         out.append({
@@ -664,29 +671,33 @@ def playlist_edit(request: Request, pid: int, name: str | None = Form(None),
     except ValueError as e:
         return _no(str(e))
     new_loc = location.strip() if location is not None else ""
-    if sets or new_loc:
-        if new_loc and not guides.RUN_LOCK.acquire(blocking=False):
+    if not (sets or new_loc):
+        return JSONResponse({"ok": True, "playlist": _playlist_out(row)})
+    if new_loc:
+        # The new address is tried first. If it cannot be read, nothing at all
+        # is saved: not the address, not the other fields.
+        if not guides.RUN_LOCK.acquire(blocking=False):
             return _no("A guide refresh is already running", 409)
         try:
             with db.tx() as c:
-                if sets:
-                    c.execute("UPDATE playlists SET " + ", ".join(f"{k} = ?" for k in sets)
-                              + " WHERE id = ?", (*sets.values(), pid))
-                if new_loc:
-                    c.execute("UPDATE playlists SET location = ? WHERE id = ?", (new_loc, pid))
-            if new_loc:
-                got = playlist.refresh(pid)
-                if not got["ok"]:
-                    with db.tx() as c:
-                        c.execute("UPDATE playlists SET location = ? WHERE id = ?",
-                                  (row["location"], pid))
-                    return _no(f"That playlist could not be read: {got['error']}.")
+                c.execute("UPDATE playlists SET location = ? WHERE id = ?", (new_loc, pid))
+            got = playlist.refresh(pid)
+            if not got["ok"]:
+                with db.tx() as c:
+                    c.execute("UPDATE playlists SET location = ?, last_error = ?, "
+                              "last_ok_at = ? WHERE id = ?",
+                              (row["location"], row["last_error"], row["last_ok_at"], pid))
+                playlist._sync_box(pid)
+                return _no(f"That playlist could not be read: {got['error']}.")
         finally:
-            if new_loc:
-                guides.RUN_LOCK.release()
-        playlist._sync_box(pid)
-        if {"enabled", "number_start", "number_from_name"} & set(sets):
-            _after_numbers(pid)
+            guides.RUN_LOCK.release()
+    if sets:
+        with db.tx() as c:
+            c.execute("UPDATE playlists SET " + ", ".join(f"{k} = ?" for k in sets)
+                      + " WHERE id = ?", (*sets.values(), pid))
+    playlist._sync_box(pid)
+    if {"enabled", "number_start", "number_from_name"} & set(sets) or new_loc:
+        _after_numbers(pid)
     return JSONResponse({"ok": True, "playlist": _playlist_out(_playlist_row(pid))})
 
 
@@ -834,11 +845,11 @@ def channels_list(request: Request, q: str = "", limit: int = 200, offset: int =
     if (no := _admin_only(request)):
         return no
     limit = max(1, min(limit, 500))
-    where, args = "", []
+    where, args = " WHERE " + _LIVE, []
     if q.strip():
         like = f"%{q.strip().lower()}%"
-        where = (" WHERE ulower(c.title) LIKE ? OR ulower(c.call_sign) LIKE ? "
-                 "OR c.vcn = ? OR c.user_number = ?")
+        where += (" AND (ulower(c.title) LIKE ? OR ulower(c.call_sign) LIKE ? "
+                  "OR c.vcn = ? OR c.user_number = ?)")
         args = [like, like, q.strip(), q.strip()]
     rows = db.query(_CHANNEL_SQL + where + " ORDER BY CAST(c.vcn AS REAL), c.vcn "
                     "LIMIT ? OFFSET ?", (*args, limit + 1, max(0, offset)))

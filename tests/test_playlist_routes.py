@@ -1,9 +1,8 @@
 """Settings routes for playlists and the channel number rules around them."""
 import json
 import os
-import threading
 
-from app import db, guides, playlist, tunerbox
+from app import db, guides
 
 SAMPLE = os.path.join(os.path.dirname(__file__), "data", "sample.m3u")
 
@@ -96,7 +95,7 @@ def test_groups_turn_off_and_on_and_numbers_stay_steady(client, no_plex):
 
 
 def test_a_user_number_goes_on_the_entry_and_antenna_numbers_are_refused(client, no_plex, tuner):
-    pid = _add(client).json()["playlist"]["id"]
+    _add(client)
     row = db.one("SELECT * FROM playlist_channels WHERE name = 'News One HD'")
     r = client.post(f"/api/channels/{row['vcn']}", data={"number": "88"})
     assert r.status_code == 200, r.text
@@ -110,7 +109,6 @@ def test_a_user_number_goes_on_the_entry_and_antenna_numbers_are_refused(client,
     assert r.status_code == 400 and r.json()["error"] == "Channel 5.1 is your antenna's."
     assert db.one("SELECT user_number FROM playlist_channels WHERE id = ?",
                   (row["id"],))["user_number"] == "88"
-    assert pid
 
 
 def test_channels_list_marks_a_clash_and_the_kind(client, no_plex):
@@ -126,6 +124,7 @@ def test_remove_shows_counts_then_purges(client, no_plex):
     pid = _add(client).json()["playlist"]["id"]
     p = client.get(f"/api/playlists/{pid}/remove-preview").json()
     assert p["ok"] and p["channels"] == 5 and "5 channels" in p["text"]
+    assert p["recordings_stay"] == 0
     assert SAMPLE not in json.dumps(p)
     assert client.delete(f"/api/playlists/{pid}").status_code == 400
     r = client.request("DELETE", f"/api/playlists/{pid}", data={"confirm": "1"})
@@ -153,7 +152,7 @@ def test_the_tv_api_will_not_toggle_or_remove_a_playlist_row(client, no_plex):
         assert r.json()["error"] == "Change playlists in Settings, Playlists."
     assert "added by address" not in json.dumps(client.get("/api/tv/tuners").json())
     box = client.get("/api/tv/tuners").json()["boxes"][0]
-    assert box["kind"] == "m3u" and "playlist" in box["address"] or box["address"] == ""
+    assert box["kind"] == "m3u" and box["address"] == ""
 
 
 def test_prefer_kind_is_saved(client, no_plex):
@@ -169,4 +168,75 @@ def test_a_due_playlist_is_refreshed_by_the_guide_loop(client, no_plex):
         c.execute("DELETE FROM playlist_channels")
     guides.run_due()
     assert db.one("SELECT COUNT(*) AS n FROM playlist_channels")["n"] == 5
-    assert playlist and tunerbox and threading
+
+
+def test_a_plex_house_settings_has_no_playlist_words(client, plex_url):
+    html = client.get("/partial/settings").text
+    for word in ("Playlists", "No playlist yet", "preferkind", "plstlist"):
+        assert word not in html, word
+
+
+def test_a_no_plex_house_settings_has_the_playlist_block(client, no_plex):
+    html = client.get("/partial/settings").text
+    assert "plstlist" in html and "preferkind" in html
+
+
+def _channel_seen(client, vcn):
+    return any(c["vcn"] == vcn for c in client.get("/api/channels").json()["channels"])
+
+
+def test_a_disabled_playlist_hides_its_channels_everywhere(client, no_plex):
+    import time
+    pid = _add(client).json()["playlist"]["id"]
+    vcn = db.one("SELECT vcn FROM playlist_channels WHERE name = 'News One HD'")["vcn"]
+    now = int(time.time())
+    with db.tx() as c:
+        c.execute("INSERT INTO programs (guid, title) VALUES ('xmltv:1:a', 'Show')")
+        c.execute("INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at) "
+                  "VALUES (?, 'xmltv:1:a', ?, ?, ?)", (f"xmltv:1:a#{vcn}@{now}", vcn, now, now + 900))
+    assert _channel_seen(client, vcn)
+    nums = {r["name"]: r["vcn"] for r in db.query("SELECT name, vcn FROM playlist_channels")}
+    client.post(f"/api/playlists/{pid}", data={"enabled": "0"})
+    assert not _channel_seen(client, vcn)
+    assert "News One HD" not in client.get("/api/tv/settings/channels").text
+    row = db.one("SELECT hidden FROM channels WHERE vcn = ?", (vcn,))
+    assert row is None or row["hidden"] == 1
+    assert "News One HD" not in client.get("/api/grid").text
+    client.post(f"/api/playlists/{pid}", data={"enabled": "1"})
+    assert _channel_seen(client, vcn)
+    assert {r["name"]: r["vcn"] for r in db.query(
+        "SELECT name, vcn FROM playlist_channels")} == nums
+
+
+def test_a_failed_address_change_saves_nothing(client, no_plex, tmp_path):
+    pid = _add(client).json()["playlist"]["id"]
+    before = dict(db.one("SELECT * FROM playlists WHERE id = ?", (pid,)))
+    r = client.post(f"/api/playlists/{pid}", data={
+        "name": "Other", "max_streams": "9", "hours": "99",
+        "location": str(tmp_path / "nope.m3u")})
+    assert r.status_code == 400
+    assert dict(db.one("SELECT * FROM playlists WHERE id = ?", (pid,))) == before
+    box = db.one("SELECT * FROM tuner_boxes WHERE kind = 'm3u'")
+    assert (box["name"], box["tuner_count"]) == ("Mine", 2)
+
+
+def test_remove_counts_every_entry_and_only_finished_recordings_stay(client, no_plex):
+    pid = _add(client).json()["playlist"]["id"]
+    vcn = db.one("SELECT vcn FROM playlist_channels WHERE name = 'Comedy'")["vcn"]
+    client.post(f"/api/playlists/{pid}/groups", data={"entry": str(
+        db.one("SELECT id FROM playlist_channels WHERE name = 'Comedy'")["id"]), "enabled": "0"})
+    with db.tx() as c:
+        for i, st in enumerate(("finished", "failed", "recording")):
+            c.execute("INSERT INTO recordings (uid, kind, state, title, channel_vcn) VALUES "
+                      "(?, 'recording', ?, 'T', ?)", (f"r{i}", st, vcn))
+    p = client.get(f"/api/playlists/{pid}/remove-preview").json()
+    assert p["channels"] == 5
+    assert p["recordings_stay"] == 1
+
+
+def test_a_due_playlist_makes_the_loop_run_passes(client, no_plex):
+    pid = _add(client, hours="1").json()["playlist"]["id"]
+    with db.tx() as c:
+        c.execute("UPDATE playlists SET last_ok_at = 1 WHERE id = ?", (pid,))
+    done = guides.run_due()
+    assert any(ok for _id, ok, _d in done)

@@ -59,7 +59,7 @@ def test_add_a_playlist_pick_a_group_see_the_clash_and_remove_it(page, tmp_path)
         page.click('#settabs .tab:has-text("Sources")')
         page.locator('#plstlist button[data-act="pl-remove"]').click()
         page.locator("#confirmremove").wait_for()
-        assert page.locator("#crtext").inner_text() == "Removes 2 channels."
+        assert page.locator("#crtext").inner_text() == "Removes 3 channels."
         page.click("#crgo")
         page.wait_for_selector("#plstlist .tbox", state="detached")
         assert db.one("SELECT COUNT(*) FROM playlists")[0] == 0

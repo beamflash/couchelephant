@@ -342,6 +342,7 @@
           {% endif %}
           <span class="help bad" id="gsrcerr"></span>
         </div>
+        {% if not plex %}
         <div class="setblock" id="playlists" data-find="playlists m3u iptv channels groups remove">
           <h3>Playlists</h3>
           <div id="plstlist" class="tunerlist"></div>
@@ -364,6 +365,7 @@
           {% endif %}
           <span class="help bad" id="plsterr"></span>
         </div>
+        {% endif %}
         {% include "_confirm_remove.html" %}
         <h2>Looking past the {{ 'Plex ' if plex }}guide</h2>
         <p class="dim">
@@ -798,6 +800,7 @@
           which guide channel it shows. A link you choose is kept.</p>
         <input class="settings-search chq" id="cnq" placeholder="Search channels..."
                autocomplete="off" style="margin-bottom:12px">
+        {% if not plex %}
         <div class="field" data-find="prefer antenna iptv playlist two tuners carry">
           <label for="preferkind">When an antenna and a playlist both carry a channel</label>
           <select id="preferkind" aria-label="Preferred tuner kind">
@@ -806,6 +809,7 @@
             <option value="iptv" {{ 'selected' if settings.prefer_kind == 'iptv' }}>Use the playlist first</option>
           </select><span class="help" id="preferkindsay"></span>
         </div>
+        {% endif %}
         <div class="chlist" id="cnlist" data-find="channel number hide guide link favorite prefer"></div>
         <span class="help bad" id="cnerr"></span>
       </section>
