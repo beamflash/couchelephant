@@ -293,16 +293,13 @@ def purge_playlist(pl) -> dict:
         c.execute("DELETE FROM playlist_channels WHERE playlist_id = ?", (pid,))
         c.execute("DELETE FROM playlists WHERE id = ?", (pid,))
         # Its channel rows go, so a later playlist landing on the same number
-        # starts clean. One a recording, pass or booking leans on keeps its
-        # data but is no longer a playlist's: nothing adopts it, and its number
-        # stays taken.
+        # starts clean. One a recording, pass or booking leans on stays, still
+        # marked as a playlist's: no entry holds it, so listings leave it out,
+        # and its number stays taken.
         for v in vcns:
             if c.execute("SELECT 1 FROM playlist_channels WHERE vcn = ?", (v,)).fetchone():
                 continue
-            if plmod._in_use(c, v):
-                c.execute("UPDATE channels SET made_by = NULL WHERE vcn = ? "
-                          "AND made_by = 'm3u'", (v,))
-            else:
+            if not plmod._in_use(c, v):
                 c.execute("DELETE FROM channels WHERE vcn = ? AND made_by = 'm3u'", (v,))
     plmod._sync_box(pid)
     log.info("playlist removed: %d bookings cancelled", before["cancels"])

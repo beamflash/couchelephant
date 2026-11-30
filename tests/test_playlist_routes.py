@@ -343,15 +343,23 @@ def test_a_new_playlist_does_not_inherit_a_deleted_ones_channel_settings(client,
     assert b
 
 
-def test_a_deleted_playlist_keeps_a_referenced_row_but_not_its_owner_mark(client, no_plex):
+def test_a_deleted_playlists_referenced_channel_is_kept_out_of_sight(client, no_plex):
     a = _add(client, name="A").json()["playlist"]["id"]
     vcn = _vcn("News One HD")
+    client.post(f"/api/channels/{vcn}", data={"hidden": "1", "prefer": "iptv"})
+    client.post(f"/api/channels/{vcn}", data={"hidden": "0"})
     with db.tx() as c:
         c.execute("INSERT INTO recordings (uid, kind, state, title, channel_vcn) VALUES "
-                  "('r1', 'recording', 'finished', 'T', ?)", (vcn,))
+                  "('r1', 'recording', 'finished', 'Kept show', ?)", (vcn,))
     client.request("DELETE", f"/api/playlists/{a}", data={"confirm": "1"})
     row = db.one("SELECT * FROM channels WHERE vcn = ?", (vcn,))
-    assert row is not None and row["made_by"] != "m3u"
+    assert row is not None and row["made_by"] == "m3u"
+    for u in ("/api/channels", "/api/grid", "/api/record/options", "/api/sources"):
+        assert "News One HD" not in client.get(u).text, u
+    assert "Kept show" in client.get("/api/tv/recordings").text
     _add(client, name="B")
-    assert _vcn("News One HD") != vcn
-    assert db.one("SELECT made_by FROM channels WHERE vcn = ?", (vcn,))["made_by"] != "m3u"
+    new = _vcn("News One HD")
+    assert new != vcn
+    got = db.one("SELECT * FROM channels WHERE vcn = ?", (new,))
+    assert (got["prefer"], got["hidden"]) == (None, 0)
+    assert db.one("SELECT prefer FROM channels WHERE vcn = ?", (vcn,))["prefer"] == "iptv"

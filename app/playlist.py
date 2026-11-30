@@ -170,6 +170,10 @@ def assign_numbers(playlist_id: int) -> dict:
     # the UI.
     taken = {_norm(r["vcn"]) for r in db.query(
         "SELECT vcn FROM channels WHERE made_by IS NOT 'm3u'")}
+    # A kept channel no entry holds (its playlist was removed) is not handed on.
+    taken |= {_norm(r["vcn"]) for r in db.query(
+        "SELECT c.vcn FROM channels c WHERE c.made_by = 'm3u' AND NOT EXISTS "
+        "(SELECT 1 FROM playlist_channels e WHERE e.vcn = c.vcn)")}
     # Only enabled entries hold numbers; a switched-off one gives its up.
     taken |= {_norm(r["vcn"]) for r in db.query(
         "SELECT vcn FROM playlist_channels WHERE playlist_id != ? AND enabled = 1 "
