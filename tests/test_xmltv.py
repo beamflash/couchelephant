@@ -41,6 +41,14 @@ def _small(tmp_path, gz=False, extra=""):
     return fx.write(tmp_path / ("g.xml.gz" if gz else "g.xml"), body, gz=gz)
 
 
+def _unlink():
+    with db.tx() as c:
+        c.execute("UPDATE channels SET guide_channel_id = NULL, guide_link_by = NULL")
+        # Two guides listing one id is a doubtful match and links nothing.
+        c.execute("UPDATE guide_sources SET enabled = 0 WHERE id != (SELECT MAX(id) "
+                  "FROM guide_sources)")
+
+
 def _run(sid):
     return xmltv.XmltvSource().run(_row(sid))
 
@@ -59,10 +67,93 @@ def test_a_small_file_fills_channels_programs_airings(tmp_path):
 
 
 def test_parse_returns_the_counts(tmp_path):
+    _tuner("5.1", tvg_id="kctv.us")
     sid = _source()
     with open(_small(tmp_path), "rb") as f:
         counts = xmltv.parse(f, sid, now=NOW)
-    assert counts == {"channels": 1, "programs": 2, "airings": 0, "skipped": 0}
+    assert counts == {"channels": 1, "programs": 2, "airings": 2, "skipped": 0}
+
+
+def test_only_programmes_on_linked_channels_are_written(tmp_path):
+    _tuner("5.1", tvg_id="a")
+    body = (fx.channel("a", "A") + fx.channel("b", "B")
+            + fx.programme("a", NOW + H, NOW + 2 * H, "Mine")
+            + fx.programme("b", NOW + H, NOW + 2 * H, "Not mine"))
+    sid = _source()
+    with open(fx.write(tmp_path / "g.xml", body), "rb") as f:
+        counts = xmltv.parse(f, sid, now=NOW)
+    assert counts["programs"] == 1 and counts["airings"] == 1 and counts["skipped"] == 0
+    assert [r["title"] for r in db.query(
+        "SELECT title FROM programs WHERE source_id = ?", (sid,))] == ["Mine"]
+
+
+def test_no_links_means_no_programs_written(tmp_path):
+    sid = _source()
+    with open(_small(tmp_path), "rb") as f:
+        counts = xmltv.parse(f, sid, now=NOW)
+    assert counts["channels"] == 1 and counts["programs"] == 0
+    assert db.one("SELECT COUNT(*) n FROM programs WHERE source_id = ?", (sid,))["n"] == 0
+
+
+def test_old_downloads_in_the_temp_folder_are_swept(tmp_path):
+    from app import paths
+    tmp = paths.data_dir() / "xmltv-tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "left-by-a-crash.xml").write_bytes(b"x" * 10)
+    good = _small(tmp_path).read_bytes()
+    with fx.serve({"/g": good}) as base:
+        assert _run(_source(base + "/g"))[0]
+    assert list(tmp.glob("*")) == []
+
+
+def test_impossible_times_are_skipped_not_rolled_over(tmp_path):
+    assert xmltv._time("20261130990000") is None
+    assert xmltv._time("20260231100000") is None
+    assert xmltv._time("20261130235959") is not None
+    _tuner("5.1", tvg_id="a")
+    body = (fx.channel("a", "A")
+            + '<programme start="20261130990000 +0000" stop="20261201000000 +0000" '
+              'channel="a"><title>Bad</title></programme>\n')
+    sid = _source()
+    with open(fx.write(tmp_path / "g.xml", body), "rb") as f:
+        assert xmltv.parse(f, sid, now=0)["skipped"] == 1
+
+
+def test_a_corrupt_gzip_body_has_a_fixed_message(tmp_path):
+    p = tmp_path / "x.gz"
+    good = gzip.compress(b"<tv>" + b"<channel id='a'/>" * 5000 + b"</tv>")
+    p.write_bytes(good[:60] + b"\xff" * 40 + good[100:])
+    assert _run(_source(str(p))) == (False, "file is not valid gzip")
+
+
+def test_an_httpx_error_that_holds_the_url_never_reaches_the_error_or_log(
+        monkeypatch, caplog):
+    import httpx
+    caplog.set_level(logging.DEBUG)
+    secret = "http://user:hunter2@example.invalid/guide.xml"
+
+    def boom(*a, **k):
+        logging.getLogger("httpx").info("HTTP Request: GET %s", secret)
+        raise httpx.ConnectError(f"cannot reach {secret}")
+    monkeypatch.setattr(httpx, "stream", boom)
+    sid = _source(secret)
+    ok, detail = _run(sid)
+    assert not ok
+    assert "hunter2" not in detail + caplog.text and "example.invalid" not in detail + caplog.text
+    # The filter is gone again: a later httpx line is logged as before.
+    logging.getLogger("httpx").info("plex-path line")
+    assert "plex-path line" in caplog.text
+
+
+def test_httpx_logging_is_untouched_after_a_run(tmp_path):
+    before = [(n, logging.getLogger(n).level, list(logging.getLogger(n).filters))
+              for n in xmltv._HTTP_LOGGERS]
+    assert _run(_source(str(tmp_path / "nope")))[0] is False
+    with fx.serve({}, status=404) as base:
+        assert _run(_source(base + "/x"))[0] is False
+    after = [(n, logging.getLogger(n).level, list(logging.getLogger(n).filters))
+             for n in xmltv._HTTP_LOGGERS]
+    assert before == after
 
 
 def test_gzip_url_and_file_both_load(tmp_path):
@@ -73,15 +164,18 @@ def test_gzip_url_and_file_both_load(tmp_path):
     plain_name.write_bytes(gz.read_bytes())
     for loc in (str(gz), str(plain_name)):
         sid = _source(loc)
+        _unlink()
         assert _run(sid)[0]
     with fx.serve({"/g": gz.read_bytes(), "/p": _small(tmp_path).read_bytes()}) as base:
         for path in ("/g", "/p"):
             sid = _source(base + path)
+            _unlink()
             ok, detail = _run(sid)
             assert ok and "2 programs" in detail, detail
 
 
 def test_dd_progid_is_the_key_when_present(tmp_path):
+    _tuner("5.1", tvg_id="kctv.us")
     sid = _source()
     with open(_small(tmp_path), "rb") as f:
         xmltv.parse(f, sid, now=NOW)
@@ -94,6 +188,7 @@ def test_dd_progid_is_the_key_when_present(tmp_path):
 
 
 def test_the_hash_key_is_stable_across_two_runs(tmp_path):
+    _tuner("5.1", tvg_id="kctv.us")
     sid = _source()
     path = _small(tmp_path)
     keys = []
@@ -106,6 +201,7 @@ def test_the_hash_key_is_stable_across_two_runs(tmp_path):
 
 
 def test_a_channel_without_an_id_is_skipped_and_counted(tmp_path):
+    _tuner("5.1", tvg_id="a.us")
     body = (fx.channel(None, "Nameless") + fx.channel("a.us", "A")
             + fx.programme("a.us", NOW + H, NOW + 2 * H, "X")
             + '<programme start="garbage" stop="garbage" channel="a.us">'

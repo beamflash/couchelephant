@@ -3,7 +3,6 @@ trusted, so it is streamed, parsed by defusedxml, and written in batches.
 
 The location (a URL or a path) is a secret: it can carry a password. It never
 goes in a log line, an error message or a reply."""
-import calendar
 import gzip
 import hashlib
 import json
@@ -11,7 +10,10 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import time
+import zlib
+from datetime import UTC, datetime
 
 import httpx
 from defusedxml import DefusedXmlException
@@ -22,9 +24,20 @@ from . import Source, keys, linking, register
 
 log = logging.getLogger("couchelephant.guides.xmltv")
 
-# httpx logs every request URL at INFO, and the URL is the secret.
-logging.getLogger("httpx").setLevel(logging.WARNING)
-logging.getLogger("httpcore").setLevel(logging.WARNING)
+# httpx logs every request URL at INFO, and the URL is the secret. Its loggers
+# are shared with the Plex path, so only THIS thread's records are dropped, and
+# only while our download runs.
+_HTTP_LOGGERS = ("httpx", "httpcore", "httpcore.connection", "httpcore.http11",
+                 "httpcore.http2", "httpcore.proxy")
+
+
+class _QuietHere(logging.Filter):
+    def __init__(self):
+        super().__init__()
+        self.thread = threading.get_ident()
+
+    def filter(self, record):
+        return record.thread != self.thread
 
 BATCH = 1000
 MAX_DOWNLOAD_SECONDS = 1800
@@ -44,16 +57,15 @@ def _time(text, offset_hours=0):
         return None
     y, mo, d, h, mi, s, zone = m.groups()
     try:
-        t = calendar.timegm((int(y), int(mo), int(d), int(h or 0), int(mi or 0),
-                             int(s or 0), 0, 0, 0))
-        if not (1 <= int(mo) <= 12 and 1 <= int(d) <= 31):
-            return None
+        # datetime refuses hour 99 and Feb 31 instead of rolling them over.
+        t = int(datetime(int(y), int(mo), int(d), int(h or 0), int(mi or 0),
+                         int(s or 0), tzinfo=UTC).timestamp())
+        if zone:
+            sign = -1 if zone[0] == "-" else 1
+            t -= sign * (int(zone[1:3]) * 3600 + int(zone[3:5]) * 60)
+        return t + int(offset_hours) * 3600
     except (ValueError, OverflowError):
         return None
-    if zone:
-        sign = -1 if zone[0] == "-" else 1
-        t -= sign * (int(zone[1:3]) * 3600 + int(zone[3:5]) * 60)
-    return t + int(offset_hours) * 3600
 
 
 def _text(el, tag):
@@ -259,7 +271,8 @@ def _parse(stream, source_id, offset_hours, now):
             if p is None:
                 counts["skipped"] += 1
                 continue
-            if p["stop"] < now:
+            # No tuner channel links here: nothing could show or record it.
+            if p["stop"] < now or not links.get(p["channel"]):
                 continue
             guid = keys.make_xmltv(source_id, p["key"])
             progs.append((guid, p["series"], p["title"], p["show"], p["summary"],
@@ -267,7 +280,7 @@ def _parse(stream, source_id, offset_hours, now):
                           p["date"], p["year"], p["rating"],
                           (p["stop"] - p["start"]) * 1000, p["season"], p["episode"],
                           stamp, source_id))
-            for vcn, cs, ident, title in links.get(p["channel"], ()):
+            for vcn, cs, ident, title in links[p["channel"]]:
                 airs.append((f"{guid}#{vcn}@{p['start']}", guid, vcn, cs, ident, title,
                              p["start"], p["stop"], p["premiere"], stamp))
             if len(progs) >= BATCH:
@@ -318,7 +331,13 @@ def _fetch(location: str):
         return location, False
     tmpdir = paths.data_dir() / "xmltv-tmp"
     tmpdir.mkdir(parents=True, exist_ok=True)
+    # A crash or kill leaves its download behind; nothing here is ever kept.
+    for old in tmpdir.iterdir():
+        _cleanup(old)
     fd, tmp = tempfile.mkstemp(dir=str(tmpdir), suffix=".xml")
+    quiet = _QuietHere()
+    for n in _HTTP_LOGGERS:
+        logging.getLogger(n).addFilter(quiet)
     try:
         started = time.time()
         with os.fdopen(fd, "wb") as out, httpx.stream(
@@ -339,6 +358,9 @@ def _fetch(location: str):
     except Exception:
         _cleanup(tmp)
         raise Failed("download failed (could not connect)") from None
+    finally:
+        for n in _HTTP_LOGGERS:
+            logging.getLogger(n).removeFilter(quiet)
     return tmp, True
 
 
@@ -350,12 +372,17 @@ def _parse_file(path, source_id, offset, now):
         raise Failed("the file is not safe to read (it declares entities)") from None
     except ParseError:
         raise Failed("the file is not valid XML") from None
-    except (OSError, EOFError, gzip.BadGzipFile):
+    except (gzip.BadGzipFile, zlib.error, EOFError):
+        raise Failed("file is not valid gzip") from None
+    except OSError:
         raise Failed("the file could not be read") from None
 
 
 class XmltvSource(Source):
     kind = "xmltv"
+    # Settings: location (URL or path, a secret), hours (refresh interval,
+    # default 12), offset_hours (added to every time in the file: a positive
+    # number moves times later).
 
     def _settings(self, row) -> dict:
         try:
