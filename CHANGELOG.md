@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.5.50 - 2026-11-30
+
+### Added
+
+- **CouchElephant runs without Plex.** A new install can pick "No Plex" on the Welcome page. It finds the tuner, takes the channels from it, and reads the guide from an XMLTV file or link you give it. Booking, passes, the guide and live TV all work with no Plex server.
+- **The CouchElephant library.** With no Plex, finished recordings are filed in a library folder, with the same folders and names the move into Plex uses.
+- **Keep rules.** A pass can keep all episodes, the newest N, or delete each one some days after it is watched. One-off recordings have their own rule. The default is keep everything, so nothing is deleted unless you choose a rule. Nothing played in the last 6 hours is ever deleted.
+- **Guide sources and channels in Settings.** You can add, turn off, refresh and remove guide sources, and link, hide or rename channels. Removing a source deletes everything it brought in, after a red "are you sure" step that lists the counts. Recordings stay, with their titles.
+
+### Changed
+
+- **Retry on a pass that CouchElephant records, in a Plex house, now books with CouchElephant.** It used to try Plex first.
+- **Setup locks once it is done.** The Welcome page cannot be opened again on a set-up house, even if its last tuner or guide is removed. Existing installs are marked as set up on upgrade.
+- An XMLTV guide cannot be added to a Plex house yet. Mixed houses come in a later version.
+- A channel the tuner made, hidden, and later mapped by Plex shows again.
+- Hidden channels are left out of the apps' recording options.
+
 ## 1.5.49 - 2026-11-29
 
 ### Changed
