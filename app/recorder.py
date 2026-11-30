@@ -996,6 +996,9 @@ def watched_recently(rec, within: int = 180) -> bool:
 
 TIDY_EVERY = 600
 _tidied_at = 0
+# A viewer who paused, or an app that stopped posting while paused, is still
+# there. Nothing played within this long is deleted.
+IN_USE_SECONDS = 6 * 3600
 
 
 def tidy_keep(now: int | None = None) -> list[int]:
@@ -1005,11 +1008,13 @@ def tidy_keep(now: int | None = None) -> list[int]:
     follows Plex, and anything moving, recording, being played or still being
     converted is left for the next round.
     """
-    from . import handover, passes
+    from . import handover, ondemand, passes
     now = now or int(time.time())
     gone = []
     for rec in passes.keep_due(now):
-        if rec["state"] != "finished" or busy(rec["id"]) or watched_recently(rec):
+        if rec["state"] != "finished" or busy(rec["id"]):
+            continue
+        if (rec["watched_at"] or 0) > now - IN_USE_SECONDS or ondemand.running(rec["uid"]):
             continue
         try:
             handover.delete(rec)

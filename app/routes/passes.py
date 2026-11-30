@@ -789,6 +789,7 @@ def api_rules():
             "upcoming": passes.count_upcoming(p["id"]),
             "keep": p["keep"], "keep_n": p["keep_n"],
             "keep_next": passes.keep_next_delete(p),
+            "keep_all": passes.keep_all(p),
             "waiting": p["kind"] == "team" and not p["team_id"],
             "detail": {
                 "team": (("Every game, from the live broadcast"

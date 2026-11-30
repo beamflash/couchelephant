@@ -712,13 +712,26 @@ window.passTab = 'sports';
     h += '</select> <input id="keepn" type="number" min="1" max="3650" value="' + n +
          '" style="width:76px"' + (k === 'all' ? ' hidden' : '') + '> <span class="dim tiny" id="keepunit">' +
          (k === 'last_n' ? 'recordings' : k === 'days_after_watched' ? 'days' : '') + '</span>';
-    var next = e.keep_next || [];
-    if (k !== 'all' && next.length) {
-      h += '<div class="note" style="margin-top:8px">Next to be deleted: ' +
-           next.slice(0, 3).map(function (x) { return esc(x.title || 'a recording'); }).join(', ') +
-           (next.length > 3 ? ' and ' + (next.length - 3) + ' more' : '') + '.</div>';
-    }
+    h += '<span class="help">The last N counts airings, so one game recorded on two ' +
+         'channels uses two places. It also removes recordings nobody has watched ' +
+         'once they are beyond N. Nothing is deleted while it is being watched.</span>' +
+         '<div class="note" id="keepnext" style="margin-top:8px" hidden></div>';
     return h + '</div>';
+  }
+
+  // The note under the keep rule, worked out from what the rule would do now.
+  function keepNextNote() {
+    var el = document.getElementById('keepnext'), ks = document.getElementById('keepsel');
+    if (!el || !ks) return;
+    // Newest first, as the server sends them.
+    var list = ((st.editing && st.editing.keep_all) || []).slice();
+    var k = ks.value, n = parseInt(document.getElementById('keepn').value, 10) || 0, out = [];
+    if (k === 'last_n' && n > 0) out = list.slice(n).reverse();
+    if (k === 'days_after_watched' && n > 0) out = list.filter(function (x) { return x.watched; });
+    el.hidden = !out.length;
+    el.textContent = out.length ? 'Next to be deleted: ' +
+      out.slice(0, 3).map(function (x) { return x.title || 'a recording'; }).join(', ') +
+      (out.length > 3 ? ' and ' + (out.length - 3) + ' more' : '') + '.' : '';
   }
 
   // Channels per game. A game is often on two channels (English and Spanish,
@@ -749,12 +762,17 @@ window.passTab = 'sports';
 
   function wireCpg() {
     var ks = document.getElementById('keepsel');
-    if (ks) ks.addEventListener('change', function () {
-      var n = document.getElementById('keepn'), u = document.getElementById('keepunit');
-      n.hidden = ks.value === 'all';
-      u.textContent = ks.value === 'last_n' ? 'recordings'
-                    : ks.value === 'days_after_watched' ? 'days' : '';
-    });
+    if (ks) {
+      ks.addEventListener('change', function () {
+        var n = document.getElementById('keepn'), u = document.getElementById('keepunit');
+        n.hidden = ks.value === 'all';
+        u.textContent = ks.value === 'last_n' ? 'recordings'
+                      : ks.value === 'days_after_watched' ? 'days' : '';
+        keepNextNote();
+      });
+      document.getElementById('keepn').addEventListener('input', keepNextNote);
+      keepNextNote();
+    }
     var el = document.getElementById('cpg');
     if (!el) return;
     el.addEventListener('change', function () {
@@ -1442,7 +1460,9 @@ window.passTab = 'sports';
              (live ? 'Yes, stop it and delete the recording and its file'
                    : 'Yes, delete the recording and its file' +
                      (r.state === 'in_plex' ? ', and from Plex' : '')) + '</button>' +
-             '<button type="button" class="tiny" data-undo="1">Keep it</button>';
+             '<button type="button" class="tiny" data-undo="1">Keep it</button>' +
+             '<span class="dim tiny" role="alert">Deletes ' + esc(r.title || 'this recording') +
+             ' for good.</span>';
       } else {
         h += '<button type="button" class="tiny danger" data-del="1">' +
              (live ? 'Stop and delete' : 'Delete') + '</button>';
@@ -1486,6 +1506,16 @@ window.passTab = 'sports';
     });
     wrap.innerHTML = h;
   }
+
+  // Back from the red step, with focus where it started.
+  function disarm(id) {
+    sure = null; draw();
+    var b = wrap.querySelector('[data-rec="' + id + '"] [data-del]');
+    if (b) b.focus();
+  }
+  wrap.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && sure !== null) { e.preventDefault(); disarm(sure); }
+  });
 
   window.loadRecorded = function () {
     fetch('/api/tv/recordings').then(CE.readJson).then(function (d) {
@@ -1565,9 +1595,14 @@ window.passTab = 'sports';
     if (!r) return;
     var play = e.target.closest('[data-at]');
     if (play && CE.Player) { CE.Player.play(r, play.dataset.at); return; }
-    if (e.target.closest('[data-undo]')) { sure = null; draw(); return; }
+    if (e.target.closest('[data-undo]')) { disarm(r.id); return; }
     if (e.target.closest('[data-del]')) {
-      if (sure !== r.id) { sure = r.id; draw(); return; }
+      if (sure !== r.id) {
+        sure = r.id; draw();
+        var yes = wrap.querySelector('[data-rec="' + r.id + '"] [data-del]');
+        if (yes) yes.focus();
+        return;
+      }
       sure = null;
       fetch('/api/tv/recordings/' + r.id + '/delete', {method: 'POST'})
         .then(CE.readJson).then(function (j) {

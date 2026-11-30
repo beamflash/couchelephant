@@ -25,6 +25,7 @@ SETTINGS_ALLOW = (
     "overtime_cap_minutes", "recorder_trail_minutes",
     "recorder_shows_folder", "recorder_shows_section",
     "recorder_movies_folder", "recorder_movies_section", "recorder_keep_days",
+    "oneoff_keep", "oneoff_keep_days",
 )
 # Sent, but only after the address is masked.
 ADDRESS_SETTINGS = ("plex_url", "tuner_url")

@@ -8,10 +8,11 @@ DAY = 86400
 
 
 def _pass(keep="all", n=None):
+    uid = f"u-k{db.one('SELECT COUNT(*) c FROM passes')['c']}"
     with db.tx() as c:
         c.execute("INSERT INTO passes (kind, series_title, uid, recorder, enabled, "
-                  "created_at, keep, keep_n) VALUES ('series', 'Show', 'u-k', "
-                  "'couchelephant', 1, 0, ?, ?)", (keep, n))
+                  "created_at, keep, keep_n) VALUES ('series', 'Show', ?, "
+                  "'couchelephant', 1, 0, ?, ?)", (uid, keep, n))
     return db.one("SELECT id FROM passes ORDER BY id DESC")["id"]
 
 
@@ -154,3 +155,43 @@ def test_the_loop_tidies_at_most_every_ten_minutes(no_plex, monkeypatch):
     recorder.tick(now=now + 60)
     recorder.tick(now=now + 601)
     assert len(calls) == 2
+
+
+def test_one_played_two_hours_ago_is_not_deleted_even_beyond_n(no_plex):
+    pid = _pass("last_n", 1)
+    old = _rec(pid, age_days=5, title="Old")
+    _rec(pid, age_days=1, title="New")
+    recorder._set(old, watched_at=int(time.time()) - 2 * 3600)   # paused, app silent
+    assert recorder.tidy_keep() == []
+    assert old in _ids()
+    recorder._set(old, watched_at=int(time.time()) - 7 * 3600)
+    assert recorder.tidy_keep() == [old]
+
+
+def test_two_passes_never_touch_each_others_recordings(no_plex):
+    a, b = _pass("last_n", 1), _pass("all")
+    a_old = _rec(a, age_days=3, title="A old")
+    a_new = _rec(a, age_days=1, title="A new")
+    b_all = {_rec(b, age_days=d, title=f"B{d}") for d in (9, 8, 7)}
+    assert recorder.tidy_keep() == [a_old]
+    assert _ids() == {a_new} | b_all
+
+
+def test_recordings_on_several_channels_each_take_a_place(no_plex):
+    pid = _pass("last_n", 2)
+    made = []
+    for i, vcn in enumerate(("5.1", "5.2", "9.1")):
+        rid = _rec(pid, age_days=3 - i, title=f"Game {vcn}")
+        recorder._set(rid, channel_vcn=vcn)
+        made.append(rid)
+    assert recorder.tidy_keep() == [made[0]]
+
+
+def test_recordings_in_plex_do_not_count_toward_n(no_plex):
+    pid = _pass("last_n", 2)
+    in_plex = [_rec(pid, age_days=d, state="in_plex", title=f"P{d}") for d in (1, 2, 3)]
+    a = _rec(pid, age_days=6, title="a")
+    b = _rec(pid, age_days=5, title="b")
+    c = _rec(pid, age_days=4, title="c")
+    assert recorder.tidy_keep() == [a]
+    assert _ids() == set(in_plex) | {b, c}

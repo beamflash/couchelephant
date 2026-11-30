@@ -1331,6 +1331,15 @@ def keep_next_delete(p, now: int | None = None) -> list:
     return [{"id": r["id"], "title": r["title"], "when": when} for r, when in due]
 
 
+def keep_all(p) -> list:
+    """Every finished recording of this pass we hold, newest first, so the page
+    can say what a rule it is being given would delete."""
+    rows = sorted(_keepable("pass_id = ?", (p["id"],)),
+                  key=lambda r: (r["begins_at"] or 0, r["id"]), reverse=True)
+    return [{"id": r["id"], "title": r["title"], "watched": bool(r["watched_through_at"])}
+            for r in rows]
+
+
 def keep_due(now: int) -> list:
     """Every recording a keep rule says is due to go now. A recording in Plex
     is not in here: it follows Plex. Nothing is due while the rule is 'all'."""
