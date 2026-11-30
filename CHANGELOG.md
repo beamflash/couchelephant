@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.49 - 2026-11-29
+
+### Changed
+
+- **Internal: the guide is read through a list of sources.** Plex is the first one. Nothing changes for a Plex house. This is the groundwork for running CouchElephant without Plex.
+- **The guide refresh keeps going after an error.** A database hiccup used to be able to stop guide updates until a restart. Now the error is logged and the next refresh runs on time.
+
 ## 1.5.48 - 2026-11-28
 
 ### Changed
