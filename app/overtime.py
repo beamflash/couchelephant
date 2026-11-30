@@ -27,6 +27,7 @@ import zoneinfo
 import httpx
 
 from . import db, recorder, tuner
+from .guides import plex_set_up
 from .plex import Plex
 
 log = logging.getLogger("couchelephant.overtime")
@@ -341,6 +342,8 @@ def _none_free(vcn) -> bool:
 def _plex_starting(now) -> bool:
     """Plex's own DVR has a recording starting now or within a few minutes.
     Asked only while a game is in overtime."""
+    if not plex_set_up():
+        return False
     try:
         with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
             ops = plex.scheduled()

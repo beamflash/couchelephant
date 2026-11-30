@@ -49,10 +49,11 @@ from .. import (
     tls,
     tuner,
 )
+from ..guides import plex_set_up
 from . import guide as guide_routes
 from . import passes as pass_routes
 from . import record
-from ._shared import VERSION, _plex, current_user, page
+from ._shared import VERSION, _plex, current_user, no_plex_reply, page
 
 router = APIRouter()
 log = logging.getLogger("couchelephant")
@@ -1402,9 +1403,10 @@ async def tv_pass_edit(pass_id: int, recorder_choice: str = Form("", alias="reco
     try:
         # The recordings Plex already holds for this pass take the new padding
         # now, and not at the next sync.
-        with _plex() as plex:
-            await asyncio.to_thread(sync.sync_recordings, plex)
-            await asyncio.to_thread(sync.check_bookings, plex)
+        if plex_set_up():
+            with _plex() as plex:
+                await asyncio.to_thread(sync.sync_recordings, plex)
+                await asyncio.to_thread(sync.check_bookings, plex)
     except Exception:
         # The pass is saved. Plex not answering for a moment must not fail it,
         # and the next sync carries the change.
@@ -1526,6 +1528,8 @@ async def tv_record_move(airing_id: str = Form(...),
         return JSONResponse({"ok": False, "error":
                              "It is already recording. It stays with CouchElephant."},
                             status_code=409)
+    if not plex_set_up():
+        return no_plex_reply()
     await asyncio.to_thread(recorder.cancel, mine["id"])
     try:
         with _plex() as plex:

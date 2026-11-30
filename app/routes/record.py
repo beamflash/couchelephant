@@ -9,8 +9,9 @@ from fastapi import APIRouter, Form
 from fastapi.responses import JSONResponse
 
 from .. import db, folders, passes, recorder, smartfilter, sync, tuner
+from ..guides import plex_set_up
 from ..plex import PlexError
-from ._shared import _plex
+from ._shared import _plex, no_plex_reply
 
 router = APIRouter()
 
@@ -212,6 +213,8 @@ async def api_record_options(airing_id: str):
     if row["drm"]:
         return JSONResponse({"error": "This airing is DRM encrypted and cannot be recorded."},
                             status_code=400)
+    if not plex_set_up():
+        return no_plex_reply()
     try:
         with _plex() as plex:
             options = await asyncio.to_thread(passes.templates, plex, row)
@@ -418,6 +421,8 @@ async def api_record(airing_id: str = Form(...), template: int = Form(0),
                             status_code=400)
     nets = db.unjs(networks, []) or []
     chans = db.unjs(channels, []) or []
+    if not plex_set_up():
+        return no_plex_reply()
     try:
         with _plex() as plex:
             options = await asyncio.to_thread(passes.templates, plex, row)
@@ -469,6 +474,8 @@ async def api_record_cancel(airing_id: str = Form(...)):
     if not mine:
         return JSONResponse({"ok": False, "error": "CouchElephant did not schedule this."},
                             status_code=404)
+    if not plex_set_up():
+        return no_plex_reply()
     key = mine["subscription"]
     with _plex() as plex:
         if not key:

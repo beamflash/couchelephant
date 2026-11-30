@@ -6,9 +6,10 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import db, expectations, passes, smartfilter, sync, teamcat, tuner
+from ..guides import plex_set_up
 from ..plex import PlexError
 from ..sources import tmdb, tvmaze
-from ._shared import _int, _logo_map, _plex, page
+from ._shared import _int, _logo_map, _plex, no_plex_reply, page
 from .guide import _PASS_ICON, _why_for  # noqa: F401
 from .record import (
     _PASS_HIDDEN,
@@ -448,6 +449,8 @@ async def api_schedule_retry(airing_id: str = Form(...)):
     p = db.one("SELECT * FROM passes WHERE id = ?", (f["fail_pass_id"],)) \
         if f["fail_pass_id"] else None
     prefs = dict(db.unjs(p["prefs"], {}) or {}) if p else {}
+    if not plex_set_up():
+        return no_plex_reply()
     try:
         with _plex() as plex:
             await asyncio.to_thread(passes._schedule, plex, row, None, "pass",
@@ -712,6 +715,8 @@ def api_rule_options(kind: str = "team", team_id: str = "", series: str = "",
                              "Nothing from this is in the guide yet, so Plex has no "
                              "options to offer for it."})
     row = rows[0]
+    if not plex_set_up():
+        return no_plex_reply()
     try:
         with _plex() as plex:
             options = passes.templates(plex, row)
@@ -1040,13 +1045,14 @@ async def api_rule_edit(rule_id: int, networks: str = Form(""),
     # moment it has to run.
     fixed = adrift = 0
     try:
-        with _plex() as plex:
-            # Our copy of Plex's schedule is as old as the last sync. Refresh
-            # it first, or a recording booked minutes ago reads as one Plex has
-            # scheduled nothing for, and gets cancelled and made again.
-            await asyncio.to_thread(sync.sync_recordings, plex)
-            out = await asyncio.to_thread(sync.check_bookings, plex)
-        fixed, adrift = out["repaired"], out["drifted"]
+        if plex_set_up():
+            with _plex() as plex:
+                # Our copy of Plex's schedule is as old as the last sync. Refresh
+                # it first, or a recording booked minutes ago reads as one Plex has
+                # scheduled nothing for, and gets cancelled and made again.
+                await asyncio.to_thread(sync.sync_recordings, plex)
+                out = await asyncio.to_thread(sync.check_bookings, plex)
+            fixed, adrift = out["repaired"], out["drifted"]
     except Exception:
         # The settings belong to the pass and are already saved. Plex being
         # unreachable for a moment must not fail the save, and the next sync
@@ -1321,6 +1327,8 @@ def _make_plex_rule(label, rows, template, prefs):
                              f"Nothing from {label} is in the guide yet, so there is "
                              "nothing for Plex to make a rule from."}, status_code=400)
     row = rows[0]
+    if not plex_set_up():
+        return no_plex_reply()
     try:
         with _plex() as plex:
             every = passes.templates(plex, row)
@@ -1352,6 +1360,8 @@ def _make_plex_rule(label, rows, template, prefs):
 @router.post("/api/plexrule/{key}/delete")
 def api_plexrule_delete(key: str):
     """Remove one of Plex's own recurring rules."""
+    if not plex_set_up():
+        return no_plex_reply()
     try:
         with _plex() as plex:
             plex.delete_subscription(key)

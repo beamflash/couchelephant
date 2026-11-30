@@ -18,6 +18,7 @@ import zlib
 import httpx
 
 from . import db, health
+from .guides import plex_set_up
 
 log = logging.getLogger("couchelephant.recart")
 
@@ -313,10 +314,10 @@ def tick(now: int | None = None) -> None:
     deadline = time.monotonic() + PASS_SECONDS
     refresh_from_guide()
     plex = None
-    url, token = db.get_setting("plex_url"), db.get_setting("plex_token")
-    if url and token:
+    if plex_set_up():
         from .plex import Plex
-        plex = Plex(url, token, timeout=httpx.Timeout(FETCH_TIMEOUT, connect=5.0))
+        plex = Plex(db.get_setting("plex_url"), db.get_setting("plex_token"),
+                    timeout=httpx.Timeout(FETCH_TIMEOUT, connect=5.0))
     try:
         backfill(plex, now, deadline=deadline)
         last = int(db.get_setting("recart_checked_at") or 0)

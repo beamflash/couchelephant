@@ -30,6 +30,7 @@ from .. import (
     tuner,
     tunerbox,
 )
+from ..guides import plex_set_up
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
 from .tv import device_for
@@ -344,12 +345,13 @@ def recorder_status():
         except OSError as e:
             out["library"]["error"] = f"Cannot read {handover.LIB_DIR}: {e}"
     try:
-        with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
-            out["library"]["sections"] = [
-                {"key": str(d.get("key")), "title": d.get("title") or "",
-                 "type": d.get("type") or "",
-                 "paths": [p.get("path") for p in d.get("Location") or []]}
-                for d in plex.library_sections() if d.get("type") in ("show", "movie")]
+        if plex_set_up():
+            with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
+                out["library"]["sections"] = [
+                    {"key": str(d.get("key")), "title": d.get("title") or "",
+                     "type": d.get("type") or "",
+                     "paths": [p.get("path") for p in d.get("Location") or []]}
+                    for d in plex.library_sections() if d.get("type") in ("show", "movie")]
     except Exception as e:
         out["library"]["plex_error"] = f"Could not ask Plex for its libraries: {e}"
     return JSONResponse(out)
@@ -389,6 +391,8 @@ def _inside_mount(plex_path: str) -> str | None:
 @router.get("/api/recorder/library-suggest")
 def recorder_library_suggest():
     """The library folders Plex reports, and whether each can be written here."""
+    if not plex_set_up():
+        return JSONResponse({"ok": False, "error": "Plex is not set up."})
     try:
         with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
             sections = plex.library_sections()

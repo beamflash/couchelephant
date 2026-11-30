@@ -12,6 +12,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from .. import auth, db, demo, handover, language, notify, passes, recorder, sync, tunerbox
+from ..guides import plex_set_up
 from . import settings as web
 from ._shared import ZONES, current_user
 from .tv import device_for
@@ -52,11 +53,12 @@ def _library():
         except OSError:
             pass
     try:
-        with web.Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
-            out["sections"] = [
-                {"key": str(d.get("key")), "title": d.get("title") or "",
-                 "type": d.get("type") or ""}
-                for d in plex.library_sections() if d.get("type") in ("show", "movie")]
+        if plex_set_up():
+            with web.Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
+                out["sections"] = [
+                    {"key": str(d.get("key")), "title": d.get("title") or "",
+                     "type": d.get("type") or ""}
+                    for d in plex.library_sections() if d.get("type") in ("show", "movie")]
     except Exception:
         pass
     return out

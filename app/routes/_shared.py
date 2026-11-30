@@ -5,9 +5,11 @@ import os
 import time
 import zoneinfo
 
+from fastapi.responses import JSONResponse
 from fastapi.templating import Jinja2Templates
 
 from .. import auth, cf_access, db, health, recorder
+from ..guides import plex_set_up
 from ..plex import Plex
 from ..version import VERSION
 
@@ -109,7 +111,19 @@ def _int(v, default=0):
 def _plex():
     """The configured server. Use it as a context manager, so the connection
     pool is closed when the request is done rather than when the garbage
-    collector gets round to it."""
+    collector gets round to it. None when Plex is not set up, so a caller that
+    forgot to ask plex_set_up() fails on the spot, not with an empty address."""
+    return plex_or_none()
+
+
+def no_plex_reply():
+    """What a route that needs Plex says when there is none."""
+    return JSONResponse({"ok": False, "error": "Plex is not set up."}, status_code=409)
+
+
+def plex_or_none():
+    if not plex_set_up():
+        return None
     return Plex(db.get_setting("plex_url"), db.get_setting("plex_token"))
 
 

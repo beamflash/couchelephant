@@ -4,6 +4,7 @@ import time
 import traceback
 
 from . import db, expectations, health, language, notify, passes, paths, teamcat, verify
+from .guides import plex_set_up
 from .plex import Plex, PlexError, discover, is_starting
 
 LOGO_DIR = paths.logos_dir()
@@ -1335,6 +1336,8 @@ def check_plex_health(plex: Plex) -> int:
 
 def _attempt_sync() -> tuple[int, str, bool]:
     """One try at a sync. Also says whether the failure was Plex starting."""
+    if not plex_set_up():
+        return 0, "Plex is not set up.", False
     try:
         with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
             return (*_sync_everything(plex), False)

@@ -5,7 +5,8 @@ import urllib.parse
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .. import auth, db, exposure, language, ratelimit
+from .. import auth, exposure, guides, language, ratelimit, tunerbox
+from ..guides import plex_set_up
 from ._shared import ZONES, current_user, page
 from .settings import _save_and_sync, _test_plex
 
@@ -15,7 +16,10 @@ log = logging.getLogger("couchelephant")
 # ---------- first run ----------
 
 def _configured():
-    return bool(db.get_setting("plex_url") and db.get_setting("plex_token"))
+    """Plex is set up, or there is a tuner and a guide source to run on."""
+    if plex_set_up():
+        return True
+    return bool(tunerbox.rows(enabled_only=True) and guides.sources(enabled_only=True))
 
 
 @router.get("/welcome", response_class=HTMLResponse)

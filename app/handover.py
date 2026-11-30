@@ -19,6 +19,7 @@ import zoneinfo
 import httpx
 
 from . import db, folders, ondemand, paths, recorder
+from .guides import plex_set_up
 from .plex import Plex, PlexError
 
 log = logging.getLogger("couchelephant.handover")
@@ -235,7 +236,8 @@ def hand_over(rec) -> None:
         raise HandoverError("The recorded file is missing.")
     # Ask Plex how it numbers this episode: the guide is sometimes one off.
     number = None
-    if k == "shows" and rec["season"] is not None and rec["episode"] is not None:
+    if (plex_set_up() and k == "shows" and rec["season"] is not None
+            and rec["episode"] is not None):
         try:
             with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
                 number = plex.episode_numbering(section, rec["show_title"] or rec["title"],
@@ -350,6 +352,8 @@ def due(now: int) -> list:
     'moving' is in the list for a restart: a move this process is not running
     was cut off, and starts again from the copy check.
     """
+    if not plex_set_up():
+        return []           # no Plex, so the recording stays in our library
     rows = db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
         "AND state IN ('finished', 'moving') ORDER BY ended_at")
@@ -407,7 +411,7 @@ def send_positions(now: int | None = None) -> None:
         "AND position > 60 AND watched_at IS NOT NULL AND watched_at <= ?",
         (now - RESUME_QUIET_SECONDS,))
         if abs((r["position"] or 0) - (r["plex_position"] or 0)) >= 5]
-    if not rows:
+    if not rows or not plex_set_up():
         return
     try:
         with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
@@ -468,7 +472,7 @@ def delete(rec) -> None:
     """
     if rec["state"] == "moving":
         raise HandoverError("This recording is being moved to Plex. Try again in a minute.")
-    if rec["state"] == "in_plex":
+    if rec["state"] == "in_plex" and plex_set_up():
         k = _kind(rec)
         section = (db.get_setting(f"recorder_{k}_section") or "").strip()
         try:

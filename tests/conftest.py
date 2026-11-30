@@ -220,3 +220,13 @@ def no_plex_guard(monkeypatch):
     """Opt in: building a Plex client fails the test."""
     from tests import fake_noplex
     fake_noplex.install(monkeypatch)
+
+
+@pytest.fixture
+def no_plex(no_plex_guard):
+    """A house with no Plex: the settings are empty and the guard is on."""
+    db.set_setting("plex_url", "")
+    db.set_setting("plex_token", "")
+    db.set_setting("recorder_default", "couchelephant")
+    with db.tx() as c:
+        c.execute("DELETE FROM guide_sources WHERE kind = 'plex'")

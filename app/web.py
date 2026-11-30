@@ -373,7 +373,7 @@ async def shutdown():
 
 def _find_tuners():
     """Ask Plex and the network which HDHomeRun boxes there are."""
-    if db.get_setting("plex_url") and db.get_setting("plex_token"):
+    if guides.plex_set_up():
         with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
             tunerbox.discover(plex)
     else:

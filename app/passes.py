@@ -19,6 +19,7 @@ import threading
 import time
 
 from . import db, expectations, language, recorder, smartfilter, teamcat
+from .guides import plex_set_up
 from .plex import Plex, PlexError
 
 # Give a game this much slack before treating it as too late to schedule.
@@ -723,6 +724,8 @@ def _book(plex, p, pick, expectation_id=None):
     """
     prefs = dict(db.unjs(p["prefs"]) or {})
     if pass_recorder(p) != "couchelephant":
+        if plex is None:
+            raise RuntimeError("Plex is not set up, so Plex cannot record this.")
         _schedule(plex, pick, None, "pass", prefs=prefs, pass_id=p["id"],
                   expectation_id=expectation_id)
         return
@@ -820,7 +823,7 @@ def _cancel(recs, grabs) -> int:
     """Cancel these bookings, the one way every cleanup does it. Answers how
     many went. `grabs` need a stored key. Raises CancelFailed."""
     done, failure = 0, None
-    if grabs:
+    if grabs and plex_set_up():
         try:
             with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
                 try:
@@ -1083,6 +1086,9 @@ def change_recorder(pass_id: int) -> tuple[int, list[dict]]:
     if not p:
         return 0, []
     from . import sync  # sync imports this module
+    if not plex_set_up():
+        # Nothing of ours is in Plex to move or to read back.
+        return 0, run_passes()
     with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
         moved = rehome(p, plex)
         sync.sync_recordings(plex)
@@ -1208,7 +1214,7 @@ def run_passes(force_dry_run: bool | None = None) -> list[dict]:
         return results
 
     plex = None
-    if not dry:
+    if not dry and plex_set_up():
         plex = Plex(db.get_setting("plex_url"), db.get_setting("plex_token"))
     try:
         _evaluate(rows, plex, dry, results)
