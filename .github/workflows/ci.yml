@@ -35,6 +35,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Real ffmpeg, so the tests that convert, copy or capture actual video
+      # run here instead of skipping.
+      - name: ffmpeg
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg >/dev/null
+
       - name: Install
         run: pip install --no-cache-dir --break-system-packages -r requirements.txt -r requirements-dev.txt
 
