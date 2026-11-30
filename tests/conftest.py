@@ -93,7 +93,8 @@ def clean_db(plex_url):
     tunerbox.STATUS_TTL = tunerbox.STATUS_FAIL_TTL = 0
     for name in ("COUCHELEPHANT_RECORDINGS", "COUCHELEPHANT_LIBRARY"):
         shutil.rmtree(os.environ[name], ignore_errors=True)
-        os.makedirs(os.environ[name])
+        # A thread of the last test (a folder rescan) may make it again.
+        os.makedirs(os.environ[name], exist_ok=True)
     db.init()
     conn = db.connect()
     # Order would otherwise matter, and a new table would break the wipe the
