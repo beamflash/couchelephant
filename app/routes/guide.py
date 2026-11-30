@@ -138,7 +138,7 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
     if len(shown) > MAX_VCNS or any(len(v) > MAX_VCN_CHARS for v in shown) \
             or chlimit > MAX_VCNS:
         raise HTTPException(400, "too many channels asked for")
-    csql = ["SELECT vcn, call_sign, logo_path, guide_channel_id, made_by, identifier FROM channels "
+    csql = ["SELECT vcn, call_sign, logo_path, guide_channel_id, guide_link_by, made_by FROM channels "
             "WHERE vcn IS NOT NULL "
             "AND " + shown_ch("channels.")]
     cargs = []

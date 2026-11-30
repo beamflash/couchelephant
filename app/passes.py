@@ -19,7 +19,7 @@ import threading
 import time
 
 from . import db, expectations, health, language, recorder, smartfilter, teamcat
-from .guides import plex_set_up
+from .guides import MOVED_PLEX, plex_set_up
 from .guides.keys import guid_source
 from .plex import Plex, PlexError
 
@@ -44,7 +44,8 @@ _AIRING_SQL = """SELECT a.*, p.title, p.grandparent_title, p.rating_key, p.teams
            LEFT JOIN channels c ON c.vcn = a.channel_vcn
            WHERE a.begins_at BETWEEN ? AND ?
              AND (p.source_id IS NULL OR p.source_id NOT IN
-                  (SELECT id FROM guide_sources WHERE enabled = 0))"""
+                  (SELECT id FROM guide_sources WHERE enabled = 0))
+             AND """ + MOVED_PLEX
 
 
 def _future(extra="", args=(), horizon_days=30, limit=None, program_guid=None,
@@ -285,32 +286,32 @@ def _language_rank(row, preferred: str) -> int:
     return 0 if lang == preferred else (1 if lang is None else 2)
 
 
-def _kind_rank(vcn) -> int:
-    """0 for the kind of tuner the house prefers (a box or a playlist), else 1.
-    Only a tie-breaker between the same station on two kinds."""
-    want = db.get_setting("prefer_kind") or ""
-    if want not in ("hdhr", "iptv"):
-        return 0
-    row = db.one("SELECT made_by FROM channels WHERE vcn = ?", (vcn,))
-    kind = "iptv" if row and row["made_by"] == "m3u" else "hdhr"
-    return 0 if kind == want else 1
-
-
 def _same_station(airings: list) -> list:
     """Drop the extra rows of one station carried on a box and a playlist: the
     channels linked to the same guide channel are one game, booked on the kind
-    the house prefers (the lower number when it has no preference)."""
+    wanted. A channel's own `prefer` is read first, then the house's
+    prefer_kind; with neither, the lower number."""
     vcns = {a["channel_vcn"] for a in airings}
     if len(vcns) < 2:
         return airings
     marks = ",".join("?" * len(vcns))
-    link = {r["vcn"]: r["guide_channel_id"] for r in db.query(
-        f"SELECT vcn, guide_channel_id FROM channels WHERE guide_channel_id IS NOT NULL "
-        f"AND vcn IN ({marks})", tuple(vcns))}
+    rows = {r["vcn"]: r for r in db.query(
+        f"SELECT vcn, guide_channel_id, made_by, prefer FROM channels "
+        f"WHERE guide_channel_id IS NOT NULL AND vcn IN ({marks})", tuple(vcns))}
+    house = db.get_setting("prefer_kind") or ""
     keep = {}
-    for v in sorted(link, key=lambda v: (_kind_rank(v), _vcn_order(v))):
-        keep.setdefault(link[v], v)
-    drop = {v for v, g in link.items() if keep[g] != v}
+    groups = {}
+    for v in sorted(rows, key=_vcn_order):
+        groups.setdefault(rows[v]["guide_channel_id"], []).append(v)
+    for gid, members in groups.items():
+        want = next((rows[v]["prefer"] for v in members
+                     if rows[v]["prefer"] in ("hdhr", "iptv")), house)
+
+        def rank(v, want=want):
+            kind = "iptv" if rows[v]["made_by"] == "m3u" else "hdhr"
+            return 0 if want not in ("hdhr", "iptv") or kind == want else 1
+        keep[gid] = min(members, key=lambda v: (rank(v), _vcn_order(v)))
+    drop = {v for v, r in rows.items() if keep[r["guide_channel_id"]] != v}
     return [a for a in airings if a["channel_vcn"] not in drop] or airings
 
 
@@ -340,13 +341,17 @@ def choose_airing(airings: list, preferred: str | None = None) -> tuple[dict | N
                   if abs(a["begins_at"] - base["begins_at"]) <= LANGUAGE_WINDOW]
         best = min(_language_rank(a, preferred) for a in usable)
         usable = [a for a in usable if _language_rank(a, preferred) == best]
+    # The same broadcast listed by Plex and by another guide: Plex's own
+    # listing wins a tie, so a Plex pass keeps its game with Plex.
+    def first(a):
+        return (a["begins_at"], not str(a["program_guid"]).startswith("plex://"))
     premieres = [a for a in usable if a["premiere"]]
     if premieres:
-        pick = min(premieres, key=lambda a: a["begins_at"])
+        pick = min(premieres, key=first)
         if len(usable) > 1:
             return pick, f"live broadcast (premiere) of {len(usable)} airings"
         return pick, "only airing, flagged premiere"
-    pick = min(usable, key=lambda a: a["begins_at"])
+    pick = min(usable, key=first)
     return pick, ("no airing is flagged premiere; took the earliest of "
                   f"{len(usable)}")
 
@@ -649,16 +654,31 @@ def already_handled(program_guid, read_at: int | None = None,
            LIMIT 1""", (*guids, *extra))
     if hit:
         return f"Plex already has it ({hit['status']})"
-    # A channel moved off Plex can hold a Plex booking the new guide could not
-    # match. Another guide's listing of the same slot must not book it again.
+    # Another guide's listing of a slot Plex holds, or a Plex listing of a
+    # slot we hold, is the same broadcast under a different programme guid.
+    # Plex's booking counts only while Plex still lists it (the same test as
+    # above), never because we once wrote it down.
+    ch = ((channel,) if channel else ())
     moved = db.one(
         """SELECT 1 FROM our_grabs o JOIN airings a ON a.channel_vcn = o.channel_vcn
            AND ABS(a.begins_at - o.begins_at) <= 300
+           LEFT JOIN plex_subscriptions s ON s.key = o.subscription
            WHERE a.program_guid IN (""" + marks + """) AND a.program_guid NOT LIKE 'plex://%'
-             AND o.program_guid LIKE 'plex://%'""" + on + """ LIMIT 1""",
-        (*guids, *((channel,) if channel else ())))
+             AND o.program_guid LIKE 'plex://%'
+             AND (s.key IS NOT NULL OR o.created_at >= ?)""" + on + """ LIMIT 1""",
+        (*guids, read_at, *ch))
     if moved:
         return "already booked in Plex"
+    ours = db.one(
+        """SELECT 1 FROM recordings r JOIN airings a ON a.channel_vcn = r.channel_vcn
+           AND ABS(a.begins_at - r.begins_at) <= 300
+           WHERE a.program_guid IN (""" + marks + """) AND a.program_guid LIKE 'plex://%'
+             AND r.kind = 'recording' AND r.state != 'failed'
+             AND (r.program_guid IS NULL OR r.program_guid NOT LIKE 'plex://%')"""
+        + (" AND r.channel_vcn = ?" if channel else "") + " LIMIT 1",
+        (*guids, *ch))
+    if ours:
+        return "CouchElephant is recording it"
     return None
 
 

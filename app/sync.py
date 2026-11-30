@@ -1165,13 +1165,19 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
     guide, which carries better data than the tuner's channel mapping."""
     now = _now()
     n = 0
+    freed = set()
+    dvrs = plex.dvrs()
     with db.tx() as c:
-        for dvr in plex.dvrs():
+        for dvr in dvrs:
             for dev in (dvr.get("Device") or []):
                 for ch in (dev.get("ChannelMapping") or []):
                     vcn = ch.get("deviceIdentifier")
                     if not vcn:
                         continue
+                    # Plex takes a number a playlist holds: Plex's wins (a
+                    # number cannot move), and the playlist's entry is
+                    # renumbered below.
+                    freed |= _free_playlist_number(c, vcn)
                     c.execute(
                         "INSERT INTO channels (vcn, identifier, updated_at) VALUES (?,?,?) "
                         "ON CONFLICT(vcn) DO UPDATE SET made_by=NULL, "
@@ -1185,7 +1191,36 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
         if n:
             c.execute("UPDATE channels SET hidden = 1 WHERE made_by = 'tuner' "
                       "AND identifier IS NULL")
+    for pid in sorted(freed):
+        _renumber_playlist(pid)
     return n
+
+
+def _free_playlist_number(c, vcn) -> set:
+    """A playlist channel row sits on a number Plex now maps: let go of it so
+    the Plex row starts clean. Answers the playlists to renumber."""
+    row = c.execute("SELECT 1 FROM channels WHERE vcn = ? AND made_by = 'm3u'", (vcn,)).fetchone()
+    if not row:
+        return set()
+    pids = {r[0] for r in c.execute(
+        "SELECT playlist_id FROM playlist_channels WHERE vcn = ?", (vcn,))}
+    c.execute("UPDATE playlist_channels SET vcn = NULL, number_clash = 1 WHERE vcn = ?", (vcn,))
+    c.execute("DELETE FROM airings WHERE channel_vcn = ? AND program_guid NOT LIKE 'plex://%'",
+              (vcn,))
+    c.execute("DELETE FROM channels WHERE vcn = ?", (vcn,))
+    return pids
+
+
+def _renumber_playlist(pid) -> None:
+    """Give the entries that lost their number a new one, and keep the mark."""
+    from . import playlist
+    clashed = [r["id"] for r in db.query(
+        "SELECT id FROM playlist_channels WHERE playlist_id = ? AND vcn IS NULL", (pid,))]
+    playlist.assign_numbers(pid)
+    playlist._write_channels(pid)
+    with db.tx() as c:
+        for i in clashed:
+            c.execute("UPDATE playlist_channels SET number_clash = 1 WHERE id = ?", (i,))
 
 
 KEEP_HISTORY_DAYS = 60

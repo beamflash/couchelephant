@@ -43,13 +43,21 @@ def shown_ch(alias: str = "") -> str:
 HIDDEN_CH = ("(a.channel_vcn IS NULL OR a.channel_vcn NOT IN "
              "(SELECT channels.vcn FROM channels WHERE COALESCE(channels.hidden, 0) = 1 OR "
              + dead_ch("channels.") + "))")
-SHOWN = HIDDEN_OFF + " AND " + HIDDEN_CH
+# A channel the person linked to another guide is no longer Plex's: Plex's own
+# listings of it stay in the table (Plex's sync owns them) but are not shown or
+# booked. Add to a query that joins airings as a.
+MOVED_PLEX = ("NOT (a.program_guid LIKE 'plex://%' AND a.channel_vcn IN (SELECT vcn "
+              "FROM channels WHERE guide_link_by = 'user' AND guide_channel_id IS NOT NULL))")
+SHOWN = HIDDEN_OFF + " AND " + HIDDEN_CH + " AND " + MOVED_PLEX
 
 
 def plex_guided(ch) -> bool:
-    """A channel Plex maps: a Plex house, a row Plex gave its own key, and not
-    a playlist's. Everything else is CouchElephant's."""
-    return bool(plex_set_up() and ch["made_by"] != "m3u" and ch["identifier"])
+    """A channel Plex guides: a Plex house, not a playlist's row, and not one
+    the person linked to another guide. No Plex key is needed: a row Plex
+    maps without one is still Plex's. Everything else is CouchElephant's."""
+    if not plex_set_up() or ch["made_by"] == "m3u":
+        return False
+    return not (ch["guide_link_by"] == "user" and ch["guide_channel_id"])
 
 
 def no_guide(ch) -> bool:
@@ -125,6 +133,11 @@ def _run_row(row, now: int, wait: int):
                        now + wait, row["id"]))
     except Exception:
         log.exception("could not record the run of guide source %s", row["name"])
+    try:
+        from . import linking
+        linking.retry_moves()
+    except Exception:
+        log.exception("could not settle the channels moved off Plex")
     return bool(ok), detail
 
 

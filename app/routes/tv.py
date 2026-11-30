@@ -807,7 +807,7 @@ def tv_guide(request: Request, hours: int = GUIDE_HOURS, tab: str = ""):
     stars = guide_routes.favorite_vcns()
     skip = _unwatchable()
     booked = _booked_slots(now)
-    chans = db.query("SELECT vcn, call_sign, title, logo_path, guide_channel_id, made_by, identifier "
+    chans = db.query("SELECT vcn, call_sign, title, logo_path, guide_channel_id, guide_link_by, made_by "
                      "FROM channels WHERE " + shown_ch("channels."))
     rows = db.query(
         """SELECT a.id, a.channel_vcn, a.begins_at, a.ends_at, a.premiere,

@@ -26,39 +26,75 @@ def set_link(vcn: str, guide_channel_id: int | None) -> dict:
     are rebooked with CouchElephant (decision 2). Answers the counts."""
     with db.tx() as c:
         ch = c.execute("SELECT * FROM channels WHERE vcn = ?", (vcn,)).fetchone()
-        was_plex = bool(ch) and plex_guided(ch) and not ch["guide_channel_id"]
+        was_plex = bool(ch) and plex_guided(ch)
         c.execute("UPDATE channels SET guide_channel_id = ?, guide_link_by = 'user' "
                   "WHERE vcn = ?", (guide_channel_id, vcn))
         src = c.execute("SELECT s.id, s.kind FROM guide_channels g JOIN guide_sources s "
                         "ON s.id = g.source_id WHERE g.id = ?",
                         (guide_channel_id,)).fetchone() if guide_channel_id else None
     if not (was_plex and src and src["kind"] != "plex"):
-        return {"rebooked": 0, "kept": 0}
+        return {"rebooked": 0, "waiting": 0}
     # The new guide's airings for this channel are only written when its
-    # source runs, so run it now. Busy or failing, nothing is cancelled that
-    # cannot be matched below.
+    # source runs, so run it now. If a run is already going, the move waits
+    # for the next guide run; nothing is called unmatched meanwhile.
     from . import Busy, refresh
+    _pending(vcn, add=True)
     try:
-        refresh(src["id"])
+        refresh(src["id"])          # a finished run retries every pending move
     except Busy:
-        pass
+        return {"rebooked": 0, "waiting": 1}
     except Exception as e:  # noqa: BLE001
         log.warning("guide source %s could not be run for a link (%s)", src["id"],
                     type(e).__name__)
-    return rebook_off_plex(vcn)
+        retry_moves()
+    return {"rebooked": 1, "waiting": 0}
+
+
+# Channels the person moved off Plex whose Plex bookings are not all settled.
+_PENDING = "moves_off_plex_pending"
+_LOG = "moves_off_plex_log"
+
+
+def _pending(vcn, add=False) -> list:
+    now = [v for v in (db.unjs(db.get_setting(_PENDING), []) or [])]
+    if add and vcn not in now:
+        now.append(vcn)
+    elif not add and vcn in now:
+        now.remove(vcn)
+    else:
+        return now
+    db.set_setting(_PENDING, db.js(now))
+    return now
+
+
+def retry_moves() -> None:
+    """After a guide run: settle every moved channel's remaining Plex
+    bookings. A channel leaves the list once nothing is left waiting."""
+    for vcn in list(db.unjs(db.get_setting(_PENDING), []) or []):
+        try:
+            rebook_off_plex(vcn)
+        except Exception as e:  # noqa: BLE001
+            log.warning("a move off Plex could not be settled (%s)", type(e).__name__)
 
 
 def rebook_off_plex(vcn: str) -> dict:
-    """Move this channel's future Plex bookings to CouchElephant. A booking is
-    cancelled in Plex only once the new guide lists the same broadcast and
-    ours is booked; one with no match stays with Plex, and `kept` counts it."""
+    """Move this channel's future Plex bookings to CouchElephant. Ours is
+    booked first and Plex's is dropped second, so a failure part way never
+    leaves the broadcast unrecorded. A booking with no match in the new guide
+    yet stays with Plex (`unmatched`); one Plex would not answer for stays
+    too (`held`). Both are tried again on the next guide run."""
     from .. import passes, recorder
     from ..plex import Plex
     now = int(time.time())
+    here = db.one("SELECT guide_channel_id g, guide_link_by b FROM channels WHERE vcn = ?",
+                  (vcn,))
+    if not (here and here["g"] and here["b"] == "user"):
+        _pending(vcn)           # moved back or gone: nothing to settle
+        return {"moved": 0, "unmatched": 0, "held": 0}
     grabs = db.query("SELECT * FROM our_grabs WHERE channel_vcn = ? AND begins_at > ? "
                      "AND subscription IS NOT NULL AND subscription != ''",
                      (vcn, now + passes.LEAD_SECONDS))
-    done = kept = 0
+    moved = unmatched = held = 0
     plex = None
     try:
         for g in grabs:
@@ -69,50 +105,92 @@ def rebook_off_plex(vcn: str) -> dict:
                 "AND ABS(a.begins_at - ?) <= ? AND COALESCE(a.drm, 0) = 0 "
                 "ORDER BY ABS(a.begins_at - ?) LIMIT 1",
                 (vcn, g["begins_at"], SLOT_SLACK, g["begins_at"]))
-            if not row or recorder.why_unavailable():
-                kept += 1
+            if not row:
+                unmatched += 1
                 continue
-            if plex is None:
-                plex = Plex(db.get_setting("plex_url"), db.get_setting("plex_token"))
+            if recorder.why_unavailable():
+                held += 1
+                continue
+            had = recorder.booked(row)
             try:
+                rec_id = recorder.book(row, g["source"] or "manual", pass_id=g["pass_id"],
+                                       pass_uid=g["pass_uid"])
+            except Exception as e:  # noqa: BLE001
+                log.warning("a move off Plex could not book (%s)", type(e).__name__)
+                held += 1
+                continue
+            try:
+                if plex is None:
+                    plex = Plex(db.get_setting("plex_url"), db.get_setting("plex_token"))
                 plex.delete_subscription(g["subscription"])
             except Exception as e:  # noqa: BLE001
-                # Already gone from Plex is as good as cancelled.
+                # Already gone is as good as cancelled. Anything else: ask
+                # Plex whether it still holds the booking before choosing.
                 if getattr(e, "status", None) != 404:
-                    log.warning("a Plex booking could not be cancelled for a move (%s)",
-                                type(e).__name__)
-                    kept += 1
-                    continue
+                    still = None
+                    try:
+                        if plex is None:
+                            plex = Plex(db.get_setting("plex_url"),
+                                        db.get_setting("plex_token"))
+                        still = plex.subscription_exists(g["subscription"])
+                    except Exception:  # noqa: BLE001
+                        still = None
+                    if still is not False:
+                        if not had:
+                            recorder.cancel(rec_id)
+                        held += 1
+                        continue
             passes.forget(g["airing_id"])
-            recorder.book(row, g["source"] or "manual", pass_id=g["pass_id"],
-                          pass_uid=g["pass_uid"])
-            done += 1
+            moved += 1
     finally:
         if plex is not None:
             plex.close()
-    _notice(vcn, done, kept, now)
-    return {"rebooked": done, "kept": kept}
+    if unmatched or held:
+        _pending(vcn, add=True)
+    else:
+        _pending(vcn)
+    _notice(vcn, moved, unmatched, held, now)
+    return {"moved": moved, "unmatched": unmatched, "held": held}
 
 
-def _notice(vcn, done, kept, now) -> None:
-    """Tell the person what the move did. Stays until they dismiss it."""
+def _notice(vcn, moved, unmatched, held, now) -> None:
+    """Tell the person what the moves did, every channel in one notice. It
+    stays until they dismiss it; a move after that starts a fresh one."""
     from .. import health
-    if not (done or kept):
+    old = db.one("SELECT dismissed_at, resolved_at FROM notices WHERE code = ?",
+                 ("rebooked_off_plex",))
+    fresh = not old or old["dismissed_at"] or old["resolved_at"]
+    log_ = {} if fresh else (db.unjs(db.get_setting(_LOG), {}) or {})
+    prev = log_.get(vcn, {})
+    log_[vcn] = {"moved": prev.get("moved", 0) + moved, "unmatched": unmatched, "held": held}
+    if not (log_[vcn]["moved"] or unmatched or held):
+        log_.pop(vcn)
+    db.set_setting(_LOG, db.js(log_))
+    if not log_:
         return
-    name = (db.one("SELECT COALESCE(title, call_sign, vcn) n FROM channels WHERE vcn = ?",
-                   (vcn,)) or {"n": vcn})["n"]
-    bits = []
-    if done:
-        bits.append(f"{done} upcoming recording{'s' if done != 1 else ''} moved from "
-                    "Plex to CouchElephant")
-    if kept:
-        bits.append(f"{kept} could not be matched in the new guide and "
-                    f"{'stay' if kept != 1 else 'stays'} with Plex")
+    lines = []
+    for v, e in log_.items():
+        row = db.one("SELECT COALESCE(title, call_sign, vcn) n FROM channels WHERE vcn = ?", (v,))
+        bits = []
+        if e["moved"]:
+            bits.append(f"{e['moved']} upcoming recording{'s' if e['moved'] != 1 else ''} "
+                        "moved from Plex to CouchElephant")
+        if e["unmatched"]:
+            bits.append(f"{e['unmatched']} not in the new guide yet, left with Plex "
+                        "and tried again at each guide refresh")
+        if e["held"]:
+            bits.append(f"{e['held']} left with Plex because Plex could not be reached "
+                        "or CouchElephant could not book it, tried again at each guide refresh")
+        name = (row["n"] if row else "") or ""
+        label = name if name.startswith(v) else f"{v} {name}".strip()
+        lines.append(f"{label}: " + ", ".join(bits))
+    with db.tx() as c:
+        c.execute("UPDATE notices SET dismissed_at = NULL WHERE code = 'rebooked_off_plex'")
     health.record([{
         "code": "rebooked_off_plex", "severity": health.TIP,
-        "title": f"{name} now takes its guide from another source",
-        "detail": "; ".join(bits).capitalize() + ".",
-        "hint": "CouchElephant records this channel from now on.",
+        "title": "Channels moved off the Plex guide",
+        "detail": "; ".join(lines) + ".",
+        "hint": "CouchElephant records a moved channel from now on.",
     }], now, owns=frozenset(("rebooked_off_plex",)))
 
 

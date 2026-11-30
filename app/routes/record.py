@@ -474,16 +474,34 @@ MANUAL_MAX_SECONDS = 12 * 3600
 MANUAL_PAST_SLACK = 60
 
 
-def _when(text: str) -> int | None:
+MANUAL_MAX_AHEAD = 30 * 86400
+_EPOCH_CAP = 4102444800     # 2100: past it a number is a typo
+
+
+def _when(text: str) -> int:
     """Epoch seconds, or a browser's date-and-time box ("2026-12-01T20:00") in
-    the house's own zone."""
+    the house's own zone. A time that names another offset is refused, never
+    quietly moved. Raises ValueError with the words for the person."""
     text = (text or "").strip()
     if text.isascii() and text.isdigit():
+        if len(text) > 11 or int(text) > _EPOCH_CAP:
+            raise ValueError("That time is too far away.")
         return int(text)
     try:
-        return int(datetime.datetime.fromisoformat(text).replace(tzinfo=tz()).timestamp())
-    except ValueError:
-        return None
+        when = datetime.datetime.fromisoformat(text)
+        zone = tz()
+        if when.tzinfo is not None:
+            here = when.astimezone(zone)
+            if here.utcoffset() != when.utcoffset():
+                raise ValueError("That time is in a different time zone than this house.")
+            return int(when.timestamp())
+        return int(when.replace(tzinfo=zone).timestamp())
+    except (OverflowError, OSError):
+        raise ValueError("That time is out of range.") from None
+    except ValueError as e:
+        if "time zone" in str(e):
+            raise
+        raise ValueError("Give the start and the end as a date and time.") from None
 
 
 def _bad(message: str):
@@ -498,17 +516,20 @@ async def api_record_manual(vcn: str = Form(...), starts_at: str = Form(...),
     the guide."""
     if passes.dry_run_on():
         return _bad("Preview mode is on. Turn it off in Settings to record.")
-    start, stop = _when(starts_at), _when(stops_at)
-    if start is None or stop is None:
-        return _bad("Give the start and the end as a date and time.")
+    try:
+        start, stop = _when(starts_at), _when(stops_at)
+    except ValueError as e:
+        return _bad(str(e))
     now = int(time.time())
+    if start > now + MANUAL_MAX_AHEAD:
+        return _bad("That is more than 30 days ahead.")
     if stop <= start:
         return _bad("It has to end after it starts.")
     if stop - start > MANUAL_MAX_SECONDS:
         return _bad("One recording by time can run up to 12 hours.")
     if start < now - MANUAL_PAST_SLACK or stop <= now:
         return _bad("That time has already gone by.")
-    ch = db.one("SELECT vcn, title, call_sign, made_by, identifier, guide_channel_id FROM channels "
+    ch = db.one("SELECT vcn, title, call_sign, made_by, guide_link_by, guide_channel_id FROM channels "
                 "WHERE vcn = ? AND " + shown_ch("channels."), (vcn.strip(),))
     if not ch:
         return _bad("No such channel.")

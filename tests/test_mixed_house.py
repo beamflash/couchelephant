@@ -96,7 +96,7 @@ def test_relinking_a_plex_channel_rebooks_with_ce_and_posts_a_notice(
     assert rec["program_guid"].startswith("xmltv:")
     note = [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"]
     assert len(note) == 1 and "1 " in note[0]["detail"]
-    assert "kqcc" not in note[0]["detail"].lower() and "/" not in note[0]["detail"]
+    assert "/" not in note[0]["detail"] and ".xml" not in note[0]["detail"]
 
 
 def test_a_booking_with_no_match_in_the_new_guide_stays_with_plex(
@@ -113,10 +113,27 @@ def test_a_booking_with_no_match_in_the_new_guide_stays_with_plex(
     assert passes.already_handled(row["program_guid"], 0, None)
 
 
-def test_plex_guide_channels_behave_as_today(synced, tuner):
+def test_plex_guide_channels_behave_as_today(client, synced, tuner):
     row = db.one("SELECT a.*, p.title FROM airings a JOIN programs p ON "
                  "p.guid = a.program_guid WHERE a.channel_vcn = '5.1' LIMIT 1")
     assert passes.plex_can_record(row) is True
+    fut = db.one("SELECT a.id FROM airings a WHERE a.begins_at > ? AND COALESCE(a.drm, 0) = 0 "
+                 "ORDER BY a.begins_at LIMIT 1", (NOW,))
+    # The guide: Plex rows only, none of them "No guide".
+    g = client.get("/api/grid", params={"start": NOW - 86400, "end": NOW + 5 * 86400}).json()
+    assert g["airings"] and not any(c["no_guide"] for c in g["channels"])
+    # Booking options still come from Plex.
+    opts = client.get("/api/record/options", params={"airing_id": fut["id"]})
+    assert opts.status_code == 200 and opts.json(), opts.text
+    # A pass still books through Plex.
+    with db.tx() as c:
+        c.execute("INSERT INTO passes (kind, team_id, team_name, enabled, created_at) "
+                  "VALUES ('team', 236, 'Kansas City Chiefs', 1, ?)", (NOW,))
+    before = len(fake_plex.STATE.created)
+    out = passes.run_passes()
+    assert [d["action"] for d in out] == ["scheduled"]
+    assert len(fake_plex.STATE.created) == before + 1
+    assert db.one("SELECT COUNT(*) c FROM recordings")["c"] == 0
 
 
 # ---- a playlist in a Plex house ----
@@ -215,8 +232,8 @@ def test_a_manual_recording_refuses_nonsense(client, no_plex, tuner):
 
 def test_a_manual_recording_is_refused_for_a_plex_guide_channel(client, synced, tuner):
     r = _manual(client)
-    assert r.status_code == 400
-    assert "Plex" not in r.text or "plex" in r.text.lower()
+    assert r.status_code == 400 and r.json()["ok"] is False
+    assert "Plex records this channel" in r.json()["error"]
     assert db.one("SELECT COUNT(*) c FROM recordings")["c"] == 0
 
 
@@ -300,3 +317,303 @@ def test_prefer_kind_picks_the_box_when_asked(no_plex, tuner):
         _pass(mode)
         passes.run_passes()
         assert _booked_vcns() == ["5.1"], mode
+
+
+# ======== Fix round 1 ========
+
+from app.plex import PlexError  # noqa: E402
+
+
+def _vcn_row(vcn, made_by=None, identifier=None):
+    with db.tx() as c:
+        c.execute("INSERT OR REPLACE INTO channels (vcn, call_sign, title, made_by, identifier) "
+                  "VALUES (?, 'KXYZ', 'KXYZ', ?, ?)", (vcn, made_by, identifier))
+
+
+# ---- A: Plex-guided does not depend on a key ----
+
+def test_a_keyless_plex_row_and_a_tuner_row_in_a_plex_house_are_plex_guided(
+        client, synced, tuner, tmp_path):
+    _vcn_row("21.1", None, None)            # Plex maps it, no key
+    _vcn_row("22.1", "tuner", None)         # a box row in a Plex house
+    g = client.get("/api/grid", params={"start": NOW, "end": NOW + H}).json()
+    mine = {c["vcn"]: c for c in g["channels"] if c["vcn"] in ("21.1", "22.1")}
+    assert set(mine) == {"21.1", "22.1"} and not any(c["no_guide"] for c in mine.values())
+    # Not auto-linked even when a guide names them.
+    with db.tx() as c:
+        c.execute("UPDATE channels SET title = 'KQCCDT', call_sign = 'KQCCDT' "
+                  "WHERE vcn IN ('21.1', '22.1')")
+    _add_xmltv(client, tmp_path)
+    assert db.one("SELECT COUNT(*) c FROM channels WHERE guide_channel_id IS NOT NULL")["c"] == 0
+    for v in ("21.1", "22.1"):
+        r = _manual(client, vcn=v)
+        assert r.status_code == 400 and "Plex records this channel" in r.json()["error"]
+
+
+def test_a_channel_the_person_linked_is_not_plex_guided(client, synced, tuner, tmp_path):
+    _add_xmltv(client, tmp_path)
+    gid = db.one("SELECT id FROM guide_channels WHERE ext_id = 'kqcc.us'")["id"]
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    g = client.get("/api/grid", params={"start": NOW, "end": NOW + H}).json()
+    assert [c for c in g["channels"] if c["vcn"] == "5.1"][0]["no_guide"] is False
+    assert _manual(client, vcn="5.1").status_code == 200
+
+
+# ---- B: book with CouchElephant first, then let Plex go ----
+
+def _moved_setup(client, tmp_path, at=None, with_sub=True):
+    _add_xmltv(client, tmp_path)
+    gid = db.one("SELECT id FROM guide_channels WHERE ext_id = 'kqcc.us'")["id"]
+    _grab(at=at)
+    if with_sub:
+        fake_plex.STATE.subscriptions["sub-1"] = {"key": "sub-1"}
+    fake_plex.STATE.deleted.clear()
+    return gid
+
+
+def test_a_failed_ce_booking_leaves_the_plex_booking(client, synced, tuner, tmp_path, monkeypatch):
+    gid = _moved_setup(client, tmp_path)
+
+    def boom(*a, **k):
+        raise RuntimeError("disk full")
+    monkeypatch.setattr(recorder, "book", boom)
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert fake_plex.STATE.deleted == [] and "sub-1" in fake_plex.STATE.subscriptions
+    assert db.one("SELECT COUNT(*) c FROM our_grabs")["c"] == 1
+    assert db.one("SELECT COUNT(*) c FROM recordings")["c"] == 0
+
+
+def test_a_plex_delete_that_times_out_after_acting_keeps_one_booking(
+        client, synced, tuner, tmp_path, monkeypatch):
+    gid = _moved_setup(client, tmp_path)
+    from app.plex import Plex
+    real = Plex.delete_subscription
+
+    def acts_then_times_out(self, key):
+        real(self, key)
+        raise PlexError("timed out", None)
+    monkeypatch.setattr(Plex, "delete_subscription", acts_then_times_out)
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert "sub-1" not in fake_plex.STATE.subscriptions
+    assert db.one("SELECT COUNT(*) c FROM recordings WHERE kind = 'recording'")["c"] == 1
+    assert db.one("SELECT COUNT(*) c FROM our_grabs")["c"] == 0
+
+
+def test_a_plex_delete_that_fails_without_acting_undoes_ours(
+        client, synced, tuner, tmp_path, monkeypatch):
+    gid = _moved_setup(client, tmp_path)
+    from app.plex import Plex
+
+    def refuses(self, key):
+        raise PlexError("unreachable", None)
+    monkeypatch.setattr(Plex, "delete_subscription", refuses)
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert "sub-1" in fake_plex.STATE.subscriptions
+    assert db.one("SELECT COUNT(*) c FROM recordings WHERE kind = 'recording'")["c"] == 0
+    assert db.one("SELECT COUNT(*) c FROM our_grabs")["c"] == 1
+    note = [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"][0]
+    assert "could not be reached" in note["detail"] or "did not answer" in note["detail"]
+
+
+# ---- C: a kept booking Plex dropped is not "booked" ----
+
+def test_a_kept_booking_plex_dropped_is_booked_by_ce_on_the_next_pass(
+        client, synced, tuner, tmp_path):
+    _add_xmltv(client, tmp_path)
+    gid = db.one("SELECT id FROM guide_channels WHERE ext_id = 'kqcc.us'")["id"]
+    _grab(at=NOW + 5 * H)
+    with db.tx() as c:
+        c.execute("UPDATE our_grabs SET created_at = 0")      # an old note
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert db.one("SELECT COUNT(*) c FROM our_grabs")["c"] == 1     # kept: unmatched
+    row = _airing("late", "xmltv:9:late", "5.1", NOW + 5 * H, title="Late", show="Late")
+    # Plex still lists it: handled.
+    with db.tx() as c:
+        c.execute("INSERT OR REPLACE INTO plex_subscriptions (key, title) VALUES ('sub-1', 'x')")
+    assert passes.already_handled(row["program_guid"], 10)
+    # Plex dropped it: not handled, and a pass books it with CouchElephant.
+    with db.tx() as c:
+        c.execute("DELETE FROM plex_subscriptions WHERE key = 'sub-1'")
+    assert not passes.already_handled(row["program_guid"], 10)
+    with db.tx() as c:
+        c.execute("UPDATE programs SET rating_key = 'series-late' WHERE guid = 'xmltv:9:late'")
+        c.execute("INSERT INTO passes (kind, series_title, series_guid, uid, recorder, "
+                  "enabled, created_at) VALUES ('series', 'Late', 'Late', 'u-l', "
+                  "'couchelephant', 1, 0)")
+    out = passes.run_passes()
+    assert "scheduled" in [d["action"] for d in out]
+
+
+# ---- D: honest counts, a busy guide, retries ----
+
+def _note():
+    return [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"][0]
+
+
+def test_unmatched_and_unreachable_are_told_apart(client, synced, tuner, tmp_path, monkeypatch):
+    gid = _moved_setup(client, tmp_path, at=NOW + 5 * H)          # no match in the guide
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert "not in the new guide yet" in _note()["detail"]
+    assert "could not be reached" not in _note()["detail"]
+
+
+def test_a_busy_guide_defers_the_move_to_the_next_guide_run(client, synced, tuner, tmp_path):
+    gid = _moved_setup(client, tmp_path)
+    src = db.one("SELECT source_id s FROM guide_channels WHERE id = ?", (gid,))["s"]
+    assert guides.RUN_LOCK.acquire(blocking=False)
+    try:
+        client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    finally:
+        guides.RUN_LOCK.release()
+    # Nothing moved, nothing called unmatched.
+    assert db.one("SELECT COUNT(*) c FROM our_grabs")["c"] == 1
+    assert not [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"
+                and "not in the new guide" in n["detail"]]
+    guides.refresh(src)
+    assert db.one("SELECT COUNT(*) c FROM our_grabs")["c"] == 0
+    assert db.one("SELECT COUNT(*) c FROM recordings WHERE kind = 'recording'")["c"] == 1
+
+
+def test_a_kept_booking_is_retried_until_the_guide_lists_it(client, synced, tuner, tmp_path):
+    at = NOW + 5 * H
+    gid = _moved_setup(client, tmp_path, at=at)
+    src = db.one("SELECT source_id s FROM guide_channels WHERE id = ?", (gid,))["s"]
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert db.one("SELECT COUNT(*) c FROM our_grabs")["c"] == 1
+    fx.write(str(tmp_path / "g.xml"), fx.channel("kqcc.us", "KQCCDT")
+             + fx.programme("kqcc.us", at, at + H, "Quiz Night"))
+    guides.refresh(src)
+    assert db.one("SELECT COUNT(*) c FROM our_grabs")["c"] == 0
+    assert db.one("SELECT COUNT(*) c FROM recordings WHERE kind = 'recording'")["c"] == 1
+
+
+# ---- E: a moved channel hides its Plex listings ----
+
+def test_a_moved_channel_hides_its_plex_listings_and_blocks_a_slot_if_moved_back(
+        client, synced, tuner, tmp_path):
+    _add_xmltv(client, tmp_path)
+    gid = db.one("SELECT id FROM guide_channels WHERE ext_id = 'kqcc.us'")["id"]
+    plex_air = db.one("SELECT * FROM airings WHERE channel_vcn = '5.1' AND "
+                      "program_guid LIKE 'plex://%' AND begins_at > ? LIMIT 1", (NOW,))
+    assert plex_air
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    g = client.get("/api/grid", params={"start": NOW - 86400, "end": NOW + 30 * 86400}).json()
+    ids = {a["id"] for a in g["airings"] if a["vcn"] == "5.1"}
+    assert plex_air["id"] not in ids and ids                   # the new guide's are there
+    assert plex_air["id"] not in {a["id"] for a in passes.candidate_airings(None, 30, "Kansas City Chiefs")}
+    assert db.one("SELECT COUNT(*) c FROM airings WHERE id = ?", (plex_air["id"],))["c"] == 1
+    # CouchElephant holds a slot, and the person moves the channel back.
+    xml_air = db.one("SELECT a.*, p.title, p.grandparent_title, p.rating_key, p.teams FROM airings a "
+                     "JOIN programs p ON p.guid = a.program_guid WHERE a.channel_vcn = '5.1' "
+                     "AND a.program_guid LIKE 'xmltv:%' LIMIT 1")
+    recorder.book(xml_air, "manual")
+    client.post("/api/channels/5.1", data={"guide_channel_id": ""})
+    assert db.one("SELECT guide_channel_id g FROM channels WHERE vcn = '5.1'")["g"] is None
+    slot = _airing("slotted", "plex://slot", "5.1", xml_air["begins_at"], title="Quiz Night")
+    assert passes.already_handled(slot["program_guid"], 0)
+
+
+# ---- F: manual times ----
+
+def test_manual_times_are_checked_strictly(client, no_plex, tuner):
+    _bare_channel()
+    db.set_setting("timezone", "UTC")
+    soon = time.strftime("%Y-%m-%dT%H:%M", time.gmtime(NOW + H))
+    later = time.strftime("%Y-%m-%dT%H:%M", time.gmtime(NOW + 2 * H))
+    ok = client.post("/api/record/manual", data={
+        "vcn": "5.1", "starts_at": soon + "+00:00", "stops_at": later + "+00:00"})
+    assert ok.status_code == 200, ok.text
+    for bad in ({"starts_at": soon + "+05:00", "stops_at": later + "+05:00"},
+                {"starts_at": "9" * 400, "stops_at": "9" * 401},
+                {"starts_at": "99999999999999", "stops_at": "99999999999999999"},
+                {"starts_at": str(NOW + 31 * 86400), "stops_at": str(NOW + 31 * 86400 + H)},
+                {"starts_at": "0001-01-01T00:00", "stops_at": "9999-12-31T23:59"}):
+        r = client.post("/api/record/manual", data={"vcn": "5.1", **bad})
+        assert r.status_code == 400 and r.json()["ok"] is False, (bad, r.status_code)
+
+
+# ---- G: notices add up ----
+
+def test_two_moves_share_one_notice_and_a_new_one_returns_after_dismissal(
+        client, synced, tuner, tmp_path):
+    gid = _moved_setup(client, tmp_path)
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    _vcn_row("9.1", None, "id-9-1")
+    with db.tx() as c:
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name) "
+                  "SELECT source_id, 'other.us', 'Other' FROM guide_channels WHERE id = ?", (gid,))
+    gid2 = db.one("SELECT id FROM guide_channels WHERE ext_id = 'other.us'")["id"]
+    _grab(vcn="9.1", at=NOW + 7 * H)
+    with db.tx() as c:
+        c.execute("UPDATE our_grabs SET airing_id = 'pg2', subscription = 'sub-2' "
+                  "WHERE channel_vcn = '9.1'")
+    client.post("/api/channels/9.1", data={"guide_channel_id": str(gid2)})
+    d = _note()["detail"]
+    assert "5.1" in d and "9.1" in d
+    client.post("/api/notices/rebooked_off_plex/dismiss")
+    assert not [n for n in health.open_notices() if n["code"] == "rebooked_off_plex"]
+    _grab(vcn="5.1", at=NOW + 9 * H, key="sub-3")
+    with db.tx() as c:
+        c.execute("UPDATE our_grabs SET airing_id = 'pg3' WHERE subscription = 'sub-3'")
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    client.post("/api/channels/5.1", data={"guide_channel_id": ""})
+    client.post("/api/channels/5.1", data={"guide_channel_id": str(gid)})
+    assert _note()   # shown again
+
+
+# ---- I: the channel's own prefer wins ----
+
+def test_a_channels_own_prefer_beats_the_house_setting(no_plex, tuner):
+    _two_rows()
+    db.set_setting("prefer_kind", "hdhr")
+    with db.tx() as c:
+        c.execute("UPDATE channels SET prefer = 'iptv' WHERE vcn = '5.1'")
+    _pass("one")
+    passes.run_passes()
+    assert _booked_vcns() == ["1000"]
+
+
+# ---- J: new risks ----
+
+def test_a_plex_pass_with_a_playlist_channel_on_the_same_game_books_once_with_plex(
+        client, synced, tuner):
+    game = db.one("SELECT a.*, p.teams, p.title FROM airings a JOIN programs p ON "
+                  "p.guid = a.program_guid WHERE p.teams LIKE '%236%' AND a.begins_at > ? "
+                  "ORDER BY a.begins_at LIMIT 1", (NOW,))
+    gid = _gc()
+    _bare_channel("1000", "m3u")
+    with db.tx() as c:
+        c.execute("UPDATE channels SET guide_channel_id = ? WHERE vcn = '1000'", (gid,))
+    _airing("pl-game", "xmltv:9:game", "1000", game["begins_at"], title=game["title"],
+            show="NFL Football")
+    with db.tx() as c:
+        c.execute("INSERT INTO passes (kind, team_id, team_name, enabled, created_at) "
+                  "VALUES ('team', 236, 'Kansas City Chiefs', 1, ?)", (NOW,))
+    before = len(fake_plex.STATE.created)
+    out = passes.run_passes()
+    assert len(fake_plex.STATE.created) == before + 1, out
+    assert db.one("SELECT COUNT(*) c FROM recordings")["c"] == 0
+
+
+def test_a_plex_mapping_that_takes_a_playlist_number_wins_and_the_playlist_moves(
+        client, synced, tuner):
+    # A playlist holds 77.1 before Plex maps it.
+    with db.tx() as c:
+        c.execute("INSERT INTO playlists (id, name, location, added_at) VALUES (1, 'P', 'x', 0)")
+        c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url, vcn, enabled) "
+                  "VALUES (1, 'k', 'Pone', 'http://x.example/1', '77.1', 1)")
+    from app import playlist
+    playlist._write_channels(1)
+    assert db.one("SELECT made_by m FROM channels WHERE vcn = '77.1'")["m"] == "m3u"
+    fake_plex.CHANNELS["77.1"] = ("KNEW", "77.1 KNEW (NBC)", "id-77-1")
+    try:
+        from app import sync
+        sync.full_sync()
+    finally:
+        fake_plex.CHANNELS.pop("77.1", None)
+    row = db.one("SELECT made_by m, identifier i FROM channels WHERE vcn = '77.1'")
+    assert row["m"] is None and row["i"] == "id-77-1"            # Plex wins the number
+    e = db.one("SELECT vcn, number_clash c FROM playlist_channels WHERE ext_key = 'k'")
+    assert e["vcn"] != "77.1" and e["c"] == 1                    # the playlist moved, marked
+    moved = db.one("SELECT made_by m FROM channels WHERE vcn = ?", (e["vcn"],))
+    assert moved["m"] == "m3u"

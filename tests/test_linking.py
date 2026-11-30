@@ -1,6 +1,16 @@
 """Linking a tuner channel to a guide channel, rule by rule."""
+import pytest
+
 from app import db
 from app.guides import linking
+
+
+@pytest.fixture(autouse=True)
+def _no_plex():
+    """These rules run in a house with no Plex; a Plex house's channels are
+    never linked by a rule (tests/test_mixed_house.py)."""
+    db.set_setting("plex_url", "")
+    db.set_setting("plex_token", "")
 
 
 def _source(kind):
