@@ -113,6 +113,69 @@ def test_a_user_can_unlink_and_it_stays_unlinked():
     assert tuple(_link("4")) == (None, "user")
 
 
+def test_two_xmltv_sources_sharing_an_id_stay_unlinked():
+    g1, g2 = _gc(_source("xmltv"), "dup"), _gc(_source("xmltv"), "dup")
+    assert g1 != g2
+    _ch("5.1", tvg_id="dup")
+    linking.link_all()
+    assert _link("5.1")["g"] is None
+
+
+def test_a_relink_keeps_a_link_after_a_duplicate_appears():
+    x1, x2 = _source("xmltv"), _source("xmltv")
+    g = _gc(x1, "a", name="News 9")
+    _ch("9", title="News 9")
+    linking.link_all()
+    _gc(x2, "b", name="News 9")
+    linking.link_all()
+    assert tuple(_link("9")) == (g, "name")
+
+
+def test_scoped_runs_match_a_full_run():
+    def build():
+        x1, x2 = _source("xmltv"), _source("xmltv")
+        _gc(x1, "a", name="One")
+        _gc(x1, "d", name="Dup")
+        _gc(x2, "e", name="Dup")
+        _gc(x2, "b", name="Two")
+        for v, t in (("1", "One"), ("2", "Two"), ("3", "Dup")):
+            _ch(v, title=t)
+        return x1, x2
+
+    x1, x2 = build()
+    linking.link_all(x1)
+    linking.link_all(x2)
+    scoped = [tuple(_link(v)) for v in "123"]
+    with db.tx() as c:
+        c.execute("UPDATE channels SET guide_channel_id = NULL, guide_link_by = NULL")
+    linking.link_all()
+    assert scoped == [tuple(_link(v)) for v in "123"]
+    assert scoped[2][0] is None
+
+
+def test_a_link_into_a_deleted_source_is_dropped():
+    x = _source("xmltv")
+    _gc(x, "a", name="Gone")
+    _ch("6", title="Gone")
+    linking.link_all()
+    with db.tx() as c:
+        c.execute("DELETE FROM guide_sources WHERE id = ?", (x,))
+    linking.link_all()
+    assert _link("6")["g"] is None
+
+
+def test_a_user_link_to_a_deleted_channel_goes_back_to_automatic():
+    x = _source("xmltv")
+    mine = _gc(x, "m", name="Other")
+    _gc(x, "auto", name="Auto")
+    _ch("4", title="Auto")
+    linking.set_link("4", mine)
+    with db.tx() as c:
+        c.execute("DELETE FROM guide_channels WHERE id = ?", (mine,))
+    linking.link_all()
+    assert _link("4")["b"] == "name"
+
+
 def test_a_stale_automatic_link_is_dropped_when_its_guide_channel_goes():
     x = _source("xmltv")
     g = _gc(x, "a", name="Gone")

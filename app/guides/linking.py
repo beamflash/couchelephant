@@ -19,11 +19,13 @@ def set_link(vcn: str, guide_channel_id: int | None) -> None:
 
 
 def _by_tvg_id(ch, gcs):
-    """Rule 1: the playlist's tvg-id is an XMLTV channel id."""
-    if not ch["tvg_id"]:
+    """Rule 1: the playlist's tvg-id is an XMLTV channel id. Exact compare
+    (case counts) after stripping stray spaces. Two matches is a guess, so no."""
+    want = (ch["tvg_id"] or "").strip()
+    if not want:
         return None
-    hits = [g["id"] for g in gcs if g["kind"] == "xmltv" and g["ext_id"] == ch["tvg_id"]]
-    return hits[0] if hits else None
+    hits = {g["id"] for g in gcs if g["kind"] == "xmltv" and g["ext_id"] == want}
+    return hits.pop() if len(hits) == 1 else None
 
 
 def _by_number(ch, gcs):
@@ -44,30 +46,33 @@ RULES = [("tvg-id", _by_tvg_id), ("number", _by_number), ("name", _by_name)]
 
 
 def link_all(source_id: int | None = None) -> dict:
-    """Redo the automatic links, all sources or one. Returns the counts over
-    every channel afterwards."""
+    """Derive links for channels that have none. A working automatic link is
+    kept while its guide channel and enabled source still exist. Every guide
+    channel is a candidate, so a scoped run agrees with a full one; the scope
+    only picks which matches get written. Returns the counts over every
+    channel afterwards."""
     with db.tx() as c:
         gcs = c.execute(
             "SELECT g.*, s.kind FROM guide_channels g JOIN guide_sources s "
-            "ON s.id = g.source_id " + ("WHERE g.source_id = ? " if source_id else "")
-            + "ORDER BY g.id", (source_id,) if source_id else ()).fetchall()
-        # An automatic link to a guide channel that is gone, or one in this
-        # run's scope, is redone from scratch.
-        in_scope = "guide_channel_id IN (SELECT id FROM guide_channels " \
-                   + ("WHERE source_id = ?)" if source_id else ")")
-        gone = "guide_channel_id NOT IN (SELECT id FROM guide_channels)"
-        c.execute(f"UPDATE channels SET guide_channel_id = NULL, guide_link_by = NULL "
-                  f"WHERE guide_channel_id IS NOT NULL "
-                  f"AND COALESCE(guide_link_by, '') != 'user' "
-                  f"AND ({gone} OR {in_scope})", (source_id,) if source_id else ())
+            "ON s.id = g.source_id WHERE s.enabled = 1 ORDER BY g.id").fetchall()
+        by_id = {g["id"]: g for g in gcs}
+        # A link to a vanished or disabled guide channel is cleared. That
+        # includes a user's: it goes back to automatic, not to "no guide".
+        for ch in c.execute("SELECT vcn, guide_channel_id FROM channels "
+                            "WHERE guide_channel_id IS NOT NULL").fetchall():
+            if ch["guide_channel_id"] not in by_id:
+                c.execute("UPDATE channels SET guide_channel_id = NULL, "
+                          "guide_link_by = NULL WHERE vcn = ?", (ch["vcn"],))
         todo = c.execute("SELECT * FROM channels WHERE guide_channel_id IS NULL "
                          "AND guide_link_by IS NULL").fetchall()
         for ch in todo:
             for rule, fn in RULES:
                 gid = fn(ch, gcs)
                 if gid:
-                    c.execute("UPDATE channels SET guide_channel_id = ?, "
-                              "guide_link_by = ? WHERE vcn = ?", (gid, rule, ch["vcn"]))
+                    if source_id is None or by_id[gid]["source_id"] == source_id:
+                        c.execute("UPDATE channels SET guide_channel_id = ?, "
+                                  "guide_link_by = ? WHERE vcn = ?",
+                                  (gid, rule, ch["vcn"]))
                     break
         n = c.execute("SELECT COUNT(*) FROM channels WHERE guide_channel_id IS NOT NULL"
                       ).fetchone()[0]
