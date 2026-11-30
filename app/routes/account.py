@@ -103,7 +103,9 @@ def library_folder(request: Request, folder: str = Form("")):
 
 @router.post("/welcome/no-plex/find")
 def welcome_find(request: Request):
-    """Look for tuner boxes on the network now."""
+    """Look for tuner boxes on the network now. Not in a house with Plex."""
+    if guides.plex_set_up():
+        return _closed()
     if not _may_change(request):
         return JSONResponse({"ok": False, "error": "Only an administrator may do this."},
                             status_code=403)
@@ -127,7 +129,9 @@ def _pull():
 @router.post("/welcome/no-plex/pull")
 def welcome_pull(request: Request):
     """Pull the guide now, through the same run the loop uses, and answer at
-    once. The guide page reads the progress."""
+    once. The guide page reads the progress. Not in a house with Plex."""
+    if guides.plex_set_up():
+        return _closed()
     if not _may_change(request):
         return JSONResponse({"ok": False, "error": "Only an administrator may do this."},
                             status_code=403)
@@ -136,8 +140,11 @@ def welcome_pull(request: Request):
 
 
 @router.get("/api/guide-progress")
-def guide_progress():
+def guide_progress(request: Request):
     """Where each guide source is, in words and never a location."""
+    if not _may_change(request):
+        return JSONResponse({"ok": False, "error": "Only an administrator may see this."},
+                            status_code=403)
     out = []
     running = guides.RUN_LOCK.locked()
     for r in guides.sources(enabled_only=True):

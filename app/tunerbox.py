@@ -520,6 +520,9 @@ def sync_channels() -> int:
     """Make a channel for every station an enabled box lists, so a guide has
     something to link to when there is no Plex to have made them. Never changes
     one that exists. Returns how many are new."""
+    from .guides import plex_set_up
+    if plex_set_up():
+        return 0            # Plex's own mapping makes the channels there
     now = int(time.time())
     new = 0
     with db.tx() as c:
@@ -531,8 +534,8 @@ def sync_channels() -> int:
                     continue
                 name = str(ch.get("GuideName") or "").strip() or None
                 new += c.execute(
-                    "INSERT OR IGNORE INTO channels (vcn, call_sign, title, updated_at) "
-                    "VALUES (?, ?, ?, ?)", (vcn, name, name, now)).rowcount
+                    "INSERT OR IGNORE INTO channels (vcn, call_sign, title, made_by, "
+                    "updated_at) VALUES (?, ?, ?, 'tuner', ?)", (vcn, name, name, now)).rowcount
     return new
 
 

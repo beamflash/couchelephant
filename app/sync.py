@@ -1174,10 +1174,15 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
                         continue
                     c.execute(
                         "INSERT INTO channels (vcn, identifier, updated_at) VALUES (?,?,?) "
-                        "ON CONFLICT(vcn) DO UPDATE SET "
+                        "ON CONFLICT(vcn) DO UPDATE SET made_by=NULL, "
                         "identifier=excluded.identifier, updated_at=excluded.updated_at",
                         (vcn, ch.get("channelKey"), now))
                     n += 1
+        # A station only a tuner box made, from before Plex was added, is one
+        # Plex does not map: out of the grid, not deleted.
+        if n:
+            c.execute("UPDATE channels SET hidden = 1 WHERE made_by = 'tuner' "
+                      "AND identifier IS NULL")
     return n
 
 

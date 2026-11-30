@@ -760,6 +760,8 @@ MIGRATIONS = [
     # two carry the channel ('hdhr', 'iptv' or empty).
     ("channels", "user_number", "TEXT"),
     ("channels", "hidden", "INTEGER DEFAULT 0"),
+    # Set when a tuner box made the row, not Plex, so a later Plex can tidy it.
+    ("channels", "made_by", "TEXT"),
     ("channels", "prefer", "TEXT"),
 ]
 

@@ -122,3 +122,37 @@ def test_the_guide_reads_progress_after_setup_with_no_plex(no_plex, tuner, clien
     assert 'id="gsetup"' not in client.get("/guide").text
     j = client.get("/api/guide-progress").json()
     assert j["sources"][0]["state"] == "waiting" and j["done"] is False
+
+
+def _channel_count():
+    return db.one("SELECT COUNT(*) c FROM channels")["c"]
+
+
+def test_a_plex_house_makes_no_tuner_channels(plex_house, client):
+    from app import tunerbox
+    before = _channel_count()
+    assert tunerbox.sync_channels() == 0
+    for path in ("/welcome/no-plex/find", "/welcome/no-plex/pull"):
+        assert client.post(path).status_code == 403, path
+    assert _channel_count() == before
+
+
+def test_tuner_channels_plex_does_not_map_are_hidden_once_plex_is_added(
+        tuner, plex_url):
+    from app import sync, tunerbox
+    db.set_setting("plex_url", "")
+    db.set_setting("plex_token", "")
+    assert tunerbox.sync_channels() > 0
+    assert db.one("SELECT COUNT(*) c FROM channels WHERE made_by = 'tuner'")["c"] > 0
+    db.set_setting("plex_url", plex_url)
+    db.set_setting("plex_token", "test-token")
+    ok, detail = sync.full_sync()
+    assert ok, detail
+    left = db.query("SELECT vcn, hidden, identifier FROM channels WHERE made_by = 'tuner'")
+    assert all(r["hidden"] == 1 and r["identifier"] is None for r in left)
+
+
+def test_guide_progress_is_for_administrators(no_plex, client, monkeypatch):
+    from app.routes import account
+    monkeypatch.setattr(account, "_may_change", lambda request: False)
+    assert client.get("/api/guide-progress").status_code == 403
