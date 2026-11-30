@@ -384,6 +384,8 @@ def guide_sources_list(request: Request):
         _source_out(r) for r in db.query("SELECT * FROM guide_sources ORDER BY id")]})
 
 
+# Admin only. Like the background fetch it follows redirects and does not block
+# private addresses: that is by design for a setting only an admin can change.
 @router.post("/api/guide-sources")
 def guide_source_add(request: Request, kind: str = Form("xmltv"), name: str = Form(""),
                      location: str = Form(""), hours: str = Form(""),
@@ -484,7 +486,7 @@ def guide_source_refresh(request: Request, source_id: int):
 # ---------- channels ----------
 
 _PREFER = ("", "hdhr", "iptv")
-_NUMBER = re.compile(r"^\d{1,5}(\.\d{1,3})?$")
+_NUMBER = re.compile(r"^[0-9]{1,5}(\.[0-9]{1,3})?$")
 
 
 def _channel_out(r) -> dict:
@@ -543,7 +545,7 @@ def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
         gid = guide_channel_id.strip()
         # "none" is the person's choice of no guide; blank goes back to automatic.
         if gid not in ("", "none"):
-            if not gid.isdigit() or not db.one(
+            if not (gid.isascii() and gid.isdigit()) or not db.one(
                     "SELECT 1 FROM guide_channels WHERE id = ?", (int(gid),)):
                 return _no("No such guide channel.")
         link = gid

@@ -5,6 +5,11 @@ anything drawn from the data. They arrive as two comma-separated lists,
 include and exclude, and exclude always wins.
 """
 from . import db
+from .guides import HIDDEN_OFF, SHOWN
+
+# A programme counts only while some showing of it is on a channel not hidden.
+ON_SHOWN_CHANNEL = ("EXISTS (SELECT 1 FROM airings a WHERE a.program_guid = p.guid AND "
+                    "a.channel_vcn NOT IN (SELECT vcn FROM channels WHERE COALESCE(hidden, 0) = 1))")
 
 FLAGS = [
     ("live", "Live broadcast", "a.premiere = 1"),
@@ -90,6 +95,8 @@ def facets() -> list[dict]:
         """SELECT c.vcn AS id, COALESCE(NULLIF(c.call_sign,''), c.vcn) AS name,
                   COUNT(a.id) AS n
            FROM channels c LEFT JOIN airings a ON a.channel_vcn = c.vcn
+                AND a.program_guid IN (SELECT p.guid FROM programs p WHERE """ + HIDDEN_OFF + """)
+           WHERE COALESCE(c.hidden, 0) = 0
            GROUP BY c.vcn HAVING n > 0 ORDER BY CAST(c.vcn AS REAL)""", "channel")
     logos = {r["vcn"]: bool(r["logo_path"]) for r in db.query(
         "SELECT vcn, logo_path FROM channels")}
@@ -108,14 +115,14 @@ def facets() -> list[dict]:
     # behaviour and costs nothing measurable.
     gc = {r["v"]: r["n"] for r in db.query(
         "SELECT j.value AS v, COUNT(*) AS n FROM programs p, json_each(p.genres) j "
-        "WHERE json_valid(p.genres) AND j.value IS NOT NULL AND j.value != '' "
+        "WHERE " + HIDDEN_OFF + " AND " + ON_SHOWN_CHANNEL + " AND json_valid(p.genres) AND j.value IS NOT NULL AND j.value != '' "
         "GROUP BY j.value")}
     tc, tnames = {}, {}
     for r in db.query(
             "SELECT json_extract(j.value, '$.id') AS id, "
             "       json_extract(j.value, '$.name') AS name, COUNT(*) AS n "
             "  FROM programs p, json_each(p.teams) j "
-            " WHERE json_valid(p.teams) AND json_extract(j.value, '$.id') IS NOT NULL "
+            " WHERE " + HIDDEN_OFF + " AND " + ON_SHOWN_CHANNEL + " AND json_valid(p.teams) AND json_extract(j.value, '$.id') IS NOT NULL "
             " GROUP BY 1, 2"):
         tc[r["id"]] = tc.get(r["id"], 0) + r["n"]
         tnames.setdefault(r["id"], r["name"] or str(r["id"]))
@@ -123,7 +130,7 @@ def facets() -> list[dict]:
     flags = []
     for key, label, sql in FLAGS:
         n = db.one(f"SELECT COUNT(*) n FROM airings a "
-                   f"JOIN programs p ON p.guid = a.program_guid WHERE {sql}")["n"]
+                   f"JOIN programs p ON p.guid = a.program_guid WHERE {SHOWN} AND {sql}")["n"]
         if n:
             flags.append({"id": key, "name": label, "count": n})
 

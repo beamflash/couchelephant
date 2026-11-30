@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .. import db, filters, passes, recorder, smartfilter
-from ..guides import HIDDEN_OFF
+from ..guides import SHOWN
 from . import record
 from ._shared import _logo_map, page, templates, tz
 
@@ -62,7 +62,7 @@ def _airings_query(day: str, channel: str, sports: int, q: str, offset: int, lim
         sql.append("WHERE a.ends_at > ? AND a.begins_at < ?")
         args += [start, start + 86400]
         order = "ORDER BY a.begins_at, CAST(a.channel_vcn AS REAL), a.id"
-    sql.append("AND " + HIDDEN_OFF)
+    sql.append("AND " + SHOWN)
     if channel:
         sql.append("AND a.channel_vcn = ?")
         args.append(channel)
@@ -120,7 +120,7 @@ def _tab_channels(tab: str, since: int):
     frags, fargs = filters.build(tokens, [])
     return ("AND vcn IN (SELECT a.channel_vcn FROM airings a JOIN programs p "
             "ON p.guid = a.program_guid WHERE a.ends_at > ? AND a.begins_at < ? "
-            + " ".join(frags) + ")",
+            "AND " + SHOWN + " " + " ".join(frags) + ")",
             [since, since + 86400] + fargs)
 
 
@@ -148,7 +148,7 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
         # Only channels that actually carry sport in the loaded window.
         csql.append("""AND vcn IN (SELECT a.channel_vcn FROM airings a
                                    JOIN programs p ON p.guid = a.program_guid
-                                   WHERE p.section = 'sports')""")
+                                   WHERE p.section = 'sports' AND """ + SHOWN + """)""")
     # More time for the rows already on screen names them in `vcns`: only
     # those come back, so the set cannot change under the page.
     if shown:
@@ -200,7 +200,7 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
                        p.title, p.grandparent_title, p.summary, p.section
                 FROM airings a JOIN programs p ON p.guid = a.program_guid
                 WHERE a.channel_vcn IN ({marks}) AND a.begins_at < ? AND a.ends_at > ?
-                AND {HIDDEN_OFF}
+                AND {SHOWN}
                 {' '.join(frags)}
                 ORDER BY a.channel_vcn, a.begins_at, a.id""",
             tuple(vcns) + (end, start) + tuple(fargs))
@@ -289,7 +289,7 @@ def api_program(airing_id: str):
         """SELECT a.*, p.title, p.grandparent_title, p.summary, p.teams, p.genres,
                   p.thumb, p.art, p.rating_key, p.originally_available, p.year, p.section
            FROM airings a JOIN programs p ON p.guid = a.program_guid
-           WHERE a.id = ? AND """ + HIDDEN_OFF, (airing_id,))
+           WHERE a.id = ? AND """ + SHOWN, (airing_id,))
     if not a:
         # Say which thing is missing. "not found" reads as a broken page, and
         # the usual cause is not a broken page: the guide has moved on, either

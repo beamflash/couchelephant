@@ -24,6 +24,10 @@ RUN_LOCK = threading.Lock()
 # booked. Add to a query that joins programs as p.
 HIDDEN_OFF = ("(p.source_id IS NULL OR p.source_id NOT IN "
               "(SELECT id FROM guide_sources WHERE enabled = 0))")
+# A hidden channel is left out of every listing and new booking. Passes that
+# already exist keep recording on it, so the pass queries use HIDDEN_OFF only.
+HIDDEN_CH = ("a.channel_vcn NOT IN (SELECT vcn FROM channels WHERE COALESCE(hidden, 0) = 1)")
+SHOWN = HIDDEN_OFF + " AND " + HIDDEN_CH
 
 
 class Busy(Exception):

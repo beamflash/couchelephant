@@ -214,3 +214,90 @@ def test_a_half_set_house_says_where_shows_go(client):
     body = client.get("/settings").text
     assert "Shows are saved in the CouchElephant library because no Plex library is chosen." in body
     assert "Movies are saved in the CouchElephant library" not in body
+
+
+# ---- off and hidden mean off and hidden everywhere ----
+
+def _on_air(client, tmp_path, vcn="7.1"):
+    sid = _add(client, tmp_path).json()["source"]["id"]
+    guid = keys.make_xmltv(sid, "now")
+    aid = f"{guid}#{vcn}@1"
+    with db.tx() as c:
+        c.execute("INSERT OR IGNORE INTO channels (vcn, call_sign, title) VALUES (?,?,?)",
+                  (vcn, "KCTV", f"{vcn} KCTV"))
+        c.execute("INSERT INTO programs (guid, title, section, source_id, genres) "
+                  "VALUES (?,?,?,?,?)", (guid, "Evening News", "sports", sid, '["News"]'))
+        c.execute("INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, "
+                  "drm) VALUES (?,?,?,?,?,0)", (aid, guid, vcn, NOW - 600, NOW + H))
+        # A later showing too, for the lists that only look ahead.
+        c.execute("INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, "
+                  "drm) VALUES (?,?,?,?,?,0)", (aid + "2", guid, vcn, NOW + 2 * H, NOW + 3 * H))
+    return sid, aid
+
+
+def _everywhere(client, aid, vcn="7.1"):
+    """What each listing returns for this one airing: True when it shows."""
+    grid = client.get("/api/grid", params={"start": NOW - H, "end": NOW + 2 * H}).json()
+    out = {
+        "grid": any(a["id"] == aid for a in grid["airings"]),
+        "grid_sports": any(c["vcn"] == vcn for c in client.get(
+            "/api/grid", params={"start": NOW - H, "end": NOW + 2 * H, "sports": 1}
+        ).json()["channels"]),
+        "program": client.get("/api/program", params={"airing_id": aid}).status_code == 200,
+        "tvprogram": client.get("/api/tv/program", params={"airing_id": aid}
+                                ).status_code == 200,
+        "tvguide": any(r["id"] == aid for ch in client.get("/api/tv/guide").json()["channels"]
+                       for r in ch["programs"]),
+        "search": any(r["id"] == aid for r in guide_routes._airings_query(
+            "", "", 0, "Evening", 0, 10)),
+        "series": any(s["name"] == "Evening News" for s in client.get(
+            "/api/series", params={"q": "Evening"}).json()["series"]),
+        "facet_channel": any(r["id"] == f"channel:{vcn}" for sec in client.get(
+            "/api/facets").json() for r in sec["rows"]),
+        "facet_genre": any(r["id"] == "genre:News" for sec in client.get(
+            "/api/facets").json() for r in sec["rows"]),
+        "booking": record._airing_row(aid) is not None,
+    }
+    home = client.get("/api/tv/home").json()
+    out["onnow"] = any(r["channel"]["number"] == vcn for r in home.get("on_now", []))
+    return out
+
+
+def test_a_source_off_hides_the_airing_in_every_listing(client, no_plex, tmp_path, tuner):
+    sid, aid = _on_air(client, tmp_path)
+    shown = _everywhere(client, aid)
+    assert all(shown.values()), shown
+    client.post(f"/api/guide-sources/{sid}", data={"enabled": "0"})
+    assert not any(_everywhere(client, aid).values()), _everywhere(client, aid)
+    client.post(f"/api/guide-sources/{sid}", data={"enabled": "1"})
+    assert all(_everywhere(client, aid).values())
+
+
+def test_a_hidden_channel_is_gone_from_every_listing_but_not_from_passes(
+        client, no_plex, tmp_path, tuner):
+    _, aid = _on_air(client, tmp_path)
+    client.post("/api/channels/7.1", data={"hidden": "1"})
+    got = _everywhere(client, aid)
+    assert not any(got.values()), got
+    # An existing pass still sees it, and a live start by number still answers.
+    assert any(a["id"] == aid + "2" for a in passes._future())
+    assert client.post("/api/tv/live/7.1").status_code != 404
+    client.post("/api/channels/7.1", data={"hidden": "0"})
+    assert all(_everywhere(client, aid).values())
+
+
+def test_odd_digits_are_a_400_not_a_500(client, no_plex):
+    with db.tx() as c:
+        c.execute("INSERT INTO channels (vcn, title) VALUES ('7.1', 'K')")
+    assert client.post("/api/channels/7.1", data={"guide_channel_id": "²"}
+                       ).status_code == 400
+    assert client.post("/api/channels/7.1", data={"number": "٤٢"}
+                       ).status_code == 400
+
+
+def test_a_pipe_is_not_a_guide_file(client, no_plex, tmp_path):
+    import os
+    fifo = str(tmp_path / "pipe.xml")
+    os.mkfifo(fifo)
+    r = client.post("/api/guide-sources", data={"kind": "xmltv", "location": fifo})
+    assert r.status_code == 400 and "not a file" in r.text

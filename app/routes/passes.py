@@ -6,7 +6,7 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from .. import db, expectations, passes, recorder, smartfilter, sync, teamcat, tuner
-from ..guides import plex_set_up
+from ..guides import SHOWN, plex_set_up
 from ..plex import PlexError
 from ..sources import tmdb, tvmaze
 from ._shared import _int, _logo_map, _plex, page, plex_session
@@ -490,6 +490,7 @@ def api_series(q: str = ""):
                   MIN(a.begins_at) AS next_at
            FROM airings a JOIN programs p ON p.guid = a.program_guid
            WHERE a.begins_at > ? AND (? = '' OR ulower(name) LIKE ? ESCAPE '\\')
+             AND """ + SHOWN + """
            GROUP BY name ORDER BY airings DESC, name LIMIT 40""",
         (int(time.time()), q, like))
     return JSONResponse({"ok": True, "series": [dict(r) for r in rows]})

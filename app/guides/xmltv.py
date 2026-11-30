@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import stat
 import tempfile
 import threading
 import time
@@ -372,6 +373,9 @@ def check(location: str) -> None:
         raise Failed("no location given")
     if not re.match(r"^https?://", location, re.I):
         try:
+            # A pipe or device would block a worker on open.
+            if not stat.S_ISREG(os.stat(location).st_mode):
+                raise Failed("not a file")
             with open(location, "rb") as f:
                 if not f.read(1):
                     raise Failed("the file is empty")
