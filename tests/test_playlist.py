@@ -1,10 +1,12 @@
 """M3U playlists: parsing, numbering, refresh."""
 import json
+import logging
 import os
 
+import httpx
 import pytest
 
-from app import db, playlist
+from app import db, logring, playlist, reportbuild
 
 SAMPLE = os.path.join(os.path.dirname(__file__), "data", "sample.m3u")
 
@@ -53,7 +55,7 @@ def test_entries_missing_a_url_are_counted_not_fatal():
     assert len(got) == 5
 
 
-def test_numbering_rules_in_order():
+def test_numbering_rules_in_order(no_plex):
     pid = _add(number_from_name=1)
     _put(pid, "a", "A", number="9")          # tvg-chno
     _put(pid, "b", "B", number="8")
@@ -68,6 +70,9 @@ def test_numbering_rules_in_order():
     assert e["A"]["vcn"] == "9"
     assert e["C"]["vcn"] == "1000" and e["D"]["vcn"] == "1001"
     assert out["clashes"] == 0
+    playlist._write_channels(pid)
+    live = {r["vcn"] for r in db.query("SELECT vcn FROM playlist_channels")}
+    assert {r["vcn"] for r in db.query("SELECT vcn FROM channels WHERE made_by = 'm3u' AND hidden = 0")} <= live
 
 
 def test_a_clash_keeps_the_first_and_moves_the_other():
@@ -188,52 +193,185 @@ def test_a_file_without_extm3u_is_a_bad_download(tmp_path):
     assert not playlist.refresh(pid)["ok"]
 
 
-def test_a_removed_entry_is_turned_off_not_forgotten(no_plex, tmp_path):
+def test_a_removed_entry_is_turned_off_and_its_channel_goes(no_plex, tmp_path):
     f = tmp_path / "p.m3u"
     f.write_text('#EXTM3U\n#EXTINF:-1 tvg-name="A",A\nhttp://s/a\n'
-                 '#EXTINF:-1 tvg-name="B",B\nhttp://s/b\n')
+                 '#EXTINF:-1 tvg-name="B",B\nhttp://s/b\n'
+                 '#EXTINF:-1 tvg-name="C",C\nhttp://s/c\n')
     pid = _add(str(f))
     playlist.refresh(pid)
+    b_vcn = _entries(pid)["B"]["vcn"]
+    c_vcn = _entries(pid)["C"]["vcn"]
+    with db.tx() as c:      # a recording leans on C
+        c.execute("INSERT INTO recordings (uid, channel_vcn) VALUES ('u1', ?)", (c_vcn,))
     f.write_text('#EXTM3U\n#EXTINF:-1 tvg-name="A",A\nhttp://s/a\n')
     playlist.refresh(pid)
     e = _entries(pid)
     assert e["A"]["enabled"] == 1 and e["B"]["enabled"] == 0
-    assert db.one("SELECT hidden FROM channels WHERE vcn = ?", (e["B"]["vcn"],))["hidden"] == 1
+    assert db.one("SELECT 1 FROM channels WHERE vcn = ?", (b_vcn,)) is None
+    assert db.one("SELECT hidden FROM channels WHERE vcn = ?", (c_vcn,))["hidden"] == 1
+
+
+def test_a_changed_number_leaves_no_ghost_channel(no_plex, tmp_path):
+    f = tmp_path / "p.m3u"
+    f.write_text('#EXTM3U\n#EXTINF:-1 tvg-chno="30",A\nhttp://s/a\n')
+    pid = _add(str(f))
+    playlist.refresh(pid)
+    f.write_text('#EXTM3U\n#EXTINF:-1 tvg-chno="31",A\nhttp://s/a\n')
+    playlist.refresh(pid)
+    assert [r["vcn"] for r in db.query(
+        "SELECT vcn FROM channels WHERE made_by = 'm3u' AND hidden = 0")] == ["31"]
+    assert db.one("SELECT 1 FROM channels WHERE vcn = '30'") is None
+
+
+def test_a_user_number_equal_to_an_hdhomerun_number_yields(no_plex):
+    with db.tx() as c:
+        c.execute("INSERT INTO channels (vcn, made_by, title) VALUES ('4.1', 'tuner', 'KCTV')")
+        c.execute("INSERT INTO channels (vcn, made_by, user_number) VALUES ('1000', 'm3u', '4.1')")
+    pid = _add()
+    _put(pid, "a", "Mine", vcn="1000")
+    playlist.assign_numbers(pid)
+    e = _entries(pid)["Mine"]
+    assert e["vcn"] == "1000" and e["number_clash"] == 1
+    assert db.one("SELECT title FROM channels WHERE vcn = '4.1'")["title"] == "KCTV"
+
+
+def test_an_empty_download_after_a_good_one_is_a_failure(no_plex, tmp_path):
+    f = tmp_path / "p.m3u"
+    f.write_text('#EXTM3U\n#EXTINF:-1 tvg-name="A",A\nhttp://s/a\n')
+    pid = _add(str(f))
+    playlist.refresh(pid)
+    f.write_text("#EXTM3U\n")
+    out = playlist.refresh(pid)
+    assert not out["ok"]
+    assert db.one("SELECT last_error FROM playlists WHERE id = ?", (pid,))[
+        "last_error"] == "The playlist came back empty"
+    assert _entries(pid)["A"]["enabled"] == 1
+    assert db.one("SELECT count(*) AS n FROM channels")["n"] == 1
+
+
+def test_numbers_are_compared_in_one_spelling():
+    assert playlist._norm("04") == "4" and playlist._norm("4.0") == "4"
+    assert playlist._norm("4.1") == "4.1" and playlist._norm("4.10") == "4.10"
+    pid = _add()
+    _put(pid, "a", "A", number="04")
+    _put(pid, "b", "B", number="4.0")
+    _put(pid, "c", "C", number="4.1")
+    playlist.assign_numbers(pid)
+    e = _entries(pid)
+    assert e["A"]["vcn"] == "4" and e["C"]["vcn"] == "4.1"
+    assert e["B"]["number_clash"] == 1
+
+
+def test_an_hdhomerun_number_is_matched_across_spellings(no_plex):
+    with db.tx() as c:
+        c.execute("INSERT INTO channels (vcn, made_by) VALUES ('4', 'tuner')")
+    pid = _add()
+    _put(pid, "a", "A", number="04")
+    playlist.assign_numbers(pid)
+    assert _entries(pid)["A"]["vcn"] == "1000"
+
+
+def test_a_disabled_entry_holds_no_number():
+    pid = _add()
+    _put(pid, "a", "Off", number="12", enabled=0)
+    _put(pid, "b", "On", number="12")
+    playlist.assign_numbers(pid)
+    e = _entries(pid)
+    assert e["On"]["vcn"] == "12" and e["On"]["number_clash"] == 0
+
+
+def test_two_refreshes_give_identical_numbers(no_plex, tmp_path):
+    f = tmp_path / "p.m3u"
+    f.write_text('#EXTM3U\n#EXTINF:-1 tvg-chno="5",A\nhttp://s/a\n'
+                 '#EXTINF:-1 tvg-chno="5",B\nhttp://s/b\n'
+                 '#EXTINF:-1,C\nhttp://s/c\n#EXTINF:-1,D\nhttp://s/d\n')
+    pid = _add(str(f))
+    playlist.refresh(pid)
+    first = {n: (r["vcn"], r["number_clash"]) for n, r in _entries(pid).items()}
+    playlist.refresh(pid)
+    playlist.refresh(pid)
+    assert {n: (r["vcn"], r["number_clash"]) for n, r in _entries(pid).items()} == first
+    assert len({v for v, _ in first.values()}) == 4
+
+
+def _mock(monkeypatch, handler):
+    monkeypatch.setattr(playlist, "_transport", httpx.MockTransport(handler))
+
+
+BODY = '#EXTM3U\n#EXTINF:-1 tvg-name="A",A\nhttp://s/a\n'
 
 
 def test_headers_and_agent_reach_the_request(monkeypatch):
-    seen = {}
+    seen = []
 
-    class R:
-        status_code = 200
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def iter_lines(self):
-            return iter(["#EXTM3U", '#EXTINF:-1 tvg-name="A",A', "http://s/a"])
-
-    def fake(method, url, **kw):
-        seen.update(kw, url=url)
-        return R()
-    monkeypatch.setattr(playlist.httpx, "stream", fake)
+    def handler(req):
+        seen.append(req)
+        return httpx.Response(200, text=BODY)
+    _mock(monkeypatch, handler)
     pid = _add("http://user:pw@host.example/get.php", user_agent="Agent/1",
                headers=json.dumps({"X-Key": "v"}))
     assert playlist.refresh(pid)["ok"]
-    assert seen["headers"]["User-Agent"] == "Agent/1" and seen["headers"]["X-Key"] == "v"
+    assert seen[0].headers["User-Agent"] == "Agent/1" and seen[0].headers["X-Key"] == "v"
 
 
-def test_the_location_never_appears_in_an_error(monkeypatch, caplog):
-    def boom(*a, **k):
+def test_headers_are_not_sent_to_another_host_on_redirect(monkeypatch):
+    seen = []
+
+    def handler(req):
+        seen.append(req)
+        if req.url.host == "host.example":
+            return httpx.Response(302, headers={"location": "http://cdn.example/list.m3u"})
+        return httpx.Response(200, text=BODY)
+    _mock(monkeypatch, handler)
+    pid = _add("http://host.example/get.php", user_agent="Agent/1",
+               headers=json.dumps({"X-Key": "secret-value"}))
+    assert playlist.refresh(pid)["ok"]
+    assert seen[0].headers["X-Key"] == "secret-value"
+    assert "X-Key" not in seen[1].headers and seen[1].headers["User-Agent"] == "Agent/1"
+
+
+def test_a_redirect_loop_gives_up(monkeypatch):
+    _mock(monkeypatch, lambda req: httpx.Response(302, headers={"location": "http://host.example/x"}))
+    pid = _add("http://host.example/x")
+    out = playlist.refresh(pid)
+    assert not out["ok"] and "redirect" in out["error"]
+
+
+def test_the_location_never_appears_in_an_error_or_a_log(monkeypatch, caplog):
+    def boom(req):
         raise OSError("failed for http://user:pw@host.example/get.php")
-    monkeypatch.setattr(playlist.httpx, "stream", boom)
+    _mock(monkeypatch, boom)
+    caplog.set_level(logging.DEBUG)
     pid = _add("http://user:pw@host.example/get.php")
     out = playlist.refresh(pid)
     row = db.one("SELECT last_error FROM playlists WHERE id = ?", (pid,))
-    assert "pw" not in json.dumps(out) + row["last_error"] + caplog.text
+    blob = json.dumps(out) + row["last_error"] + caplog.text
+    assert "pw" not in blob and "host.example" not in blob
+    assert "playlist List" in caplog.text
+
+
+def test_a_report_holds_no_playlist_secret(client, caplog):
+    loc = "http://anna:hunter2pass@iptv.example/get.php?username=anna&password=hunter2pass"
+    stream = "http://edge.example/live/anna/hunter2pass/42.ts"
+    pid = _add(loc, headers=json.dumps({"Authorization": "Bearer tok-abcdef123456"}))
+    _put(pid, "a", "A")
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET url = ?", (stream,))
+    caplog.set_level(logging.INFO)
+    logring.install()
+    logring.clear()
+    logging.getLogger("couchelephant").info("fetched %s then %s with %s", loc, stream,
+                                            "Bearer tok-abcdef123456")
+    scrub = reportbuild.make_scrubber()
+    report = reportbuild.build_report(
+        source="web", app={"note": loc}, trigger={"kind": "manual"},
+        app_log=logring.recent(),
+        server=reportbuild.server_part(scrub), server_note=None,
+        message="hi", email="", scrub=scrub)
+    out = json.dumps(report)
+    for secret in (loc, stream, "hunter2pass", "tok-abcdef123456", "iptv.example"):
+        assert secret not in out
 
 
 @pytest.mark.parametrize("key", ["location", "url"])

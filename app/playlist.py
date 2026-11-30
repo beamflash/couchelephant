@@ -10,6 +10,7 @@ import os
 import re
 import stat
 import time
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
@@ -93,9 +94,19 @@ def parse(source, stats=None):
         stats["skipped"] += 1
 
 
+def _norm(text):
+    """One spelling per number: 04 and 4.0 are 4; 4.1 stays 4.1."""
+    t = str(text or "").strip()
+    if not _NUMBER.match(t):
+        return t
+    whole, _, frac = t.partition(".")
+    whole = whole.lstrip("0") or "0"
+    return f"{whole}.{frac}" if frac.strip("0") else whole
+
+
 def _num(text):
     t = (text or "").strip()
-    return t if _NUMBER.match(t) and float(t) > 0 else None
+    return _norm(t) if _NUMBER.match(t) and float(t) > 0 else None
 
 
 def _wanted(entry, from_name):
@@ -130,13 +141,18 @@ def assign_numbers(playlist_id: int) -> dict:
     pl = db.one("SELECT * FROM playlists WHERE id = ?", (playlist_id,))
     if pl is None:
         return {"clashes": 0, "assigned": 0}
-    taken = {r["vcn"] for r in db.query(
+    # An HDHomeRun number cannot move (vcn is the channels key), so a playlist
+    # number that equals one, a user number included, always yields: the
+    # playlist channel moves and is marked. Task 17 refuses such a number in
+    # the UI.
+    taken = {_norm(r["vcn"]) for r in db.query(
         "SELECT vcn FROM channels WHERE made_by IS NOT 'm3u'")}
-    taken |= {r["vcn"] for r in db.query(
-        "SELECT vcn FROM playlist_channels WHERE playlist_id != ? AND vcn IS NOT NULL",
-        (playlist_id,))}
-    entries = db.query("SELECT * FROM playlist_channels WHERE playlist_id = ? ORDER BY id",
-                       (playlist_id,))
+    # Only enabled entries hold numbers; a switched-off one gives its up.
+    taken |= {_norm(r["vcn"]) for r in db.query(
+        "SELECT vcn FROM playlist_channels WHERE playlist_id != ? AND enabled = 1 "
+        "AND vcn IS NOT NULL", (playlist_id,))}
+    entries = db.query("SELECT * FROM playlist_channels WHERE playlist_id = ? "
+                       "AND enabled = 1 ORDER BY id", (playlist_id,))
     wants = {e["id"]: _wanted(e, pl["number_from_name"]) for e in entries}
     result: dict[int, tuple[str, int]] = {}
     asked = sorted((e for e in entries if wants[e["id"]]),
@@ -146,27 +162,40 @@ def assign_numbers(playlist_id: int) -> dict:
         if n not in taken:
             taken.add(n)
             result[e["id"]] = (n, 0)
+    # Everyone left keeps the number they had when it is still free, so
+    # nothing drifts from one run to the next; only then do new ones take
+    # the next free number in the range.
+    for e in entries:
+        old = _norm(e["vcn"]) if e["vcn"] else None
+        if e["id"] not in result and old and old not in taken:
+            taken.add(old)
+            result[e["id"]] = (old, 1 if wants[e["id"]] else 0)
     nxt = _range_start(pl)
-    clashes = 0
     for e in entries:
         if e["id"] in result:
             continue
-        old = e["vcn"]
-        if old and old not in taken and not wants[e["id"]]:
-            n = old
-        else:
-            while str(nxt) in taken:
-                nxt += 1
-            n = str(nxt)
-        taken.add(n)
-        clash = 1 if wants[e["id"]] else 0
-        clashes += clash
-        result[e["id"]] = (n, clash)
+        while str(nxt) in taken:
+            nxt += 1
+        taken.add(str(nxt))
+        result[e["id"]] = (str(nxt), 1 if wants[e["id"]] else 0)
+    clashes = sum(1 for _, c in result.values() if c)
     with db.tx() as c:
         for eid, (n, clash) in result.items():
             c.execute("UPDATE playlist_channels SET vcn = ?, number_clash = ? WHERE id = ?",
                       (n, clash, eid))
+        c.execute("UPDATE playlist_channels SET number_clash = 0 "
+                  "WHERE playlist_id = ? AND enabled = 0", (playlist_id,))
     return {"clashes": clashes, "assigned": len(result)}
+
+
+_MAX_REDIRECTS = 5
+# Tests swap in a mock transport.
+_transport = None
+
+
+def _same_host(a, b):
+    pa, pb = urlsplit(a), urlsplit(b)
+    return (pa.hostname, pa.port or pa.scheme) == (pb.hostname, pb.port or pb.scheme)
 
 
 def _lines(pl):
@@ -194,17 +223,27 @@ def _lines(pl):
         logging.getLogger(n).addFilter(quiet)
     out, size, started = [], 0, time.time()
     try:
-        with httpx.stream("GET", loc, headers=headers, follow_redirects=True,
-                          timeout=httpx.Timeout(30.0, read=60.0)) as r:
-            if r.status_code != 200:
-                raise Failed(f"download failed (HTTP {r.status_code})")
-            for line in r.iter_lines():
-                size += len(line) + 1
-                if size > MAX_BYTES:
-                    raise Failed("the playlist is too large")
-                if time.time() - started > MAX_SECONDS:
-                    raise Failed("download failed (too slow)")
-                out.append(line)
+        with httpx.Client(transport=_transport, timeout=httpx.Timeout(30.0, read=60.0)) as cl:
+            url = loc
+            for _hop in range(_MAX_REDIRECTS + 1):
+                # The login headers go only to the host the user typed.
+                h = headers if _same_host(loc, url) else {"User-Agent": headers["User-Agent"]}
+                with cl.stream("GET", url, headers=h, follow_redirects=False) as r:
+                    if r.is_redirect and r.headers.get("location"):
+                        url = urljoin(url, r.headers["location"])
+                        continue
+                    if r.status_code != 200:
+                        raise Failed(f"download failed (HTTP {r.status_code})")
+                    for line in r.iter_lines():
+                        size += len(line) + 1
+                        if size > MAX_BYTES:
+                            raise Failed("the playlist is too large")
+                        if time.time() - started > MAX_SECONDS:
+                            raise Failed("download failed (too slow)")
+                        out.append(line)
+                    break
+            else:
+                raise Failed("download failed (too many redirects)")
     except Failed:
         raise
     except httpx.TimeoutException:
@@ -236,6 +275,9 @@ def refresh(playlist_id: int) -> dict:
             raise Failed("that is not an M3U playlist")
         stats: dict = {}
         entries = list(parse(lines, stats))
+        if not entries and db.one("SELECT 1 FROM playlist_channels WHERE playlist_id = ?",
+                                  (playlist_id,)):
+            raise Failed("The playlist came back empty")
     except Failed as e:
         return _fail(playlist_id, pl["name"], str(e))
     except Exception:
@@ -276,6 +318,19 @@ def refresh(playlist_id: int) -> dict:
             "clashes": nums["clashes"], "big": big}
 
 
+def _in_use(c, vcn):
+    """True when a recording, booking, favorite or pass leans on this number."""
+    for t in ("airings", "plex_grabs", "pass_actions", "our_grabs", "recordings"):
+        if c.execute(f"SELECT 1 FROM {t} WHERE channel_vcn = ? LIMIT 1", (vcn,)).fetchone():
+            return True
+    if c.execute("SELECT 1 FROM favorite_channels WHERE vcn = ?", (vcn,)).fetchone():
+        return True
+    if c.execute("SELECT 1 FROM passes WHERE channels IS NOT NULL AND instr(channels, ?) > 0 "
+                 "LIMIT 1", (vcn,)).fetchone():
+        return True
+    return False
+
+
 def _write_channels(playlist_id):
     """Channel rows for the enabled entries. A Plex house keeps Plex's own
     channels and gets none from a playlist."""
@@ -284,20 +339,28 @@ def _write_channels(playlist_id):
         return
     now = int(time.time())
     with db.tx() as c:
-        rows = c.execute("SELECT * FROM playlist_channels WHERE playlist_id = ?",
-                         (playlist_id,)).fetchall()
+        rows = c.execute("SELECT * FROM playlist_channels WHERE playlist_id = ? "
+                         "AND enabled = 1", (playlist_id,)).fetchall()
         for r in rows:
             if not r["vcn"]:
                 continue
-            if r["enabled"]:
-                c.execute(
-                    "INSERT INTO channels (vcn, call_sign, title, thumb_url, tvg_id, "
-                    "made_by, hidden, updated_at) VALUES (?, ?, ?, ?, ?, 'm3u', 0, ?) "
-                    "ON CONFLICT(vcn) DO UPDATE SET call_sign = excluded.call_sign, "
-                    "title = excluded.title, thumb_url = excluded.thumb_url, "
-                    "tvg_id = excluded.tvg_id, hidden = 0, updated_at = excluded.updated_at "
-                    "WHERE channels.made_by = 'm3u'",
-                    (r["vcn"], r["name"], r["name"], r["logo_url"], r["tvg_id"], now))
+            c.execute(
+                "INSERT INTO channels (vcn, call_sign, title, thumb_url, tvg_id, "
+                "made_by, hidden, updated_at) VALUES (?, ?, ?, ?, ?, 'm3u', 0, ?) "
+                "ON CONFLICT(vcn) DO UPDATE SET call_sign = excluded.call_sign, "
+                "title = excluded.title, thumb_url = excluded.thumb_url, "
+                "tvg_id = excluded.tvg_id, hidden = 0, updated_at = excluded.updated_at "
+                "WHERE channels.made_by = 'm3u'",
+                (r["vcn"], r["name"], r["name"], r["logo_url"], r["tvg_id"], now))
+        # A number nobody holds any more (moved, switched off, gone): remove
+        # the row, or hide it when something still points at it.
+        live = {r["vcn"] for r in c.execute(
+            "SELECT vcn FROM playlist_channels WHERE enabled = 1 AND vcn IS NOT NULL")}
+        for r in c.execute("SELECT vcn, user_number FROM channels "
+                           "WHERE made_by = 'm3u'").fetchall():
+            if r["vcn"] in live:
+                continue
+            if r["user_number"] or _in_use(c, r["vcn"]):
+                c.execute("UPDATE channels SET hidden = 1 WHERE vcn = ?", (r["vcn"],))
             else:
-                c.execute("UPDATE channels SET hidden = 1 WHERE vcn = ? AND made_by = 'm3u'",
-                          (r["vcn"],))
+                c.execute("DELETE FROM channels WHERE vcn = ?", (r["vcn"],))
