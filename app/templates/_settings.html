@@ -311,6 +311,12 @@
 
       {# ---------------- Sources ---------------- #}
       <section data-sec="plex" data-tab="sources" data-tab-label="Sources" hidden>
+        <div class="setblock" id="gsources" data-find="guide sources remove xmltv">
+          <h3>Guide sources</h3>
+          <div id="gsrclist" class="tunerlist"></div>
+          <span class="help bad" id="gsrcerr"></span>
+        </div>
+        {% include "_confirm_remove.html" %}
         <h2>Looking past the Plex guide</h2>
         <p class="dim">
           The Plex guide reaches about twelve days ahead. No guide source

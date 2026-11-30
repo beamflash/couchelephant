@@ -86,6 +86,16 @@ def _store(key, got) -> None:
         _bytes[0] -= len(_cache.popitem(last=False)[1][0])
 
 
+def forget(urls) -> None:
+    """Drop kept and missed pictures for these addresses (a source was removed)."""
+    with _lock:
+        for u in urls:
+            for k in ("pub:" + u,):
+                if k in _cache:
+                    _bytes[0] -= len(_cache.pop(k)[0])
+                _missed.pop(k, None)
+
+
 def _get(key, fetch):
     """The picture for `key`, from the cache, or by `fetch()`, once for
     everyone asking. None means there is none to be had right now."""

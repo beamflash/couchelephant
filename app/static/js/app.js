@@ -1000,6 +1000,7 @@ window.wireSettings = function (root) {
                 function () { btn.disabled = false; });
       });
     }
+    CE.guideSources(root);
     fetch('/api/recorder/status').then(CE.readJson).then(function (d) {
       // The window can be closed again before this answers, and then there is
       // nothing left to fill in.

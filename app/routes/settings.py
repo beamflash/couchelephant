@@ -25,6 +25,7 @@ from .. import (
     notify,
     passes,
     plextv,
+    purge,
     recorder,
     sync,
     tuner,
@@ -317,6 +318,54 @@ def tuners_remove(request: Request, box_id: int):
         return _no("Only a box you added by address can be removed. "
                    "Turn the others off instead.")
     return JSONResponse({"ok": True})
+
+
+# ---------- guide sources ----------
+
+def _source_row(source_id: int):
+    return db.one("SELECT * FROM guide_sources WHERE id = ?", (source_id,))
+
+
+@router.get("/api/guide-sources")
+def guide_sources_list(request: Request):
+    """The sources, by name and kind. Never the settings: the location of a
+    guide is a secret."""
+    if not _may_change(request):
+        return _no("Only an administrator may change the guide sources.", 403)
+    return JSONResponse({"ok": True, "sources": [
+        {"id": r["id"], "kind": r["kind"], "name": r["name"],
+         "enabled": bool(r["enabled"]), "removable": r["kind"] != "plex"}
+        for r in db.query("SELECT * FROM guide_sources ORDER BY id")]})
+
+
+@router.get("/api/guide-sources/{source_id}/remove-preview")
+def guide_source_preview(request: Request, source_id: int):
+    if not _may_change(request):
+        return _no("Only an administrator may change the guide sources.", 403)
+    row = _source_row(source_id)
+    if not row:
+        return _no("No such guide source.", 404)
+    if row["kind"] == "plex":
+        return _no("Plex is removed from Settings, Plex")
+    return JSONResponse({"ok": True, **purge.preview(row)})
+
+
+@router.delete("/api/guide-sources/{source_id}")
+def guide_source_remove(request: Request, source_id: int, confirm: str = Form("")):
+    if not _may_change(request):
+        return _no("Only an administrator may change the guide sources.", 403)
+    row = _source_row(source_id)
+    if not row:
+        return _no("No such guide source.", 404)
+    if row["kind"] == "plex":
+        return _no("Plex is removed from Settings, Plex")
+    if confirm != "1":
+        return _no("Removing a guide source needs confirm=1.")
+    try:
+        done = purge.purge(row)
+    except purge.Refused as e:
+        return _no(str(e))
+    return JSONResponse({"ok": True, **done})
 
 
 @router.get("/api/recorder/status")

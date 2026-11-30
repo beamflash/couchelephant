@@ -1,0 +1,14 @@
+{# The red "are you sure" step for removing a source or a playlist. The words
+   and the action come from static/js/confirm_remove.js. #}
+<div id="confirmremove" class="confirmback" hidden>
+  <div class="confirmbox" role="alertdialog" aria-modal="true"
+       aria-labelledby="crtitle" aria-describedby="crtext">
+    <h3 id="crtitle">Remove</h3>
+    <p id="crtext" class="dim"></p>
+    <p id="crerr" class="help bad" role="alert"></p>
+    <div class="row">
+      <button type="button" id="crcancel">Keep it</button>
+      <button type="button" id="crgo" class="danger">Remove</button>
+    </div>
+  </div>
+</div>

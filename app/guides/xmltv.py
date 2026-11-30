@@ -449,13 +449,19 @@ class XmltvSource(Source):
                                (row["id"],))["n"],
         }
 
-    def purge(self, row) -> dict:
+    def purge(self, row, c=None) -> dict:
         n = self.purge_counts(row)
         like = keys.make_xmltv(row["id"], "") + "%"
-        with db.tx() as c:
+
+        def go(c):
             c.execute("DELETE FROM airings WHERE program_guid LIKE ?", (like,))
             c.execute("DELETE FROM programs WHERE source_id = ?", (row["id"],))
             c.execute("DELETE FROM guide_channels WHERE source_id = ?", (row["id"],))
+        if c is not None:
+            go(c)
+        else:
+            with db.tx() as c2:
+                go(c2)
         return n
 
 

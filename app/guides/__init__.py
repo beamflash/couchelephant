@@ -31,7 +31,9 @@ class Source:
     def purge_counts(self, row) -> dict:
         return {}
 
-    def purge(self, row) -> dict:
+    def purge(self, row, c=None) -> dict:
+        """Kind-specific extras, on the connection `c` of the purge's one
+        transaction. Rows every source has are removed by app/purge.py."""
         return {}
 
     def interval_seconds(self, row) -> int:

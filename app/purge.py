@@ -1,0 +1,216 @@
+"""Removing a guide source: what goes, what it would cost, and the doing of it.
+
+The counts the dialog shows and the purge itself read the same rows, so the
+sentence cannot promise what the purge does not do. A recording, its title,
+its episode text and its library file are never touched here, and neither is a
+pass. A recording that is on right now is never stopped.
+"""
+import logging
+import os
+import shutil
+import time
+
+from . import db, paths, recorder
+from .guides import KINDS
+
+log = logging.getLogger("couchelephant.purge")
+
+
+class Refused(Exception):
+    """This source cannot be removed this way. The text is safe to show."""
+
+
+def _kind(row):
+    cls = KINDS.get(row["kind"])
+    return cls() if cls else None
+
+
+def pictures_dir(source_id):
+    """Where a source keeps pictures it downloaded, if it keeps any."""
+    return paths.data_dir() / "pictures" / str(source_id)
+
+
+def _cached_files(source_id) -> list:
+    root = pictures_dir(source_id)
+    out = []
+    if root.is_dir():
+        for base, _dirs, names in os.walk(root):
+            out += [os.path.join(base, n) for n in names]
+    return out
+
+
+def _mine(sid):
+    """Programs and airings this source supplies, as SQL."""
+    return f"(SELECT guid FROM programs WHERE source_id = {int(sid)})"
+
+
+def _upcoming(sid, now):
+    """Our bookings that have not started and come from this source."""
+    return db.query(
+        "SELECT * FROM recordings WHERE kind = 'recording' AND state = 'scheduled' "
+        "AND starts_at > ? AND (program_guid IN " + _mine(sid) + " OR airing_id IN "
+        "(SELECT a.id FROM airings a WHERE a.program_guid IN " + _mine(sid) + "))",
+        (now,))
+
+
+def _elsewhere(rec, sid):
+    """Another enabled source's airing of the same broadcast, or None."""
+    return db.one(
+        "SELECT a.id, a.program_guid FROM airings a "
+        "JOIN programs p ON p.guid = a.program_guid "
+        "LEFT JOIN guide_sources s ON s.id = p.source_id "
+        "WHERE a.channel_vcn = ? AND a.begins_at = ? "
+        "AND COALESCE(p.source_id, -1) != ? AND COALESCE(s.enabled, 1) = 1 LIMIT 1",
+        (rec["channel_vcn"], rec["begins_at"], sid))
+
+
+def _split(sid, now):
+    """(bookings found only through this source, bookings another source
+    also carries as (recording, that airing))."""
+    cancel, keep = [], []
+    for rec in _upcoming(sid, now):
+        other = _elsewhere(rec, sid)
+        if other:
+            keep.append((rec, other))
+        else:
+            cancel.append(rec)
+    return cancel, keep
+
+
+def _n(sql, params=()):
+    return db.one(sql, params)[0]
+
+
+def counts(row, now: int | None = None) -> dict:
+    now = int(time.time()) if now is None else now
+    sid = row["id"]
+    src = _kind(row)
+    extra = src.purge_counts(row) if src else {}
+    cancel, _ = _split(sid, now)
+    urls = db.one(
+        "SELECT COUNT(*) FROM (SELECT thumb AS u FROM programs WHERE source_id = ? "
+        "UNION SELECT art FROM programs WHERE source_id = ? "
+        "UNION SELECT logo_url FROM guide_channels WHERE source_id = ?) "
+        "WHERE u IS NOT NULL AND u != ''", (sid, sid, sid))[0]
+    going = {r["id"] for r in cancel}
+    stay = len([r for r in db.query(
+        "SELECT id FROM recordings WHERE kind = 'recording' AND program_guid IN "
+        + _mine(sid)) if r["id"] not in going])
+    return {
+        "lineups": int(extra.get("lineups") or 0),
+        "days_of_guide": _n(
+            "SELECT COUNT(DISTINCT begins_at / 86400) FROM airings "
+            "WHERE program_guid IN " + _mine(sid)),
+        "pictures": urls + len(_cached_files(sid)),
+        "cancels": len(cancel),
+        "recordings_stay": stay,
+    }
+
+
+def _plural(n, one, many=None):
+    return f"{n:,} {one if n == 1 else (many or one + 's')}"
+
+
+def text(c: dict) -> str:
+    """The dialog sentence. A part that is zero is left out."""
+    parts = []
+    if c["lineups"]:
+        parts.append(_plural(c["lineups"], "lineup"))
+    if c["days_of_guide"]:
+        parts.append(_plural(c["days_of_guide"], "day of guide", "days of guide"))
+    if c["pictures"]:
+        parts.append(_plural(c["pictures"], "picture"))
+    cancels = (_plural(c["cancels"], "upcoming recording")) if c["cancels"] else ""
+    if parts and cancels:
+        s = "Removes " + ", ".join(parts) + ", and cancels " + cancels + "."
+    elif parts:
+        s = "Removes " + ", ".join(parts[:-1]) + (", and " if len(parts) > 2 else
+                                                  " and " if len(parts) == 2 else "") \
+            + parts[-1] + "."
+    elif cancels:
+        s = "Cancels " + cancels + "."
+    else:
+        s = "Removes this guide source."
+    if c["recordings_stay"]:
+        n = c["recordings_stay"]
+        s += (f" Your {n:,} recordings stay." if n != 1 else " Your 1 recording stays.")
+    return s
+
+
+def preview(row) -> dict:
+    c = counts(row)
+    return {**c, "text": text(c)}
+
+
+def purge(row) -> dict:
+    """Remove the source. Answers what was removed. Bookings come off first,
+    then every row goes in one transaction, then files, which can fail
+    without undoing anything."""
+    if row["kind"] == "plex":
+        raise Refused("Plex is removed from Settings, Plex")
+    sid = row["id"]
+    now = int(time.time())
+    before = counts(row, now)
+    cancel, keep = _split(sid, now)
+    for rec in cancel:
+        # Checked again under the recorder's lock: one that just started stays.
+        recorder.cancel_if_waiting(rec["id"])
+    src = _kind(row)
+    with db.tx() as c:
+        for rec, other in keep:
+            c.execute("UPDATE recordings SET airing_id = ?, program_guid = ? WHERE id = ?",
+                      (other["id"], other["program_guid"], rec["id"]))
+        mine = _mine(sid)
+        urls = [r[0] for r in c.execute(
+            "SELECT thumb FROM programs WHERE source_id = ? AND thumb != '' "
+            "UNION SELECT art FROM programs WHERE source_id = ? AND art != ''",
+            (sid, sid))]
+        # The picture paths copied at booking go; the card is drawn instead.
+        c.execute("UPDATE recordings SET art = NULL, thumb = NULL "
+                  "WHERE program_guid IN " + mine)
+        # A link into a channel that is going, a user's too, is gone with it.
+        c.execute("UPDATE channels SET guide_channel_id = NULL, guide_link_by = NULL "
+                  "WHERE guide_channel_id IN "
+                  "(SELECT id FROM guide_channels WHERE source_id = ?)", (sid,))
+        c.execute("UPDATE channels SET guide_source_id = NULL WHERE guide_source_id = ?",
+                  (sid,))
+        c.execute("DELETE FROM airings WHERE program_guid IN " + mine)
+        c.execute("DELETE FROM programs WHERE source_id = ?", (sid,))
+        c.execute("DELETE FROM guide_channels WHERE source_id = ?", (sid,))
+        if src:
+            src.purge(row, c)
+        # The settings and the login live on this row.
+        c.execute("DELETE FROM guide_sources WHERE id = ?", (sid,))
+    _files(sid, urls)
+    try:
+        from .guides import linking
+        linking.link_all()
+    except Exception:
+        log.exception("could not re-link channels after a source was removed")
+    log.info("guide source removed: %d bookings cancelled", len(cancel))
+    return before
+
+
+def _files(sid, urls) -> None:
+    failed = 0
+    try:
+        from .routes import art
+        art.forget(urls)
+    except Exception:
+        log.exception("could not clear the picture cache")
+    root = pictures_dir(sid)
+    if root.is_dir():
+        shutil.rmtree(root, onerror=lambda *_a: None)
+        if root.exists():
+            failed += 1
+    # A download left behind by a run, when no other file source needs the folder.
+    if not db.one("SELECT 1 FROM guide_sources WHERE kind = 'xmltv'"):
+        tmp = paths.data_dir() / "xmltv-tmp"
+        if tmp.is_dir():
+            for old in tmp.iterdir():
+                try:
+                    os.remove(old)
+                except OSError:
+                    failed += 1
+    if failed:
+        log.warning("%d leftover files of a removed source could not be deleted", failed)
