@@ -1,0 +1,94 @@
+"""Where the guide comes from. Each source is a row in guide_sources with a
+kind (plex, and later others); a kind is a class that knows how to run it."""
+import logging
+import time
+
+from .. import db
+
+log = logging.getLogger("couchelephant.guides")
+
+KINDS: dict[str, type] = {}
+
+
+def plex_set_up() -> bool:
+    return bool(db.get_setting("plex_url") and db.get_setting("plex_token"))
+
+
+class Source:
+    """One kind of guide source. The row carries the settings."""
+    kind = ""
+
+    def active(self, row) -> bool:
+        return True
+
+    def run(self, row) -> tuple[bool, str]:
+        raise NotImplementedError
+
+    def purge_counts(self, row) -> dict:
+        return {}
+
+    def purge(self, row) -> dict:
+        return {}
+
+    def interval_seconds(self, row) -> int:
+        return 3600
+
+
+def register(kind: str, cls) -> None:
+    KINDS[kind] = cls
+
+
+def sources(enabled_only: bool = False) -> list:
+    sql = "SELECT * FROM guide_sources"
+    if enabled_only:
+        sql += " WHERE enabled = 1"
+    return db.query(sql + " ORDER BY id")
+
+
+def ensure_plex_source() -> None:
+    """A house with Plex has exactly one plex row; a house without has none.
+    Setup can add Plex after start-up, so run_due asks again each time."""
+    if not plex_set_up():
+        return
+    with db.tx() as c:
+        if not c.execute("SELECT 1 FROM guide_sources WHERE kind = 'plex'").fetchone():
+            c.execute("INSERT INTO guide_sources (kind, name, settings, added_at) "
+                      "VALUES ('plex', 'Plex', '{}', ?)", (int(time.time()),))
+
+
+def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
+    """Run every enabled source that is due. One failing never stops the
+    next, and nothing here raises."""
+    now = int(time.time()) if now is None else now
+    out = []
+    try:
+        ensure_plex_source()
+        rows = sources(enabled_only=True)
+    except Exception:
+        log.exception("could not list the guide sources")
+        return out
+    for row in rows:
+        if (row["next_run_at"] or 0) > now:
+            continue
+        cls = KINDS.get(row["kind"])
+        if cls is None:
+            continue
+        src = cls()
+        try:
+            if not src.active(row):
+                continue
+            ok, detail = src.run(row)
+            wait = src.interval_seconds(row)
+        except Exception as e:
+            log.exception("guide source %s failed", row["name"])
+            ok, detail, wait = False, f"failed ({type(e).__name__})", 3600
+        with db.tx() as c:
+            c.execute("UPDATE guide_sources SET last_ok_at = ?, last_error = ?, "
+                      "next_run_at = ? WHERE id = ?",
+                      (now if ok else row["last_ok_at"], None if ok else detail,
+                       now + wait, row["id"]))
+        out.append((row["id"], bool(ok), detail))
+    return out
+
+
+from . import plex  # noqa: E402,F401  (registers the plex kind)

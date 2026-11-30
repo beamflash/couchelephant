@@ -476,6 +476,20 @@ CREATE TABLE IF NOT EXISTS tuner_boxes (
     error        TEXT,
     added_at     INTEGER
 );
+
+-- Where the guide comes from. `kind` picks the class that runs it; `settings`
+-- is its own JSON. A Plex house has one plex row.
+CREATE TABLE IF NOT EXISTS guide_sources (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind         TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    settings     TEXT DEFAULT '{}',
+    enabled      INTEGER DEFAULT 1,
+    last_ok_at   INTEGER,
+    last_error   TEXT,
+    next_run_at  INTEGER DEFAULT 0,
+    added_at     INTEGER
+);
 """
 
 DEFAULTS = {
@@ -704,6 +718,9 @@ MIGRATIONS = [
     # boxes (a JSON list).
     ("recordings", "tuner_box", "TEXT"),
     ("recordings", "gaps", "TEXT"),
+    # Which guide source a program and a channel came from (null = Plex).
+    ("programs", "source_id", "INTEGER"),
+    ("channels", "guide_source_id", "INTEGER"),
 ]
 
 
@@ -728,6 +745,7 @@ def init() -> None:
     _reslot_airing_ids(conn)
     _timmyd_to_webhook(conn)
     _heal_tuner_boxes(conn)
+    _seed_guide_sources(conn)
     # After the migration and the backfill, not inside SCHEMA: on an existing
     # install the column does not exist until _migrate has run.
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS passes_uid ON passes(uid)")
@@ -735,6 +753,15 @@ def init() -> None:
     # The old tuner address settings become rows of the box table.
     from . import tunerbox
     tunerbox.migrate_settings()
+
+
+def _seed_guide_sources(conn):
+    """A Plex house gets its one plex row, and every source is due at start-up,
+    as the sync always was."""
+    from . import guides
+    conn.commit()
+    guides.ensure_plex_source()
+    conn.execute("UPDATE guide_sources SET next_run_at = 0")
 
 
 def _heal_tuner_boxes(conn):

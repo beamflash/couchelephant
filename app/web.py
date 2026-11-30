@@ -22,6 +22,7 @@ from . import (
     demo,
     exposure,
     folders,
+    guides,
     handover,
     logring,
     notify,
@@ -428,10 +429,9 @@ async def sync_loop():
             minutes = int(db.get_setting("sync_minutes") or 60)
         except ValueError:
             minutes = 60
-        if db.get_setting("plex_url") and db.get_setting("plex_token"):
-            ok, detail = await asyncio.to_thread(sync.full_sync)
-            if ok:
-                await asyncio.to_thread(passes.run_passes)
+        done = await asyncio.to_thread(guides.run_due)
+        if any(ok for _id, ok, _detail in done):
+            await asyncio.to_thread(passes.run_passes)
         await asyncio.sleep(max(5, minutes) * 60)
 
 
