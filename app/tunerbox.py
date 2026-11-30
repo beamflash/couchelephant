@@ -516,6 +516,26 @@ def _sweep_due() -> bool:
         for b in rows(enabled_only=True))
 
 
+def sync_channels() -> int:
+    """Make a channel for every station an enabled box lists, so a guide has
+    something to link to when there is no Plex to have made them. Never changes
+    one that exists. Returns how many are new."""
+    now = int(time.time())
+    new = 0
+    with db.tx() as c:
+        for box in rows(enabled_only=True):
+            got, _stale = lineup(box)
+            for ch in got:
+                vcn = str(ch.get("GuideNumber") or "").strip()
+                if not vcn or ch.get("DRM"):
+                    continue
+                name = str(ch.get("GuideName") or "").strip() or None
+                new += c.execute(
+                    "INSERT OR IGNORE INTO channels (vcn, call_sign, title, updated_at) "
+                    "VALUES (?, ?, ?, ?)", (vcn, name, name, now)).rowcount
+    return new
+
+
 def discover(plex=None) -> dict:
     """Find every box Plex names and every box that answers on the network,
     then refresh what every row says about itself."""

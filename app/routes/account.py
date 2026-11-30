@@ -1,13 +1,15 @@
 """First run, sign in, sign out, theme."""
 import logging
+import os
+import threading
 import urllib.parse
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .. import auth, exposure, language, ratelimit
+from .. import auth, db, exposure, folders, guides, language, ratelimit, recorder, tunerbox
 from ._shared import ZONES, current_user, house_configured, page
-from .settings import _save_and_sync, _test_plex
+from .settings import _may_change, _save_and_sync, _test_plex, _writable
 
 router = APIRouter()
 log = logging.getLogger("couchelephant")
@@ -48,6 +50,108 @@ async def welcome_save(plex_url: str = Form(""), plex_token: str = Form(""),
         return JSONResponse({"ok": False, "detail": detail})
     await _save_and_sync(url, token, timezone, preferred_language)
     return JSONResponse({"ok": True, "detail": detail})
+
+
+# ---------- first run with no Plex ----------
+
+def _closed():
+    return JSONResponse({"ok": False, "detail": "CouchElephant is already set up. "
+                         "Change things under Settings."}, status_code=403)
+
+
+@router.post("/welcome/no-plex")
+async def welcome_no_plex(timezone: str = Form("UTC"), preferred_language: str = Form("en")):
+    """The first step of setup without Plex. Tuners, a guide and the library
+    folder each have a route of their own and follow from here."""
+    if _configured():
+        return _closed()
+    if timezone not in ZONES:
+        return JSONResponse({"ok": False, "detail": "That timezone is not on the list."})
+    if preferred_language not in language.LANGUAGES:
+        return JSONResponse({"ok": False, "detail": "That language is not on the list."})
+    db.set_setting("timezone", timezone)
+    db.set_setting("preferred_language", preferred_language)
+    db.set_setting("recorder_default", "couchelephant")
+    return JSONResponse({"ok": True})
+
+
+@router.post("/api/library-folder")
+def library_folder(request: Request, folder: str = Form("")):
+    """Check a library folder can be written, and keep it only if it can.
+    Blank means the default one inside the recordings folder."""
+    if not _may_change(request):
+        return JSONResponse({"ok": False, "error": "Only an administrator may change this."},
+                            status_code=403)
+    folder = folder.strip()
+    if folder.strip("/.") == "" and folder:
+        return JSONResponse({"ok": False, "error": "Pick a folder, not the whole disk."})
+    path = os.path.join(recorder.REC_DIR, folder) if folder else os.path.join(
+        recorder.REC_DIR, "library")
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError:
+        pass
+    why = _writable(path)
+    if why:
+        return JSONResponse({"ok": True, "writable": False, "why": why,
+                             "label": folders.describe(path)["label"],
+                             "fix": folders.describe(path)["cmd"]})
+    db.set_setting("library_folder", folder)
+    return JSONResponse({"ok": True, "writable": True,
+                         "label": folders.describe(path)["label"]})
+
+
+@router.post("/welcome/no-plex/find")
+def welcome_find(request: Request):
+    """Look for tuner boxes on the network now."""
+    if not _may_change(request):
+        return JSONResponse({"ok": False, "error": "Only an administrator may do this."},
+                            status_code=403)
+    try:
+        found = tunerbox.discover()
+        tunerbox.sync_channels()
+    except Exception:
+        log.exception("tuner search failed")
+        return JSONResponse({"ok": False, "error": "The search did not finish."})
+    return JSONResponse({"ok": True, **found})
+
+
+def _pull():
+    try:
+        tunerbox.sync_channels()
+        guides.run_due()
+    except Exception:
+        log.exception("the first guide pull failed")
+
+
+@router.post("/welcome/no-plex/pull")
+def welcome_pull(request: Request):
+    """Pull the guide now, through the same run the loop uses, and answer at
+    once. The guide page reads the progress."""
+    if not _may_change(request):
+        return JSONResponse({"ok": False, "error": "Only an administrator may do this."},
+                            status_code=403)
+    threading.Thread(target=_pull, daemon=True, name="first-guide-pull").start()
+    return JSONResponse({"ok": True})
+
+
+@router.get("/api/guide-progress")
+def guide_progress():
+    """Where each guide source is, in words and never a location."""
+    out = []
+    running = guides.RUN_LOCK.locked()
+    for r in guides.sources(enabled_only=True):
+        if r["last_error"]:
+            state = "failed"
+        elif r["last_ok_at"]:
+            state = "fine"
+        else:
+            state = "running" if running else "waiting"
+        out.append({"name": r["name"], "state": state,
+                    "detail": r["last_error"] if state == "failed" else ""})
+    done = bool(out) and all(s["state"] in ("fine", "failed") for s in out)
+    airings = db.one("SELECT COUNT(*) c FROM airings")["c"]
+    return JSONResponse({"sources": out, "done": done, "airings": airings})
 
 
 # ---------- sign in ----------

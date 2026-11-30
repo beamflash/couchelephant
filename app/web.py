@@ -378,6 +378,7 @@ def _find_tuners():
             tunerbox.discover(plex)
     else:
         tunerbox.discover()
+        tunerbox.sync_channels()
 
 
 async def recorder_loop():

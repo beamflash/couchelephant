@@ -14,6 +14,39 @@
   {% endif %}
 </div>
 
+{# Right after setup with no Plex: where the first guide pull is. #}
+{% if request.query_params.get('setup') and not plex %}
+<div class="verdict busy" id="gsetup" role="status">
+  <span class="vmark" aria-hidden="true"></span><span class="vtext">Getting your guide...</span>
+</div>
+<script>
+(function () {
+  var box = document.getElementById('gsetup'), t = box.querySelector('.vtext'), n = 0;
+  function look() {
+    fetch('/api/guide-progress', {headers: {Accept: 'application/json'}})
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var words = j.sources.map(function (s) {
+          return s.name + ': ' + (s.state === 'fine' ? 'done' : s.state === 'failed'
+            ? 'failed, ' + s.detail : s.state === 'running' ? 'reading' : 'waiting');
+        });
+        t.textContent = words.length ? words.join('. ') : 'No guide added yet. Add one in Settings.';
+        if (j.done && !j.sources.some(function (s) { return s.state === 'failed'; })) {
+          box.className = 'verdict ok';
+          t.textContent += '. ' + j.airings + ' airings.';
+          if (j.airings && location.search.indexOf('ready=1') < 0) location.replace('/guide?setup=1&ready=1');
+          return;
+        }
+        if (j.done || !words.length) { box.className = 'verdict bad'; return; }
+        if (++n < 300) setTimeout(look, 2000);
+      })
+      .catch(function () { if (++n < 300) setTimeout(look, 4000); });
+  }
+  look();
+})();
+</script>
+{% endif %}
+
 {# The tabs are named filters on the same page, and stay on a search. #}
 <nav class="tabbar" id="gtabs" aria-label="Guide tabs">
   {% for key, label, href in tab_links %}

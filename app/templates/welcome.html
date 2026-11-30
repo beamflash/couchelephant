@@ -6,6 +6,12 @@
 <div class="signin-card card" style="width:min(560px,100%)">
   <img src="/static/mark.png" alt="" class="signin-mark">
   <h1>Set up CouchElephant</h1>
+  <div class="row" id="wchoose" role="group" aria-label="How you watch TV" style="margin-bottom:14px">
+    <button class="primary" type="button" id="wpick-plex" aria-pressed="true">I use Plex</button>
+    <button type="button" id="wpick-none" aria-pressed="false">No Plex</button>
+  </div>
+
+  <div id="wplexflow">
   <div class="sub">Point it at your Plex server. That is the only thing it needs
     to start.</div>
 
@@ -92,6 +98,79 @@
       </tr>
     </table>
   </div>
+  </div>
+
+  <div id="wnoplex" hidden>
+    <div class="sub">CouchElephant does the recording and keeps the guide itself. Each
+      step can wait: all of it lives in <b>Settings</b> too.</div>
+
+    <div class="setblock" id="nstep0">
+      <h3>Where you are</h3>
+      <div class="field">
+        <label for="nz">Your timezone</label>
+        <select id="nz">
+          {% for z in zones %}
+            <option value="{{ z }}" {{ 'selected' if z == (settings.timezone or 'UTC') }}>{{ z }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="nl">Preferred language for TV</label>
+        <select id="nl">
+          {% for code, names in languages.items() %}
+            <option value="{{ code }}" {{ 'selected' if code == (settings.preferred_language or 'en') }}>{{ names[0] }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="verdict" id="nv0" hidden><span class="vmark" aria-hidden="true"></span><span class="vtext"></span></div>
+      <div class="row"><button class="primary" type="button" id="nstart">Start</button></div>
+    </div>
+
+    <div class="setblock" id="nstep1" hidden>
+      <h3>1. Tuners</h3>
+      <div id="nboxes" class="dim">Looking for tuner boxes...</div>
+      <div class="field">
+        <label for="naddr">Add a tuner box by address</label>
+        <input id="naddr" placeholder="192.168.1.50">
+      </div>
+      <div class="row">
+        <button type="button" id="nadd">Add by address</button>
+        <button type="button" id="nlook">Look again</button>
+        <button type="button" id="nplay" disabled>Add a playlist</button>
+      </div>
+      <span class="help">Playlists arrive in a later version</span>
+      <div class="verdict" id="nv1" hidden><span class="vmark" aria-hidden="true"></span><span class="vtext"></span></div>
+      <div class="row"><button class="primary" type="button" id="nnext1">Next</button>
+        <button type="button" id="nskip1">Skip</button></div>
+    </div>
+
+    <div class="setblock" id="nstep2" hidden>
+      <h3>2. Guide</h3>
+      <div class="field">
+        <label for="ngname">Name</label>
+        <input id="ngname" value="My guide">
+      </div>
+      <div class="field">
+        <label for="ngloc">XMLTV file or link</label>
+        <input id="ngloc" placeholder="https://example.com/guide.xml or a path">
+      </div>
+      <div class="verdict" id="nv2" hidden><span class="vmark" aria-hidden="true"></span><span class="vtext"></span></div>
+      <div class="row"><button class="primary" type="button" id="ngadd">Add this guide</button>
+        <button type="button" id="nskip2">Skip</button></div>
+    </div>
+
+    <div class="setblock" id="nstep3" hidden>
+      <h3>3. Library folder</h3>
+      <div class="field">
+        <label for="nfolder">Where finished recordings are kept</label>
+        <input id="nfolder" placeholder="Leave blank for the default">
+        <span class="help">CouchElephant tries to write a small test file there.</span>
+      </div>
+      <div class="verdict" id="nv3" hidden><span class="vmark" aria-hidden="true"></span><span class="vtext"></span></div>
+      <div class="row"><button class="primary" type="button" id="nfinish">Check and finish</button>
+        <button type="button" id="nskip3">Skip and finish</button></div>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -160,6 +239,110 @@
         btn.disabled = false; btn.textContent = 'Test and save';
       });
   });
+})();
+</script>
+<script>
+// The No Plex path: three steps, each skippable, then the guide.
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var plexBtn = $('wpick-plex'), noneBtn = $('wpick-none');
+  function pick(none) {
+    $('wplexflow').hidden = none;
+    $('wnoplex').hidden = !none;
+    plexBtn.setAttribute('aria-pressed', String(!none));
+    noneBtn.setAttribute('aria-pressed', String(none));
+    plexBtn.className = none ? '' : 'primary';
+    noneBtn.className = none ? 'primary' : '';
+  }
+  plexBtn.addEventListener('click', function () { pick(false); });
+  noneBtn.addEventListener('click', function () { pick(true); });
+
+  function say(id, kind, text) {
+    var v = $(id);
+    v.hidden = false;
+    v.className = 'verdict ' + kind;
+    v.querySelector('.vtext').textContent = text;
+  }
+  function post(url, data) {
+    return fetch(url, {method: 'POST', headers: {Accept: 'application/json'},
+                       body: new URLSearchParams(data || {})})
+      .then(function (r) { return r.json(); });
+  }
+  function show(n) {
+    for (var i = 0; i <= 3; i++) $('nstep' + i).hidden = i !== n;
+  }
+
+  // Offer the browser's own zone and language, as the Plex path does.
+  try {
+    var tz = Intl.DateTimeFormat().resolvedOptions().timeZone, sel = $('nz');
+    if (tz && sel.value === 'UTC' && sel.querySelector('option[value="' + tz + '"]')) sel.value = tz;
+    var tag = (navigator.language || '').slice(0, 2).toLowerCase(), l = $('nl');
+    if (tag && l.querySelector('option[value="' + tag + '"]')) l.value = tag;
+  } catch (e) {}
+
+  function boxes() {
+    fetch('/api/tv/tuners', {headers: {Accept: 'application/json'}})
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var el = $('nboxes'), list = j.boxes || [];
+        el.textContent = '';
+        if (!list.length) { el.textContent = 'No tuner boxes found yet.'; return; }
+        list.forEach(function (b) {
+          var d = document.createElement('div');
+          d.className = 'tbox';
+          d.textContent = (b.name || 'Tuner box') + (b.error ? ' (not answering)' : '');
+          el.appendChild(d);
+        });
+      })
+      .catch(function () { $('nboxes').textContent = 'Could not read the tuner list.'; });
+  }
+  function look() {
+    $('nboxes').textContent = 'Looking for tuner boxes...';
+    post('/welcome/no-plex/find').then(boxes, boxes);
+  }
+
+  $('nstart').addEventListener('click', function () {
+    var b = this; b.disabled = true;
+    post('/welcome/no-plex', {timezone: $('nz').value, preferred_language: $('nl').value})
+      .then(function (j) {
+        if (!j.ok) { b.disabled = false; say('nv0', 'bad', j.detail || 'That did not save.'); return; }
+        show(1); look();
+      });
+  });
+  $('nadd').addEventListener('click', function () {
+    post('/api/tv/tuners', {address: $('naddr').value}).then(function (j) {
+      if (j.ok) { say('nv1', 'ok', 'Added.'); $('naddr').value = ''; boxes(); }
+      else say('nv1', 'bad', j.error || 'That box did not answer.');
+    });
+  });
+  $('nlook').addEventListener('click', look);
+  $('nnext1').addEventListener('click', function () { show(2); });
+  $('nskip1').addEventListener('click', function () { show(2); });
+
+  $('ngadd').addEventListener('click', function () {
+    var b = this; b.disabled = true;
+    say('nv2', 'busy', 'Reading the guide...');
+    post('/api/guide-sources', {kind: 'xmltv', name: $('ngname').value,
+                                location: $('ngloc').value}).then(function (j) {
+      b.disabled = false;
+      if (j.ok) { say('nv2', 'ok', 'Added.'); show(3); }
+      else say('nv2', 'bad', j.error || 'That guide could not be read.');
+    });
+  });
+  $('nskip2').addEventListener('click', function () { show(3); });
+
+  function finish() {
+    post('/welcome/no-plex/pull').then(function () { location.href = '/guide?setup=1'; });
+  }
+  $('nfinish').addEventListener('click', function () {
+    say('nv3', 'busy', 'Checking the folder...');
+    post('/api/library-folder', {folder: $('nfolder').value}).then(function (j) {
+      if (!j.ok) say('nv3', 'bad', j.error || 'That folder did not work.');
+      else if (!j.writable) say('nv3', 'bad', j.why + ' To fix it, run: ' + j.fix);
+      else { say('nv3', 'ok', 'CouchElephant can write to ' + j.label + '.'); setTimeout(finish, 600); }
+    });
+  });
+  $('nskip3').addEventListener('click', finish);
 })();
 </script>
 {% endblock %}
