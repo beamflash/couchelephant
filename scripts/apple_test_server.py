@@ -120,6 +120,50 @@ def _xmltv_guide():
     return path
 
 
+def _cursor_rows():
+    """Test only: four rows added to the full guide (no tab) for the Apple
+    TV guide cursor tests, the same wherever the clock is:
+
+      50.1  listings that have all ended, which the app leaves out, so the
+            row has only its channel (the server itself drops such a row);
+      51.1  something starting an hour from now: the cursor's time;
+      52.1  a gap at that time, the next programme an hour after it;
+      53.1  a programme on at that time that ends before 52.1's next starts,
+            so it sits left of it, outside the strip the focus engine looks
+            along.
+
+    They go between 41.1 and 62.1, so the first and last rows stay as they
+    were. Nothing can be watched or opened on them."""
+    from starlette.responses import JSONResponse
+
+    def row(vcn, programs):
+        return {"channel": {"number": vcn, "name": f"Cursor test {vcn}", "logo": ""},
+                "watchable": False, "no_guide": False, "favorite": False,
+                "programs": [{"id": f"cursor-{vcn}-{i}", "title": f"Cursor {vcn}",
+                              "subtitle": f"Part {i + 1}", "begins_at": b, "ends_at": e,
+                              "live": False, "sport": False, "recording": None,
+                              "recordable": False} for i, (b, e) in enumerate(programs)]}
+
+    @web.app.middleware("http")
+    async def _add_rows(request, call_next):
+        response = await call_next(request)
+        if request.url.path != "/api/tv/guide" or request.query_params.get("tab"):
+            return response
+        body = b"".join([part async for part in response.body_iterator])
+        guide = json.loads(body)
+        now, m = guide["start"], 60
+        extra = [row("50.1", [(now - 90 * m, now - 5 * m)]),
+                 row("51.1", [(now - 30 * m, now + 60 * m), (now + 60 * m, now + 180 * m)]),
+                 row("52.1", [(now - 30 * m, now + 20 * m), (now + 120 * m, now + 240 * m)]),
+                 row("53.1", [(now - 30 * m, now + 30 * m), (now + 30 * m, now + 100 * m),
+                              (now + 100 * m, now + 200 * m)])]
+        rows = guide["channels"]
+        at = next((i for i, r in enumerate(rows) if r["channel"]["number"] == "62.1"), len(rows))
+        guide["channels"] = rows[:at] + extra + rows[at:]
+        headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
+        return JSONResponse(guide, status_code=response.status_code, headers=headers)
+
+
 def main():
     import uvicorn
     plex_url, _ = ("", None) if NO_PLEX else fake_plex.start()
@@ -213,6 +257,7 @@ def main():
                     "paths": [f"{s} {p} {now - t:.1f}s ago" for s, p, t in seen[-5:]],
                     "reset": f"{now - resets[-1]:.1f}s ago" if resets else "never"}
     if not NO_PLEX:
+        _cursor_rows()
         ok, detail = sync.full_sync()
         if not ok:
             raise SystemExit(f"the demo guide would not sync: {detail}")
