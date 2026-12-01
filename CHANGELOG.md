@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.52 - 2026-11-30
+
+### Added
+
+- **Schedules Direct, built and switched off.** CouchElephant can read the guide from your own Schedules Direct account: sign in, pick up to 4 lineups, and the guide, show details and pictures fill in once a day. It stays off in this version until Schedules Direct approves CouchElephant. Until then, use an XMLTV guide.
+
+### Changed
+
+- Pictures from a guide are kept with a recording once it is made, so the recording keeps its picture after the show has aired.
+- Hidden guide sources of a kind this version does not run are left out of the guide, passes and channel linking.
+
 ## 1.5.51 - 2026-11-30
 
 ### Added
