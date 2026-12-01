@@ -138,7 +138,8 @@ def test_promo_video_has_both_sources_and_autoplays(browser):
     video = page.locator("video#promo")
     assert video.count() == 1
     srcs = video.locator("source").evaluate_all("els => els.map(e => e.getAttribute('src'))")
-    assert srcs == ["promo.mp4", "promo.webm"]
+    # A "?v=" stamp may follow, so a new video is not served from a cache.
+    assert [s.split("?")[0] for s in srcs] == ["promo.mp4", "promo.webm"]
     assert video.get_attribute("aria-label")
     assert video.get_attribute("poster") == "promo-poster.jpg"
     assert video.evaluate("v => v.autoplay && v.muted && v.loop") is True
