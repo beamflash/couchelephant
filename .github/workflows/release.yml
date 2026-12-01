@@ -69,6 +69,9 @@ jobs:
     needs: installers
     if: github.event_name == 'push' || inputs.tag != ''
     runs-on: ubuntu-latest
+    # The signing secrets live in this environment, as for the installer jobs;
+    # without it SIGNED below is always false and the notes say "not signed".
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'signing' || '' }}
     permissions:
       contents: write
     env:
