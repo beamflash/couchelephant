@@ -233,7 +233,8 @@ _OUT_NEVER = ("/setup", "/welcome", "/settings", "/partial/settings", "/api/away
               "/docs", "/openapi.json", "/redoc",
               "/api/import", "/api/export", "/api/backups", "/api/backingstore",
               "/api/update/apply", "/api/tv/devices", "/api/connect.svg",
-              "/api/recorder/library-suggest")
+              "/api/recorder/library-suggest", "/api/playlists", "/api/guide-sources",
+              "/api/sd", "/api/library-folder", "/api/guide-channels")
 
 
 def _out_never(path):
