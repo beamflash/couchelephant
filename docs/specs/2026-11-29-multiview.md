@@ -40,6 +40,30 @@ within seconds. Nothing stutters for ten minutes.
   Any server support must also serve the server's own web pages or be
   generic. No unlock check in `app/`.
 
+## Owner decisions (2026-12-01)
+
+The owner checked the designer's calls below. Each is settled unless marked.
+
+- **Way in on Apple TV:** a long press on Select (or Play/Pause held) opens
+  the small menu, AND the player gets an on-screen button: pressing up during
+  live TV shows a row with **Add a channel** / **Multiview**. Both ways ship.
+- **iPad:** the **Multiview** button in the player's top row. OK.
+- **Guide:** **Add to multiview** in the channel menu; no way in from Home. OK,
+  may change after use.
+- **Layout measures:** the owner has no Channels app and has YouTube TV for a
+  short time only. Measure YouTube TV on his Apple TV and iPad while he has
+  it; take Channels' numbers from its published screenshots. OK.
+- **Empty cells are Add a channel tiles.** OK, may change after use.
+- **Menu with 2 or more tiles asks "Stop all N channels?"** OK.
+- **Play/Pause pauses the focused tile only, which keeps its tuner.** OK, may
+  change after use.
+- **Change channel starts the new one before stopping the old.** OK.
+- **Smaller tiles get smaller video (720 / 540 / 360), measured first.** OK.
+- **Full screen keeps the others playing muted; full quality after 3 s.** OK.
+- **Cap of 4 tiles on Apple TV until the device test.** OK.
+- Still open: no background play (tiles stop at the Home screen), and the
+  "Resume your last multiview" offer.
+
 ## Goals
 
 1. **Enter from live TV and from the guide**, add, remove, swap and focus

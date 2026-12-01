@@ -501,6 +501,10 @@ stays, and:
   says "Deletes it from CouchElephant and from Plex." Off: Delete removes the
   copy and the row only, the confirm says "Removes it from CouchElephant. Plex
   still has it.", and a second red button "Delete in Plex too" is offered.
+  - **While Plex is still recording it:** with the setting on (the default),
+    Delete stops and deletes the recording in Plex too, to keep it simple.
+    With it off, only CouchElephant's copy and row go and Plex keeps
+    recording. (Owner decision, 2026-12-01.)
   - Deleting in Plex always goes through Plex: `handover.delete`'s Plex route
     asks Plex to delete its own item (it already exists). CouchElephant still
     never removes or renames a file inside a Plex folder itself.
@@ -751,6 +755,13 @@ Each step ships on its own if it is complete and tested.
 - The wording of the notices, inside the rules above.
 - Whether to try an HLS discontinuity for a gapless switch (keep only if
   better on every client).
+
+## Owner decisions on the plan (2026-12-01)
+
+- The owner's house stays in Mode 2 while this is built. At a time the owner
+  picks, it switches to Mode 1 for the real tests and then back.
+- The owner books the probe recordings, and is fine with "Detect and delete
+  commercials" turned on in Plex for one test recording.
 
 ## Addendum: facts checked on the owner's Plex, 2026-11-29
 
