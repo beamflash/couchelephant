@@ -118,9 +118,9 @@ jobs:
             fi
           else
             # The tag already exists, so name it and give no target commit. The
-          # workflow token may not create a release on a commit that is no
-          # longer the branch head, and main moves on while installers build.
-          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes)
+            # workflow token may not create a release on a commit that is no
+            # longer the branch head, and main moves on while installers build.
+            args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes)
             [ -z "$DRAFT" ] || args+=("$DRAFT")
             [ "$SIGNED" = true ] || args+=(--notes "$note")
             gh release create "${args[@]}" -- "$TAG" assets/*
