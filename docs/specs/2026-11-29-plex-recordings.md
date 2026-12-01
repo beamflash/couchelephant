@@ -487,7 +487,8 @@ stays, and:
   someone is watching: then the row stays until they stop (existing
   `watched_recently` and `ondemand.running` rule in `handover.tidy`), and a
   player sees "This recording was deleted in Plex" when it ends. (Design call:
-  Plex is the owner of the library; its delete wins.)
+  Plex is the owner of the library; its delete wins. Owner confirmed
+  2026-12-01.)
 - **While the copy is the only source** (final not found yet) and Plex deletes
   the in-progress recording (a cancel): the grab leaves the list. The row stays
   playable from the copy for **24 hours**, marked "Plex cancelled this", then is
@@ -551,13 +552,17 @@ Design calls, all knobs in Settings under "Plex recordings":
   no value.)
 - **Keep it** while `held` (untrusted map), until a person plays the Plex
   version or 14 days pass.
-- **Disk guard.** Before and during a copy, free space on the recordings
-  volume is checked against the rest of the recording (`ends_at` minus now
-  times the observed byte rate, plus 10 percent). If it would not fit, the copy
-  stops, the recording is marked "Plex is recording, can't copy: disk full",
-  and a notice is raised. CouchElephant's own recordings come first: the copy
-  never takes space that its own bookings need (existing disk-space checks in
-  the recorder apply, with the Plex copy as the first thing to give up).
+- **Disk guard: Plex's own recording comes first** (owner decision,
+  2026-12-01). The copy must never take the space Plex needs for the real
+  recording. Before and during a copy, free space on the recordings volume
+  (and on the Plex library volume when it is the same disk) is checked
+  against the rest of the recording (`ends_at` minus now times the observed
+  byte rate, plus 10 percent), counted twice when both files share a disk.
+  If it would not fit, the copy stops first, the recording is marked "Plex is
+  recording, can't copy: disk full", and a notice is raised. Plex's recording
+  goes on untouched. CouchElephant's own recordings also come before the copy
+  (the existing disk-space checks in the recorder apply, with the Plex copy as
+  the first thing to give up).
 - **Limit.** At most **2** Plex copies run at the same time by default (a knob).
   (Owner confirmed 2026-12-01: a setting, default 2.)
   A third is listed as "Plex is recording" and not copied until one finishes
