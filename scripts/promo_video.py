@@ -406,7 +406,7 @@ MASK = page(f'''<div style="position:absolute;left:{FX}px;top:{FY}px;width:{FW}p
 
 # Footage scenes: (name, clip, start, length of source, speed, caption)
 SHOTS = [
-    ("s_guide", "guide", 0.8, 4.4, 1.0, "A guide that *stays put*"),
+    ("s_guide", "guide", 0.8, 4.4, 1.0, "A full-featured *TV guide*"),
     ("s_live", "guide", 6.1, 4.3, 1.1, "Records the *live game*, not the repeat"),
     ("s_sports", "sports", 4.6, 7.6, 1.5, "Follow any of *1,300 teams*"),
     ("s_filter", "filter", 3.4, 8.6, 2.0, "Smart filters: *and, or, not*"),
