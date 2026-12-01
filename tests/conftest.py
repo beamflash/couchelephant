@@ -65,6 +65,24 @@ def no_real_reports(request, monkeypatch):
         monkeypatch.setattr(reportconfig, k, "")
 
 
+# Schedules Direct ships switched off until SD approves CouchElephant. Its
+# own tests run as if it were on, so the code stays tested either way.
+_SD_TESTS = ("test_sd_", "test_fake_sd")
+
+
+@pytest.fixture(autouse=True)
+def sd_switched_on_for_its_tests(request, monkeypatch):
+    name = os.path.basename(str(request.node.fspath))
+    if not name.startswith(_SD_TESTS):
+        yield
+        return
+    from app import guides
+    from app.guides import sd
+    monkeypatch.setattr(sd, "SD_ENABLED", True)
+    monkeypatch.setitem(guides.KINDS, "sd", sd.SdSource)
+    yield
+
+
 def pytest_sessionfinish(session, exitstatus):
     shutil.rmtree(_ROOT, ignore_errors=True)
 

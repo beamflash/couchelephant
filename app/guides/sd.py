@@ -18,9 +18,9 @@ from .xmltv import _HTTP_LOGGERS, _linked, _QuietHere, _stamp, _write
 
 log = logging.getLogger("couchelephant.guides.sd")
 
-# The one switch. If SD refuses us, set this False and the release ships
-# with the SD source off: no kind, no setup choice, the API says no.
-SD_ENABLED = True
+# The one switch. Off until Schedules Direct approves CouchElephant: no kind,
+# no setup choice, the API says no. Turn it on when they say yes.
+SD_ENABLED = False
 
 SD_BASE = "https://json.schedulesdirect.org/20141201"
 # Never pull more than once an hour.
