@@ -95,6 +95,10 @@ class Source:
     def interval_seconds(self, row) -> int:
         return 3600
 
+    def after_run(self, row, ok: bool, detail: str, wait: int) -> int:
+        """Seconds until the next run, once this one is done."""
+        return wait
+
 
 def register(kind: str, cls) -> None:
     KINDS[kind] = cls
@@ -120,11 +124,16 @@ def ensure_plex_source() -> None:
 def _run_row(row, now: int, wait: int):
     """Run one source and record the result. Nothing here raises."""
     cls = KINDS[row["kind"]]
+    src = cls()
     try:
-        ok, detail = cls().run(row)
+        ok, detail = src.run(row)
     except Exception as e:
         log.exception("guide source %s failed", row["name"])
         ok, detail = False, f"failed ({type(e).__name__})"
+    try:
+        wait = src.after_run(row, ok, detail, wait)
+    except Exception:
+        log.exception("could not time the next run of guide source %s", row["name"])
     try:
         with db.tx() as c:
             c.execute("UPDATE guide_sources SET last_ok_at = ?, last_error = ?, "
@@ -216,4 +225,4 @@ def _run_due(now):
     return out
 
 
-from . import plex, xmltv  # noqa: E402,F401  (registers the plex and xmltv kinds)
+from . import plex, sd, xmltv  # noqa: E402,F401  (registers the plex, sd and xmltv kinds)

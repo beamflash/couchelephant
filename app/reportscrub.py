@@ -41,7 +41,7 @@ NEVER_SENT = ("plex_token", "tmdb_key", "sportsdb_key", "tuner_detected",
               "sd_images_until", "sd_images_code", "sd_images_message")
 # Keys inside a guide source's stored settings that are secrets: a location
 # can be a link with a login in it.
-SECRET_SOURCE_KEYS = ("location", "password", "url")
+SECRET_SOURCE_KEYS = ("location", "password", "url", "sha1", "username")
 # Every setting any part of the app treats as a secret, from one place: ours,
 # the export code's and the backing stores' (their passwords are stored raw
 # and can be any shape, so a caller must hand their values to the Scrubber).

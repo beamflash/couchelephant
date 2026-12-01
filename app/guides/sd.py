@@ -1,6 +1,22 @@
-"""Schedules Direct, the guide source. This file holds the constants and the
-off switch; the source itself is not here yet."""
-from . import register
+"""Schedules Direct, the guide source: its constants, the off switch, and the
+source that reads a lineup into guide channels, programs, airings and pictures.
+
+The login (username and SHA1) is a secret. Neither it nor a station or program
+id ever goes in a log line, a reply or a notice: logs carry counts only."""
+import json
+import logging
+import os
+import random
+import re
+import tempfile
+import time
+from datetime import UTC, datetime, timedelta
+
+from .. import db, health, paths, teamcat
+from . import Source, keys, linking, register
+from .xmltv import _HTTP_LOGGERS, _linked, _QuietHere, _stamp, _write
+
+log = logging.getLogger("couchelephant.guides.sd")
 
 # The one switch. If SD refuses us, set this False and the release ships
 # with the SD source off: no kind, no setup choice, the API says no.
@@ -17,3 +33,499 @@ def register_if_enabled(cls) -> None:
     """Register the SD kind, unless the switch is off."""
     if SD_ENABLED:
         register("sd", cls)
+
+
+MAX_LINEUPS = 4
+MAX_ADDS = 6
+DAYS = 14
+# Pictures fetched in one run; the rest come on the next one.
+IMAGE_RUN_MAX = 1500
+REFUSED = "Schedules Direct was read less than an hour ago."
+_ID = re.compile(r"^[A-Za-z0-9]{1,32}$")
+
+
+def _iso(text):
+    try:
+        return int(datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ")
+                   .replace(tzinfo=UTC).timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
+def _settings(row) -> dict:
+    try:
+        got = json.loads(row["settings"] or "{}")
+    except ValueError:
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def _save(source_id, **changes) -> dict:
+    """Merge into the row's settings, keeping every other key."""
+    with db.tx() as c:
+        r = c.execute("SELECT settings FROM guide_sources WHERE id = ?",
+                      (source_id,)).fetchone()
+        s = _settings(r) if r else {}
+        s.update(changes)
+        c.execute("UPDATE guide_sources SET settings = ? WHERE id = ?",
+                  (json.dumps(s), source_id))
+    return s
+
+
+def _client(s):
+    from .sd_client import SdClient
+    # SD_BASE is read here, not at import, so a test can point it elsewhere.
+    return SdClient(s.get("username") or "", s.get("sha1") or "", SD_BASE)
+
+
+# ----- lineups
+
+def _recent_adds(s, now=None) -> list:
+    now = time.time() if now is None else now
+    return [t for t in (s.get("adds") or []) if isinstance(t, (int, float)) and now - t < 86400]
+
+
+def lineup_slots(row) -> dict:
+    """How many of the account's 4 lineups are used and how many adds are left."""
+    s = _settings(row)
+    return {"used": len(s.get("lineups") or []), "max": MAX_LINEUPS,
+            "adds_left_today": max(0, MAX_ADDS - len(_recent_adds(s)))}
+
+
+def add_lineup(source_id, lineup_id) -> dict:
+    """Add a lineup to the account. The limits are checked here first, so a
+    refused add costs no request (and no strike against the account)."""
+    from .sd_client import SdError
+    row = db.one("SELECT * FROM guide_sources WHERE id = ?", (source_id,))
+    s = _settings(row)
+    have = list(s.get("lineups") or [])
+    if lineup_id in have:
+        return lineup_slots(row)
+    if len(have) >= MAX_LINEUPS:
+        raise SdError(4101, "A Schedules Direct account holds 4 lineups. Remove one first.",
+                      "show")
+    adds = _recent_adds(s)
+    if len(adds) >= MAX_ADDS:
+        raise SdError(4100, "Schedules Direct allows 6 lineup adds a day. Try again tomorrow.",
+                      "show")
+    _client(s).add_lineup(lineup_id)
+    s = _save(source_id, lineups=have + [lineup_id], adds=adds + [time.time()])
+    return lineup_slots({"settings": json.dumps(s)})
+
+
+def remove_lineup(source_id, lineup_id) -> dict:
+    row = db.one("SELECT * FROM guide_sources WHERE id = ?", (source_id,))
+    s = _settings(row)
+    _client(s).remove_lineup(lineup_id)
+    s = _save(source_id, lineups=[x for x in (s.get("lineups") or []) if x != lineup_id],
+              adds=_recent_adds(s))
+    return lineup_slots({"settings": json.dumps(s)})
+
+
+# ----- reading one program
+
+def _section(p) -> str:
+    low = " ".join([p.get("showType") or "", p.get("entityType") or "",
+                    " ".join(p.get("genres") or [])]).lower()
+    if "sport" in low:
+        return "sports"
+    if (p.get("programID") or "").startswith("MV") or "movie" in low:
+        return "movies"
+    return "shows"
+
+
+def _gracenote(p):
+    for m in p.get("metadata") or []:
+        g = m.get("Gracenote") if isinstance(m, dict) else None
+        if g:
+            return g.get("season"), g.get("episode")
+    return None, None
+
+
+def _teams(p) -> list:
+    """The teams of a sports event, put onto the catalogue's spelling."""
+    out = []
+    for t in ((p.get("eventDetails") or {}).get("teams") or []):
+        name = (t.get("name") or "").strip() if isinstance(t, dict) else ""
+        if not name:
+            continue
+        hit = teamcat.find(name)
+        out.append({"id": None, "name": hit["name"] if hit else name})
+    return out
+
+
+def _program(p, stamp, source_id, minutes):
+    pid = p["programID"]
+    title = ((p.get("titles") or [{}])[0].get("title120") or "").strip()
+    if not title:
+        return None
+    ep = (p.get("episodeTitle150") or "").strip()
+    desc = p.get("descriptions") or {}
+    text = ""
+    for k in ("description1000", "description100"):
+        if desc.get(k):
+            text = desc[k][0].get("description") or ""
+            break
+    section = _section(p)
+    season, episode = _gracenote(p)
+    year = (p.get("movie") or {}).get("year")
+    air = p.get("originalAirDate")
+    return (keys.make_sd(pid), pid[:10] if pid[:2] in ("EP", "SH") else title,
+            ep or title, title if ep else None, text or None,
+            "movie" if pid.startswith("MV") else "episode", section,
+            db.js(p.get("genres") or []), None, air,
+            int(year) if str(year or "").isdigit() else (int(air[:4]) if air else None),
+            None, minutes * 60000, season, episode, stamp, source_id)
+
+
+# ----- pictures
+
+def _pick(data):
+    """The best poster in a program's artwork list."""
+    good = [d for d in data if isinstance(d, dict) and d.get("uri") and not d.get("code")]
+    good.sort(key=lambda d: (d.get("ratio") != "2x3",
+                             d.get("category") not in ("Poster Art", "Box Art")))
+    return good[0]["uri"] if good else None
+
+
+def _image_dir():
+    d = paths.data_dir() / "sd-images"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _keep_image(program_id, blob) -> str | None:
+    if not (blob[:3] == b"\xff\xd8\xff" or blob[:8] == b"\x89PNG\r\n\x1a\n"):
+        return None
+    fd, tmp = tempfile.mkstemp(dir=str(_image_dir()), suffix=".part")
+    with os.fdopen(fd, "wb") as f:
+        f.write(blob)
+    path = str(_image_dir() / f"{program_id}.img")
+    os.replace(tmp, path)
+    return path
+
+
+def _pictures(client, program_ids, now) -> int:
+    """Download the picture of each program that has none yet, right away (SD's
+    link lives two minutes) and keep the file. A bad one is skipped."""
+    from .sd_client import IMAGE_LIMITS, SdError
+    have = {r[0] for r in db.query("SELECT program_key FROM sd_images")}
+    todo = [p for p in program_ids if p not in have and _ID.match(p)][:IMAGE_RUN_MAX]
+    if not todo:
+        return 0
+    got = 0
+    for item in client.program_images(todo) or []:
+        pid = item.get("programID") if isinstance(item, dict) else None
+        if not pid or item.get("code") or not _ID.match(pid):
+            continue
+        uri = _pick(item.get("data") or [])
+        if not uri:
+            continue
+        try:
+            blob = client.image(uri)
+        except SdError as e:
+            if e.action == "stop":
+                raise
+            if e.code in IMAGE_LIMITS:
+                break           # the day's picture allowance is used up
+            continue
+        path = _keep_image(pid, blob) if isinstance(blob, bytes) else None
+        if path:
+            with db.tx() as c:
+                c.execute("INSERT OR REPLACE INTO sd_images (program_key, path, fetched_at) "
+                          "VALUES (?, ?, ?)", (pid, path, now))
+            got += 1
+    return got
+
+
+# ----- the source
+
+class SdSource(Source):
+    kind = "sd"
+    # Settings: username, sha1 (both secret), lineups [id], adds [timestamps],
+    # minute (the minute of the hour it refreshes, set once at random).
+
+    def __init__(self):
+        self._refused = False
+
+    def _minute(self, row) -> int:
+        s = _settings(row)
+        m = s.get("minute")
+        if isinstance(m, int) and 0 <= m < 60:
+            return m
+        m = random.randrange(60)
+        _save(row["id"], minute=m)
+        return m
+
+    def interval_seconds(self, row) -> int:
+        now = time.time()
+        t = now + 86400
+        t = t - (t % 3600) + self._minute(row) * 60
+        return int(t - now)
+
+    def after_run(self, row, ok, detail, wait) -> int:
+        now = time.time()
+        if self._refused:
+            # Nothing was read: keep the time the schedule already had.
+            return max(60, int((row["next_run_at"] or 0) - now)) \
+                if (row["next_run_at"] or 0) > now else wait
+        if ok:
+            return wait
+        try:
+            until = float(db.get_setting("sd_backoff_until", "0") or 0)
+        except ValueError:
+            until = 0.0
+        return max(60, int(until - now)) if until > now else wait
+
+    def run(self, row):
+        from .sd_client import SdError
+        self._refused = False
+        s = _settings(row)
+        if not (s.get("username") and s.get("sha1")):
+            return False, "no Schedules Direct login set"
+        if row["last_ok_at"] and time.time() - row["last_ok_at"] < SD_HOURLY_FLOOR:
+            self._refused = True
+            return False, REFUSED
+        self._minute(row)
+        # httpx logs every request address at INFO and a picture address holds
+        # a program id: this thread's lines from it are dropped for the run.
+        quiet = _QuietHere()
+        for n in _HTTP_LOGGERS:
+            logging.getLogger(n).addFilter(quiet)
+        try:
+            out = self._run(row, s)
+        except SdError as e:
+            return self._failed(row, e)
+        except Exception as e:
+            # The type only: a message could carry an id or the login.
+            log.warning("sd source %s failed (%s)", row["name"], type(e).__name__)
+            return False, f"failed ({type(e).__name__})"
+        finally:
+            for n in _HTTP_LOGGERS:
+                logging.getLogger(n).removeFilter(quiet)
+        with db.tx() as c:
+            c.execute("UPDATE notices SET resolved_at = ? WHERE resolved_at IS NULL "
+                      "AND code LIKE 'sd_stopped_%'", (int(time.time()),))
+        return True, out
+
+    def _failed(self, row, e):
+        detail = e.message or f"Schedules Direct error {e.code}"
+        log.warning("sd source %s: SD answered code %s (%s)", row["name"], e.code, e.action)
+        if e.action == "stop":
+            now = int(time.time())
+            with db.tx() as c:
+                c.execute("UPDATE guide_sources SET enabled = 0 WHERE id = ?", (row["id"],))
+            health.record([{
+                "code": f"sd_stopped_{e.code}", "severity": "bad",
+                "title": "Schedules Direct stopped",
+                "detail": detail,
+                "hint": "Check your Schedules Direct account, then turn the source "
+                        "back on in Settings."}], now, owns=set())
+        return False, detail
+
+    def _run(self, row, s) -> str:
+        sid = row["id"]
+        client = _client(s)
+        now = int(time.time())
+        mine = client.lineups()
+        on_account = [x.get("lineup") for x in (mine.get("lineups") or [])
+                      if isinstance(x, dict) and x.get("lineup")]
+        wanted = s.get("lineups") or []
+        use = [x for x in on_account if not wanted or x in wanted]
+        seen = self._channels(client, sid, use)
+        linking.link_all(sid)
+        written = self._airings(client, sid, now)
+        pics = _pictures(client, written, now)
+        self._tidy(sid, now)
+        linking.link_all(sid)
+        log.info("sd source %s: %d lineups, %d channels, %d programs read, %d pictures",
+                 row["name"], len(use), seen, len(written), pics)
+        return f"{seen} channels, {len(written)} programs, {pics} pictures"
+
+    def _channels(self, client, sid, lineups) -> int:
+        rows, ids = [], set()
+        for lid in lineups:
+            m = client.lineup_map(lid)
+            nums = {}
+            for e in m.get("map") or []:
+                num = e.get("channel") or ""
+                if not num and e.get("atscMajor") is not None:
+                    num = f"{e['atscMajor']}.{e.get('atscMinor', 0)}"
+                nums.setdefault(str(e.get("stationID")), num)
+            for st in m.get("stations") or []:
+                ext = str(st.get("stationID") or "")
+                if not ext or ext in ids:
+                    continue
+                ids.add(ext)
+                logo = (st.get("logo") or {}).get("URL")
+                rows.append((sid, ext, st.get("name"), st.get("callsign"),
+                             nums.get(ext) or None, logo, lid))
+        with db.tx() as c:
+            c.executemany(
+                "INSERT INTO guide_channels (source_id, ext_id, name, callsign, number_hint, "
+                "logo_url, lineup_id) VALUES (?,?,?,?,?,?,?) "
+                "ON CONFLICT(source_id, ext_id) DO UPDATE SET name=excluded.name, "
+                "callsign=excluded.callsign, number_hint=excluded.number_hint, "
+                "logo_url=excluded.logo_url, lineup_id=excluded.lineup_id", rows)
+            # A lineup that was removed takes its stations with it.
+            for g in c.execute("SELECT id, ext_id FROM guide_channels WHERE source_id = ?",
+                               (sid,)).fetchall():
+                if g["ext_id"] not in ids:
+                    c.execute("DELETE FROM guide_channels WHERE id = ?", (g["id"],))
+        return len(ids)
+
+    def _airings(self, client, sid, now) -> list:
+        """Fetch the changed station-days and write them. Returns the program
+        ids of the airings written."""
+        with db.tx() as c:
+            links = _linked(c, sid)
+            stamp = _stamp(c, sid, now)
+        if not links:
+            return []
+        today = datetime.now(UTC).date()
+        days = [(today + timedelta(days=i)).isoformat() for i in range(DAYS)]
+        got = client.schedule_md5(sorted(links), days) or {}
+        held = {(r["station_id"], r["day"]): (r["md5"], r["vcns"]) for r in db.query(
+            "SELECT * FROM sd_days WHERE source_id = ?", (sid,))}
+        vcns = {st: "|".join(sorted(t[0] for t in ts)) for st, ts in links.items()}
+        newmd5, want = {}, {}
+        for st, per in got.items():
+            if st not in links or not isinstance(per, dict):
+                continue
+            for day, info in per.items():
+                if not isinstance(info, dict) or info.get("code") or not info.get("md5"):
+                    continue    # a day SD cannot give: skipped, not retried here
+                newmd5[(st, day)] = info["md5"]
+                if held.get((st, day)) != (info["md5"], vcns[st]):
+                    want.setdefault(st, []).append(day)
+        if not want:
+            return []
+        sched = client.schedules(sorted(want), dates=want) or []
+        entries = []                        # (station, day, [program entries])
+        for item in sched:
+            if not isinstance(item, dict) or item.get("code") or "programs" not in item:
+                continue
+            st = str(item.get("stationID"))
+            day = (item.get("metadata") or {}).get("startDate")
+            if st in want and day in want[st]:
+                entries.append((st, day, item["programs"]))
+        known = {r[0]: r[1] for r in db.query("SELECT program_id, md5 FROM sd_programs")}
+        need = sorted({e["programID"] for _, _, ps in entries for e in ps
+                       if isinstance(e, dict) and e.get("programID")
+                       and (keys.make_sd(e["programID"]) not in self._have(e["programID"])
+                            or known.get(e["programID"]) != e.get("md5"))})
+        progs, md5s, ok_ids = [], {}, set()
+        sched_md5 = {e["programID"]: e.get("md5") for _, _, ps in entries for e in ps
+                     if isinstance(e, dict) and e.get("programID")}
+        mins = {e["programID"]: int((e.get("duration") or 0) // 60)
+                for _, _, ps in entries for e in ps if isinstance(e, dict) and e.get("programID")}
+        teams = {}
+        for p in client.programs(need) or []:
+            if not isinstance(p, dict) or p.get("code") or not p.get("programID"):
+                continue    # SD said no to this one: skip it, never ask again in a loop
+            row = _program(p, stamp, sid, mins.get(p["programID"], 0))
+            if row:
+                progs.append(row)
+                md5s[p["programID"]] = sched_md5.get(p["programID"])
+                ok_ids.add(p["programID"])
+                if _section(p) == "sports" and _teams(p):
+                    teams[row[0]] = _teams(p)
+        have = {r[0] for r in db.query("SELECT guid FROM programs WHERE guid LIKE 'sd:%'")}
+        airs = []
+        for st, _day, ps in entries:
+            for e in ps:
+                pid = e.get("programID") if isinstance(e, dict) else None
+                start = _iso(e.get("airDateTime")) if pid else None
+                if not start or not (pid in ok_ids or keys.make_sd(pid) in have):
+                    continue
+                g = keys.make_sd(pid)
+                end = start + int(e.get("duration") or 0)
+                for vcn, cs, ident, title in links[st]:
+                    airs.append((f"{g}#{vcn}@{start}", g, vcn, cs, ident, title, start, end,
+                                 1 if e.get("new") else 0, stamp))
+        with db.tx() as c:
+            _write(c, sid, progs, airs, stamp)
+            for guid, t in teams.items():
+                c.execute("UPDATE programs SET teams = ? WHERE guid = ?", (db.js(t), guid))
+            c.executemany("INSERT OR REPLACE INTO sd_programs (program_id, md5) VALUES (?, ?)",
+                          list(md5s.items()))
+            # A refetched day lists what is there now: older rows of it are gone.
+            for st, day, _ in entries:
+                d0 = int(datetime.fromisoformat(day).replace(tzinfo=UTC).timestamp())
+                for vcn in [t[0] for t in links[st]]:
+                    c.execute("DELETE FROM airings WHERE channel_vcn = ? AND begins_at >= ? "
+                              "AND begins_at < ? AND program_guid LIKE 'sd:%' "
+                              "AND updated_at < ?", (vcn, d0, d0 + 86400, stamp))
+                c.execute("INSERT OR REPLACE INTO sd_days (source_id, station_id, day, md5, "
+                          "vcns) VALUES (?,?,?,?,?)",
+                          (sid, st, day, newmd5[(st, day)], vcns[st]))
+        return sorted({a[1][3:] for a in airs})
+
+    @staticmethod
+    def _have(pid):
+        r = db.one("SELECT guid FROM programs WHERE guid = ?", (keys.make_sd(pid),))
+        return {r["guid"]} if r else set()
+
+    def _tidy(self, sid, now) -> None:
+        """Drop what already aired, what no linked channel shows, and the
+        programs and pictures nothing airs any more."""
+        with db.tx() as c:
+            c.execute(
+                "DELETE FROM airings WHERE program_guid IN (SELECT guid FROM programs "
+                "WHERE source_id = ?) AND (ends_at < ? OR channel_vcn NOT IN (SELECT "
+                "ch.vcn FROM channels ch JOIN guide_channels g ON g.id = ch.guide_channel_id "
+                "WHERE g.source_id = ?))", (sid, now, sid))
+            c.execute("DELETE FROM programs WHERE source_id = ? AND guid LIKE 'sd:%' "
+                      "AND guid NOT IN (SELECT program_guid FROM airings)", (sid,))
+            c.execute("DELETE FROM sd_days WHERE source_id = ? AND day < ?",
+                      (sid, datetime.now(UTC).date().isoformat()))
+            gone = c.execute(
+                "SELECT program_key, path FROM sd_images WHERE 'sd:' || program_key NOT IN "
+                "(SELECT guid FROM programs)").fetchall()
+            for g in gone:
+                c.execute("DELETE FROM sd_images WHERE program_key = ?", (g["program_key"],))
+                c.execute("DELETE FROM sd_programs WHERE program_id = ?", (g["program_key"],))
+        for g in gone:
+            try:
+                os.remove(g["path"])
+            except OSError:
+                pass
+
+    def purge_counts(self, row) -> dict:
+        return {
+            "programs": db.one("SELECT COUNT(*) AS n FROM programs WHERE source_id = ?",
+                               (row["id"],))["n"],
+            "airings": db.one("SELECT COUNT(*) AS n FROM airings WHERE program_guid IN "
+                              "(SELECT guid FROM programs WHERE source_id = ?)",
+                              (row["id"],))["n"],
+            "channels": db.one("SELECT COUNT(*) AS n FROM guide_channels WHERE source_id = ?",
+                               (row["id"],))["n"],
+            "pictures": db.one("SELECT COUNT(*) AS n FROM sd_images")["n"],
+        }
+
+    def purge(self, row, c=None) -> dict:
+        n = self.purge_counts(row)
+        paths_ = [r[0] for r in db.query("SELECT path FROM sd_images")]
+
+        def go(c):
+            c.execute("DELETE FROM airings WHERE program_guid IN "
+                      "(SELECT guid FROM programs WHERE source_id = ?)", (row["id"],))
+            c.execute("DELETE FROM programs WHERE source_id = ?", (row["id"],))
+            c.execute("DELETE FROM guide_channels WHERE source_id = ?", (row["id"],))
+            c.execute("DELETE FROM sd_days WHERE source_id = ?", (row["id"],))
+            c.execute("DELETE FROM sd_programs")
+            c.execute("DELETE FROM sd_images")
+        if c is not None:
+            go(c)
+        else:
+            with db.tx() as c2:
+                go(c2)
+        for p in paths_:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        return n
+
+
+register_if_enabled(SdSource)

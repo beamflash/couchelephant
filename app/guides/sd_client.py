@@ -305,9 +305,12 @@ class SdClient:
                              lambda part: [{"stationID": s, "date": list(dates)}
                                            for s in part])
 
-    def schedules(self, station_ids: list):
+    def schedules(self, station_ids: list, dates: dict | None = None):
+        """Whole schedules, or only the days named in `dates` (station -> days)."""
         return self._batched("/schedules", list(station_ids), BATCH,
-                             lambda part: [{"stationID": s} for s in part])
+                             lambda part: [{"stationID": s, **({"date": dates[s]}
+                                                               if dates and s in dates else {})}
+                                           for s in part])
 
     def programs(self, ids: list):
         return self._batched("/programs", list(ids), BATCH, lambda part: part)

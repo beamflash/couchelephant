@@ -539,6 +539,26 @@ CREATE TABLE IF NOT EXISTS guide_channels (
     logo_url     TEXT,
     UNIQUE(source_id, ext_id)
 );
+
+-- Schedules Direct bookkeeping: the md5 of each station-day and program we
+-- hold (so an unchanged one is not fetched again), and the picture files.
+CREATE TABLE IF NOT EXISTS sd_days (
+    source_id  INTEGER NOT NULL,
+    station_id TEXT NOT NULL,
+    day        TEXT NOT NULL,
+    md5        TEXT,
+    vcns       TEXT,
+    PRIMARY KEY (source_id, station_id, day)
+);
+CREATE TABLE IF NOT EXISTS sd_programs (
+    program_id TEXT PRIMARY KEY,
+    md5        TEXT
+);
+CREATE TABLE IF NOT EXISTS sd_images (
+    program_key TEXT PRIMARY KEY,
+    path        TEXT,
+    fetched_at  INTEGER
+);
 """
 
 DEFAULTS = {
@@ -805,6 +825,8 @@ MIGRATIONS = [
     # A playlist entry's own number, set by the user. It lives on the entry so
     # it survives the channel row moving.
     ("playlist_channels", "user_number", "TEXT"),
+    # The Schedules Direct lineup a guide channel came from.
+    ("guide_channels", "lineup_id", "TEXT"),
 ]
 
 
