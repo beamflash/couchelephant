@@ -1,5 +1,6 @@
 """Schedules Direct data stays on this server, and is gone when removed."""
 import json
+import time
 
 import pytest
 
@@ -118,3 +119,26 @@ def test_remove_preview_counts_lineups_days_and_pictures(srv, client):
     assert r["lineups"] == 1 and r["pictures"] == 2 and r["days_of_guide"] >= 1
     assert "1 lineup" in r["text"] and "2 pictures" in r["text"] and "day" in r["text"]
     assert "plex" not in r["text"].lower()
+
+
+def test_a_running_wait_survives_remove_and_re_add(srv, client):
+    sid = _filled(srv, client)
+    until = str(time.time() + 3600)
+    for k, v in (("sd_backoff_until", until), ("sd_backoff_code", "4009"),
+                 ("sd_backoff_message", "Too many logins."), ("sd_backoff_step", "2"),
+                 ("sd_stop_code", "4004")):
+        db.set_setting(k, v)
+    assert client.request("DELETE", f"/api/guide-sources/{sid}", data={"confirm": "1"}).json()["ok"]
+    assert db.get_setting("sd_backoff_until") == until
+    assert db.get_setting("sd_backoff_code") == "4009"
+    assert db.get_setting("sd_backoff_step") == "2"
+    # The rest still goes.
+    assert not db.get_setting("sd_stop_code")
+
+
+def test_a_wait_that_is_over_is_cleared_by_the_purge(srv, client):
+    sid = _filled(srv, client)
+    db.set_setting("sd_backoff_until", str(time.time() - 5))
+    db.set_setting("sd_backoff_code", "3000")
+    assert client.request("DELETE", f"/api/guide-sources/{sid}", data={"confirm": "1"}).json()["ok"]
+    assert not db.get_setting("sd_backoff_until") and not db.get_setting("sd_backoff_code")

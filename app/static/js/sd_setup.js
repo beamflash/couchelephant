@@ -108,8 +108,7 @@
       var country = $('sdcountry').value.trim(), postal = $('sdpostal').value.trim();
       if (!country || !postal) { say('bad', 'Enter a country code and a postal code.'); return; }
       say('busy', 'Looking...');
-      call('GET', '/api/sd/headends?country=' + encodeURIComponent(country) +
-           '&postal=' + encodeURIComponent(postal)).then(function (d) {
+      call('POST', '/api/sd/headends', {country: country, postal: postal}).then(function (d) {
         var list = $('sdresults');
         list.textContent = '';
         if (!d.ok) { say('bad', d.error || 'That did not work.'); return; }

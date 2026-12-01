@@ -570,10 +570,19 @@ class SdSource(Source):
             c.execute("DELETE FROM sd_days WHERE source_id = ?", (row["id"],))
             c.execute("DELETE FROM sd_programs")
             c.execute("DELETE FROM sd_images")
-            # Two counters stay: they guard the account's own sign-in and
-            # hourly limits, which a remove and a new sign-in must not reset.
-            c.execute("DELETE FROM settings WHERE key LIKE 'sd\\_%' ESCAPE '\\' "
-                      "AND key NOT IN ('sd_token_requests_day', 'sd_last_attempt')")
+            # The two limit counters stay, and so does a wait that is still
+            # running: a remove and a new sign-in must not skip SD's limits.
+            keep = ["sd_token_requests_day", "sd_last_attempt"]
+            try:
+                waiting = float(db.get_setting("sd_backoff_until", "0") or 0) > time.time()
+            except ValueError:
+                waiting = False
+            if waiting:
+                keep += [r[0] for r in c.execute(
+                    "SELECT key FROM settings WHERE key LIKE 'sd\\_backoff\\_%' ESCAPE '\\'")]
+            c.execute("DELETE FROM settings WHERE key LIKE 'sd\\_%' ESCAPE '\\' AND key NOT IN ("
+                      + ",".join("?" * len(keep)) + ")", keep)
+
         if c is not None:
             go(c)
         else:

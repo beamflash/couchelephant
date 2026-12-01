@@ -92,7 +92,8 @@
                 'title="' + (CE.plex() ? 'Remove Plex in Settings, Plex' : 'This one cannot be removed here') + '">Remove</button>') + '</span></div>' +
             '<div class="help gsres">' + CE.esc(result(s)) + '</div>' +
             (s.lineups ? '<div class="help">' + s.lineups.used + ' of ' + s.lineups.max +
-              ' lineups used. ' + s.lineups.adds_left_today + ' adds left today.</div>' : '') +
+              ' lineups used. ' + s.lineups.adds_left_today +
+              (s.lineups.adds_left_today === 1 ? ' add' : ' adds') + ' left today.</div>' : '') +
             '<div class="help">Every ' + s.interval_hours + ' hours' +
             (s.next_run_at ? ', next ' + CE.esc(when(s.next_run_at)) : '') + '</div>' +
             (s.removable || !CE.plex() ? '' : '<div class="help">Remove Plex in Settings, Plex.</div>') +

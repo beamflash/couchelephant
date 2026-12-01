@@ -256,10 +256,12 @@ def test_removing_the_source_wipes_everything_of_it(srv, client, no_plex):
     assert db.get_setting("sd_backoff_until")
     from app import purge
     purge.purge(_row(sid))
-    # The two counters that guard the account's limits stay.
+    # The two counters stay, and the wait SD's 3000 started is still running.
     left = {r["key"] for r in db.query(
         "SELECT key FROM settings WHERE key LIKE 'sd\\_%' ESCAPE '\\'")}
-    assert left <= {"sd_token_requests_day", "sd_last_attempt"}
+    assert {k for k in left if not k.startswith("sd_backoff_")} <= {
+        "sd_token_requests_day", "sd_last_attempt"}
+    assert "sd_backoff_until" in left
     for t in ("sd_days", "sd_programs", "sd_images"):
         assert db.one(f"SELECT COUNT(*) n FROM {t}")["n"] == 0
     assert not _sid_dir(sid).exists()

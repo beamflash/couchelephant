@@ -463,6 +463,8 @@ def _sd_add(username: str, sha1: str):
             mine = {}
     except sd_client.SdError as e:
         return _no(e.message or "Schedules Direct did not accept that login.")
+    if not isinstance(mine, dict):
+        return _no("Schedules Direct sent an answer CouchElephant could not read.", 502)
     have = [x.get("lineup") for x in (mine.get("lineups") or [])
             if isinstance(x, dict) and x.get("lineup")]
     with db.tx() as c:
@@ -508,8 +510,12 @@ def sd_lineups(request: Request):
                          "lineups": sd.lineup_slots(row)})
 
 
-@router.get("/api/sd/headends")
-def sd_headends(request: Request, country: str = "", postal: str = ""):
+_HEADENDS = {}
+_HEADENDS_KEEP = 600
+
+
+@router.post("/api/sd/headends")
+def sd_headends(request: Request, country: str = Form(""), postal: str = Form("")):
     row, no = _sd_row(request)
     if no:
         return no
@@ -518,6 +524,11 @@ def sd_headends(request: Request, country: str = "", postal: str = ""):
         return _no("Enter a three letter country code, like USA.")
     if not _SD_POSTAL.match(postal):
         return _no("Enter a postal code.")
+    # Asked once per place for ten minutes: a page cannot make SD calls at will.
+    now = time.time()
+    hit = _HEADENDS.get((country, postal))
+    if hit and now - hit[0] < _HEADENDS_KEEP:
+        return JSONResponse({"ok": True, "lineups": hit[1]})
     try:
         got = sd._client(sd._settings(row)).headends(country, postal)
     except sd_client.SdError as e:
@@ -529,6 +540,11 @@ def sd_headends(request: Request, country: str = "", postal: str = ""):
                 out.append({"id": ln["lineup"], "name": str(ln.get("name") or ln["lineup"]),
                             "location": str(h.get("location") or ""),
                             "transport": str(h.get("transport") or "")})
+    for k in [k for k, v in _HEADENDS.items() if now - v[0] >= _HEADENDS_KEEP]:
+        del _HEADENDS[k]
+    if len(_HEADENDS) >= 50:
+        _HEADENDS.pop(next(iter(_HEADENDS)))
+    _HEADENDS[(country, postal)] = (now, out)
     return JSONResponse({"ok": True, "lineups": out})
 
 
