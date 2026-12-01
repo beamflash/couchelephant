@@ -59,7 +59,9 @@ if [ "$inside" = 1 ]; then
         apt-get update -qq >/dev/null
         apt-get install -y -qq curl ca-certificates python3 sqlite3 >/dev/null
     else
-        dnf install -y -q python3 sqlite util-linux hostname >/dev/null
+        # --nobest: a mirror caught mid-update can list a newer package
+        # without its matching library; take the newest set that installs.
+        dnf install -y -q --nobest python3 sqlite util-linux hostname >/dev/null
     fi
 
     remove_package() {
