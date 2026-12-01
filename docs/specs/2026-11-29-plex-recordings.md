@@ -478,17 +478,23 @@ stays, and:
   playable from the copy for **24 hours**, marked "Plex cancelled this", then is
   removed. (Design call: a person who was watching should not lose the
   scene mid-playback. 24 hours is a knob.)
-- **The user deletes it in CouchElephant.** For a Plex recording the
-  delete is a CouchElephant-side removal of the copy and the row only, unless
-  the user chose "also delete in Plex". Design call: **the default is to leave
-  Plex's file alone**, because the rule above says CouchElephant is read-only
-  toward Plex. The confirm dialog (red, like Mode 3's delete) says exactly
-  that: "Removes it from CouchElephant. Plex still has it." A second red
-  button, "Delete in Plex too", calls `handover.delete`'s Plex route (which
-  asks Plex to delete its own item; it already exists). Access to the second
-  button follows the same permission as deleting a CouchElephant recording
-  from a client. The row is hidden (not recreated by the next scan) by a
-  `hidden_plex_key` list kept in the table.
+- **The user deletes it in CouchElephant.** A setting, "Deleting a Plex
+  recording also deletes it in Plex", decides what Delete does (owner decision,
+  2026-12-01):
+  - **Mode 1 (Plex does the DVR work): default on.** Delete removes the
+    recording in Plex too, so it is gone from disk, plus the copy and the row.
+    The red confirm says so: "Deletes it from CouchElephant and from Plex."
+  - **Mode 2 (CouchElephant records, Plex may record too): default off.** Delete
+    removes the copy and the row only, and the confirm says "Removes it from
+    CouchElephant. Plex still has it." A second red button, "Delete in Plex
+    too", deletes it in Plex as well. (My call for Mode 2; the owner set only
+    the Mode 1 default.)
+  - Deleting in Plex always goes through Plex: `handover.delete`'s Plex route
+    asks Plex to delete its own item (it already exists). CouchElephant still
+    never removes or renames a file inside a Plex folder itself.
+  - Access follows the same permission as deleting a CouchElephant recording
+    from a client. A row removed only from CouchElephant is hidden (not
+    recreated by the next scan) by a `hidden_plex_key` list kept in the table.
 - **Disk full or copy failed:** see "Notices".
 
 ### Positions, both ways
@@ -578,6 +584,7 @@ Settings page "Plex recordings", only shown when Plex is set (Mode 1 and 2):
 - Show Plex recordings in the list (default on).
 - Copy Plex recordings while they record (default on).
 - Most copies at once (default 2).
+- Deleting a Plex recording also deletes it in Plex (default on in Mode 1, off in Mode 2).
 - Remove a copy this many minutes after the last watch (default 10).
 - Keep a copy that was cancelled in Plex for N hours (default 24).
 - Look for already-finished Plex recordings (default on, once an hour).
