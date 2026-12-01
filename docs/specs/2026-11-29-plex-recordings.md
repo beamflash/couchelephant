@@ -436,6 +436,13 @@ When does the final file become the source?
      Plex removed (a commercial the viewer was inside of), `q` is the start of
      the next kept segment. The viewer lands just after the break. This is
      what Skip ad would have done.
+   - **Tell the viewer.** At the switch the player shows a short banner at
+     the top or bottom edge, not over the middle of the picture: "Plex
+     finished recording. You are now watching Plex's saved copy." It fades
+     after about 6 seconds. If the switch skipped a commercial Plex removed,
+     the banner says so ("Plex removed the ad break you were in"), so the
+     jump is not a surprise. Same banner on web, iPhone, iPad and Apple TV.
+     (Owner decision, 2026-12-01.)
 6. **Re-check.** For the next 24 hours, on each tick the final file's size and
    mtime are looked at. A change (Plex ran commercial removal late, or
    re-encoded) sets the row back to "mapping", builds a new map on the new
