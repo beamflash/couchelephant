@@ -542,6 +542,7 @@ Design calls, all knobs in Settings under "Plex recordings":
   never takes space that its own bookings need (existing disk-space checks in
   the recorder apply, with the Plex copy as the first thing to give up).
 - **Limit.** At most **2** Plex copies run at the same time by default (a knob).
+  (Owner confirmed 2026-12-01: a setting, default 2.)
   A third is listed as "Plex is recording" and not copied until one finishes
   (a cold start of CouchElephant during a game day with four Plex recordings
   is the case). Priority: the one a person opened last.
