@@ -82,22 +82,35 @@ def test_a_4006_that_keeps_coming_does_not_loop(srv):
 
 def test_100_token_requests_a_day_is_a_hard_stop(srv):
     base, state = srv
-    day = sd_client._today()
-    db.set_setting("sd_token_requests_day", f"{day}:100")
+    db.set_setting("sd_token_requests_day", f"{state.clock['t']}:100")
     with pytest.raises(SdError) as e:
         _client(base).headends("USA", "66101")
-    assert e.value.action == "stop"
+    assert e.value.action == "backoff" and e.value.code == 0
+    assert "tomorrow" in e.value.message
     assert state.requests == []
+    state.clock["t"] += 23 * 3600
+    with pytest.raises(SdError):
+        _client(base).headends("USA", "66101")
+    assert state.requests == []
+    state.clock["t"] += 2 * 3600
+    assert _client(base).headends("USA", "66101")
 
 
 def test_the_token_counter_counts_and_rolls_over(srv):
     base, state = srv
+    t0 = state.clock["t"]
     _client(base).headends("USA", "66101")
-    assert db.get_setting("sd_token_requests_day") == f"{sd_client._today()}:1"
-    db.set_setting("sd_token_requests_day", "2000-01-01:100")
+    assert db.get_setting("sd_token_requests_day") == f"{t0}:1"
+    state.expire_token()
+    state.clock["t"] += 3600
     sd_client.reset()
     _client(base).headends("USA", "66101")
-    assert db.get_setting("sd_token_requests_day") == f"{sd_client._today()}:1"
+    assert db.get_setting("sd_token_requests_day") == f"{t0}:2"
+    state.clock["t"] = t0 + 86401
+    state.expire_token()
+    sd_client.reset()
+    _client(base).headends("USA", "66101")
+    assert db.get_setting("sd_token_requests_day") == f"{t0 + 86401}:1"
 
 
 def test_ids_over_5000_are_batched(srv):
@@ -285,3 +298,132 @@ def test_the_token_is_masked_in_errors_and_reprs(srv):
         c.headends("USA", "66101")
     assert tok not in str(e.value) and tok not in e.value.message
     assert tok not in repr(c) and sha1_of("secret") not in repr(c)
+
+
+def test_a_full_image_url_is_fetched_directly_without_the_token(srv):
+    base, state = srv
+    c = _client(base)
+    assert c.image(base + "/pic/logo") == fake_sd.PNG
+    assert state.paths() == ["/pic/logo"]
+    h = state.requests[0]["headers"]
+    assert "token" not in h and h["user-agent"] == f"CouchElephant/{VERSION}"
+    # A bare asset name still goes to SD's image path with the token.
+    c.image("assets/x.jpg")
+    assert any(r["path"] == "/image/assets/x.jpg" and r["headers"].get("token")
+               for r in state.requests)
+
+
+def test_two_threads_ask_for_one_token(srv):
+    import threading
+    base, state = srv
+    out = []
+
+    def go():
+        out.append(_client(base).headends("USA", "66101"))
+    ts = [threading.Thread(target=go) for _ in range(6)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert len(out) == 6 and len(_tokens(state)) == 1
+
+
+def _fake_token(c, monkeypatch, issued_server_offset, ttl):
+    real = c._send
+
+    def send(method, path, *a, **k):
+        if path == "/token":
+            now = sd_client._now()
+            srv_now = now + issued_server_offset
+            return {"code": 0, "token": "t" * 32, "tokenExpires": srv_now + ttl,
+                    "serverTime": srv_now}
+        return real(method, path, *a, **k)
+    monkeypatch.setattr(c, "_send", send)
+
+
+def test_token_expiry_follows_the_server_clock(srv, monkeypatch):
+    base, state = srv
+    c = _client(base)
+    _fake_token(c, monkeypatch, -7200, 86400)   # server clock 2 h behind
+    c.token()
+    state.clock["t"] += 23.5 * 3600
+    c.token()
+    assert len(_tokens(state)) == 0 and db.get_setting("sd_token_requests_day").endswith(":1")
+
+
+def test_a_token_is_never_called_expired_in_its_first_hour(srv, monkeypatch):
+    base, state = srv
+    c = _client(base)
+    _fake_token(c, monkeypatch, 0, 60)           # SD says it dies in a minute
+    c.token()
+    state.clock["t"] += 1800
+    c.token()
+    assert db.get_setting("sd_token_requests_day").endswith(":1")
+    state.clock["t"] += 3600
+    c.token()
+    assert db.get_setting("sd_token_requests_day").endswith(":2")
+
+
+def test_a_stop_is_remembered_until_the_login_changes(srv):
+    base, state = srv
+    state.fail(code=4001, on="/headends")
+    with pytest.raises(SdError):
+        _client(base).headends("USA", "66101")
+    n = len(state.requests)
+    sd_client.reset()
+    with pytest.raises(SdError) as e:
+        _client(base).headends("USA", "66101")
+    assert e.value.code == 4001 and len(state.requests) == n
+    state.clear()
+    assert SdClient("u", sha1_of("new password"), base).headends("USA", "66101")
+
+
+def test_5002_blocks_images_until_midnight_and_nothing_else(srv):
+    base, state = srv
+    c = _client(base)
+    state.fail(code=5002, on="/image", times=1)
+    with pytest.raises(SdError) as e:
+        c.image("assets/x.jpg")
+    assert e.value.code == 5002
+    n = len(state.requests)
+    with pytest.raises(SdError):
+        c.image("assets/y.jpg")
+    assert len(state.requests) == n
+    assert c.schedules([fake_sd.STATION]) and c.programs([fake_sd.PROGRAM_ID])
+    from datetime import UTC, datetime, timedelta
+    t = datetime.fromtimestamp(state.clock["t"], UTC)
+    midnight = (t + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    state.clock["t"] = midnight.timestamp() + 1
+    assert c.image("assets/y.jpg") == fake_sd.PNG
+
+
+def test_5004_blocks_images_for_a_day(srv):
+    base, state = srv
+    c = _client(base)
+    state.fail(code=5004, on="/image", times=1)
+    with pytest.raises(SdError):
+        c.image("assets/x.jpg")
+    state.clock["t"] += 23 * 3600
+    with pytest.raises(SdError) as e:
+        c.image("assets/y.jpg")
+    assert e.value.code == 5004
+    assert c.schedules([fake_sd.STATION])
+    state.clock["t"] += 2 * 3600
+    assert c.image("assets/y.jpg") == fake_sd.PNG
+
+
+def test_a_303_without_a_location_is_an_error_not_a_crash(srv, monkeypatch):
+    import httpx
+    base, state = srv
+    c = _client(base)
+    c.token()
+    monkeypatch.setattr(c, "_http", lambda *a, **k: httpx.Response(303))
+    with pytest.raises(SdError):
+        c.image("assets/x.jpg")
+
+
+def test_headends_arguments_are_url_encoded(srv):
+    base, state = srv
+    _client(base).headends("USA", "A1A 1A&x=1")
+    q = next(r["query"] for r in state.requests if r["path"] == "/headends")
+    assert " " not in q and "&x=1" not in q

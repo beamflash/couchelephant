@@ -7,7 +7,8 @@ it lives in memory only and is masked out of every message."""
 import hashlib
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlparse
 
 import httpx
 
@@ -22,6 +23,8 @@ TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 # 4009 and 4010 start at 6 hours and double up to a day.
 BACKOFF_FIRST = 6 * 3600
 BACKOFF_MAX = 24 * 3600
+# 5002 and 5003 reset at 00:00Z; 5004 waits a day.
+IMAGE_LIMITS = (5002, 5003, 5004)
 WAITS = {"retry_30m": 30 * 60, "wait_15m": 15 * 60}
 
 
@@ -39,7 +42,10 @@ def _table() -> dict[int, str]:
               1007, 1008, 1011, 1012, 2055, 9999):
         t[c] = "stop"
     # Too many logins, IPs, or image grabs: a long wait that grows.
-    for c in (4009, 4010, 1050, 5002, 5003, 5004):
+    for c in (4009, 4010, 1050):
+        t[c] = "backoff"
+    # Image limits block pictures only; see IMAGE_LIMITS.
+    for c in (5002, 5003, 5004):
         t[c] = "backoff"
     # The caller's request was refused; tell the person and do not retry.
     for c in (1006, 1009, 2002, 2004, 2005, 2006, 2020, 2050, 2054, 2100, 2101,
@@ -68,13 +74,10 @@ def _now() -> float:
     return time.time()
 
 
-def _today() -> str:
-    return datetime.fromtimestamp(_now(), UTC).date().isoformat()
-
-
-# Tokens by (base, user, sha1): memory only, never written anywhere.
-_tokens: dict[tuple, tuple[str, float]] = {}
-_lock = threading.Lock()
+# One lock for the token, its counter and the login state: callers share them.
+_lock = threading.RLock()
+# Tokens by (base, user): memory only, never written anywhere.
+_tokens: dict[tuple, dict] = {}
 
 
 def reset() -> None:
@@ -90,39 +93,65 @@ def _setting_float(key: str) -> float:
         return 0.0
 
 
+def _next_midnight_utc(now: float) -> float:
+    t = datetime.fromtimestamp(now, UTC)
+    return (t + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0).timestamp()
+
+
 class SdClient:
     def __init__(self, username: str, sha1: str, base: str = SD_BASE):
         self.username, self._sha1, self.base = username, sha1, base.rstrip("/")
-        self._stopped: SdError | None = None
 
     def __repr__(self):
         return f"SdClient({self.username!r}, {self.base!r})"
 
-    # ----- guards, token
+    @property
+    def _key(self):
+        return (self.base, self.username)
+
+    def _fingerprint(self) -> str:
+        """Who we are and which build: a stop holds until one of them changes."""
+        return hashlib.sha1(f"{self.username}:{self._sha1}:{VERSION}".encode()).hexdigest()
+
+    # ----- guards
 
     def _mask(self, text: str) -> str:
-        key = (self.base, self.username, self._sha1)
-        tok = _tokens.get(key)
-        for secret in (tok[0] if tok else "", self._sha1):
+        have = _tokens.get(self._key)
+        for secret in (have["token"] if have else "", self._sha1):
             if secret:
                 text = text.replace(secret, "***")
         return text
 
     def _gate(self) -> None:
         """Raise without touching the network while we are told to wait."""
-        if self._stopped:
-            raise self._stopped
+        if db.get_setting("sd_stop_for", "") == self._fingerprint():
+            raise SdError(int(_setting_float("sd_stop_code")),
+                          db.get_setting("sd_stop_message", "") or "", "stop")
         if _now() < _setting_float("sd_backoff_until"):
             raise SdError(int(_setting_float("sd_backoff_code")),
                           db.get_setting("sd_backoff_message", "") or "",
                           db.get_setting("sd_backoff_action", "backoff") or "backoff")
+
+    def _image_gate(self) -> None:
+        if _now() < _setting_float("sd_images_until"):
+            raise SdError(int(_setting_float("sd_images_code")),
+                          db.get_setting("sd_images_message", "") or "", "backoff")
 
     def _fail(self, code: int, message: str) -> SdError:
         """Turn an SD code into an error and remember what it asks of us."""
         action = ERROR_ACTIONS.get(code, UNKNOWN_ACTION)
         err = SdError(code, self._mask(str(message or "")), action)
         if action == "stop":
-            self._stopped = err
+            db.set_setting("sd_stop_for", self._fingerprint())
+            db.set_setting("sd_stop_code", code)
+            db.set_setting("sd_stop_message", err.message)
+        elif code in IMAGE_LIMITS:
+            now = _now()
+            until = now + 86400 if code == 5004 else _next_midnight_utc(now)
+            db.set_setting("sd_images_until", until)
+            db.set_setting("sd_images_code", code)
+            db.set_setting("sd_images_message", err.message)
         elif action in WAITS or action == "backoff":
             if action == "backoff":
                 step = _setting_float("sd_backoff_step") or BACKOFF_FIRST / 2
@@ -138,53 +167,58 @@ class SdClient:
         return err
 
     def _count_token_request(self) -> None:
-        day, _, n = (db.get_setting("sd_token_requests_day", "") or "").partition(":")
-        count = int(n) if day == _today() and n.isdigit() else 0
+        """SD's cap is 100 in a rolling 24 hours from the first request."""
+        first, _, n = (db.get_setting("sd_token_requests_day", "") or "").partition(":")
+        try:
+            first_at, count = float(first), int(n)
+        except ValueError:
+            first_at, count = 0.0, 0
+        now = _now()
+        if now >= first_at + 86400:
+            first_at, count = now, 0
         if count >= TOKEN_DAILY_CAP:
-            raise SdError(1050, "The daily limit of token requests is used up.", "stop")
-        db.set_setting("sd_token_requests_day", f"{_today()}:{count + 1}")
+            raise SdError(0, "CouchElephant asked for too many sign-ins today; "
+                             "it tries again tomorrow.", "backoff")
+        db.set_setting("sd_token_requests_day", f"{first_at}:{count + 1}")
 
     def token(self) -> str:
-        key = (self.base, self.username, self._sha1)
         with _lock:
-            have = _tokens.get(key)
-            if have and _now() < have[1]:
-                return have[0]
-        self._gate()
-        self._count_token_request()
-        data = self._send("POST", "/token",
-                          json_body={"username": self.username, "password": self._sha1},
-                          token=None)
-        tok = data.get("token")
-        if not tok:
-            raise self._fail(9999, "SD sent no token.")
-        # A margin so a token never dies mid-call.
-        expires = min(float(data.get("tokenExpires") or 0) or _now() + 86400,
-                      _now() + 86400) - 60
-        with _lock:
-            _tokens[key] = (tok, expires)
-        db.set_setting("sd_backoff_step", 0)
-        return tok
+            have = _tokens.get(self._key)
+            if have and have["sha1"] == self._sha1 and _now() < have["expires"]:
+                return have["token"]
+            self._gate()
+            self._count_token_request()
+            data = self._send("POST", "/token", json_body={
+                "username": self.username, "password": self._sha1}, token=None)
+            tok = data.get("token")
+            if not tok:
+                raise self._fail(9999, "SD sent no token.")
+            now = _now()
+            # Use SD's own clock for the expiry, but never less than an hour:
+            # only a 4006 may say a young token is dead.
+            skew = float(data.get("serverTime") or now) - now
+            theirs = float(data.get("tokenExpires") or now + 86400) - skew
+            expires = max(now + 3600, min(theirs, now + 86400) - 60)
+            _tokens[self._key] = {"token": tok, "sha1": self._sha1, "expires": expires}
+            db.set_setting("sd_backoff_step", 0)
+            return tok
 
     # ----- one request
 
-    def _http(self, method, path, json_body, token):
+    def _http(self, method, url, json_body, token, params=None):
         headers = {"User-Agent": f"CouchElephant/{VERSION}",
                    "Accept-Encoding": "gzip, deflate"}
         if token:
             headers["token"] = token
         try:
             with httpx.Client(timeout=TIMEOUT, follow_redirects=False) as c:
-                return c.request(method, path, json=json_body, headers=headers)
+                return c.request(method, url, json=json_body, params=params,
+                                 headers=headers)
         except httpx.HTTPError as e:
             # The class of error is enough; the URL and headers stay out.
             raise self._fail(3000, f"Could not reach Schedules Direct ({type(e).__name__}).") from None
 
-    def _send(self, method, path, json_body=None, token="", want_bytes=False):
-        resp = self._http(method, self.base + path, json_body, token)
-        if want_bytes and resp.status_code == 303:
-            # The picture lives on another host: no token goes there.
-            resp = self._http("GET", resp.headers["location"], None, None)
+    def _read(self, resp, want_bytes=False):
         if want_bytes and resp.status_code == 200 and \
                 "json" not in resp.headers.get("content-type", ""):
             return resp.content
@@ -197,18 +231,31 @@ class SdClient:
             raise self._fail(data["code"], data.get("message", ""))
         return data
 
-    def _call(self, method, path, body=None, want_bytes=False):
+    def _send(self, method, path, json_body=None, token="", want_bytes=False, params=None):
+        resp = self._http(method, self.base + path, json_body, token, params)
+        if want_bytes and resp.status_code == 303:
+            where = resp.headers.get("location")
+            if not where:
+                raise self._fail(5000, "SD sent no picture address.")
+            # The picture lives on another host: no token goes there.
+            resp = self._http("GET", where, None, None)
+        return self._read(resp, want_bytes)
+
+    def _call(self, method, path, body=None, want_bytes=False, params=None):
         for attempt in (1, 2):
             self._gate()
             tok = self.token()
             try:
-                return self._send(method, path, body, tok, want_bytes)
+                return self._send(method, path, body, tok, want_bytes, params)
             except SdError as e:
                 if e.action != "new_token" or attempt == 2:
                     raise
-                # One fresh token, one more try, then give up.
+                # One fresh token, one more try, then give up. If another
+                # caller already renewed it, theirs is used.
                 with _lock:
-                    _tokens.pop((self.base, self.username, self._sha1), None)
+                    have = _tokens.get(self._key)
+                    if have and have["token"] == tok:
+                        del _tokens[self._key]
 
     def _batched(self, path, items, size, make):
         out = None
@@ -223,7 +270,8 @@ class SdClient:
     # ----- the API
 
     def headends(self, country, postal) -> list:
-        return self._call("GET", f"/headends?country={country}&postalcode={postal}")
+        return self._call("GET", "/headends",
+                          params={"country": country, "postalcode": postal})
 
     def lineups(self) -> dict:
         return self._call("GET", "/lineups")
@@ -254,4 +302,15 @@ class SdClient:
                              lambda part: part)
 
     def image(self, uri: str) -> bytes:
+        self._image_gate()
+        if urlparse(uri).scheme in ("http", "https"):
+            # A whole URL is fetched as it is: no token, nothing of SD's.
+            try:
+                with httpx.Client(timeout=TIMEOUT, follow_redirects=True) as c:
+                    resp = c.get(uri, headers={"User-Agent": f"CouchElephant/{VERSION}"})
+            except httpx.HTTPError as e:
+                raise self._fail(3000, f"Could not fetch the picture ({type(e).__name__}).") from None
+            if resp.status_code != 200:
+                raise self._fail(5000, f"The picture answered HTTP {resp.status_code}.")
+            return self._read(resp, True)
         return self._call("GET", "/image/" + uri.lstrip("/"), want_bytes=True)
