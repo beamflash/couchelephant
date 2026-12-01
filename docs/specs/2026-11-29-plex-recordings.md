@@ -1,7 +1,8 @@
 # Plex DVR recordings play in CouchElephant, with no stop
 
 Status: design, 2026-11-29. Piece 4 of `2026-11-27-january-launch.md`. Plan to
-follow in `docs/plans/`. Modes 1 and 2 only.
+follow in `docs/plans/`. Mode 1 only (Plex DVR + CouchElephant), owner
+decision 2026-12-01. Mode 2 gets one notice only (see "Mode 2").
 
 ## Why
 
@@ -103,6 +104,20 @@ answer in this file.
   problems listed under "Notices".
 - **No Plex, no work.** In a Mode 3 house nothing here runs, no table is
   filled, and no setting shows.
+- **Mode 1 only.** In Mode 1 Plex records and CouchElephant lists, copies and
+  plays its recordings. In Mode 2 CouchElephant records and Plex is not meant
+  to; this piece lists no Plex DVR recordings there (see "Mode 2").
+
+### Mode 2
+
+In Mode 2 (CouchElephant DVR + Plex integration) Plex's own DVR is still on
+inside Plex. When Plex still has recording rules of its own, CouchElephant
+raises one notice: "Plex DVR still has recording rules. CouchElephant records
+for you, so you can remove them in Plex." It lists no Plex DVR recordings and
+copies nothing. The notice clears when Plex has no rules left. The existing
+"Plex is recording" card and the overtime tuner give-back stay as they are.
+(Owner decision, 2026-12-01: this replaces the earlier "both recorded the
+same game" case, which no longer arises.)
 
 ## Goals
 
@@ -172,8 +187,6 @@ one, so every list, delete, resume and Skip ad route already works.
   card on the home page becomes a normal card with a "Recording" badge that
   plays. (Design call: the Apple apps ship the mark in the same release, as
   the server sends `recorded_by` already.)
-- A house where Plex and CouchElephant both recorded the same game shows both
-  rows, each with its mark. They are two files. (Design call: no merging.)
 
 ### Finding Plex recordings
 
@@ -479,16 +492,12 @@ stays, and:
   removed. (Design call: a person who was watching should not lose the
   scene mid-playback. 24 hours is a setting; owner confirmed 2026-12-01.)
 - **The user deletes it in CouchElephant.** A setting, "Deleting a Plex
-  recording also deletes it in Plex", decides what Delete does (owner decision,
-  2026-12-01):
-  - **Mode 1 (Plex does the DVR work): default on.** Delete removes the
-    recording in Plex too, so it is gone from disk, plus the copy and the row.
-    The red confirm says so: "Deletes it from CouchElephant and from Plex."
-  - **Mode 2 (CouchElephant records, Plex may record too): default off.** Delete
-    removes the copy and the row only, and the confirm says "Removes it from
-    CouchElephant. Plex still has it." A second red button, "Delete in Plex
-    too", deletes it in Plex as well. (My call for Mode 2; the owner set only
-    the Mode 1 default.)
+  recording also deletes it in Plex", **on by default** (owner decision,
+  2026-12-01), decides what Delete does. On: Delete removes the recording in
+  Plex too, so it is gone from disk, plus the copy and the row; the red confirm
+  says "Deletes it from CouchElephant and from Plex." Off: Delete removes the
+  copy and the row only, the confirm says "Removes it from CouchElephant. Plex
+  still has it.", and a second red button "Delete in Plex too" is offered.
   - Deleting in Plex always goes through Plex: `handover.delete`'s Plex route
     asks Plex to delete its own item (it already exists). CouchElephant still
     never removes or renames a file inside a Plex folder itself.
@@ -522,7 +531,7 @@ stays, and:
 Design calls, all knobs in Settings under "Plex recordings":
 
 - The copy is as large as the recording (about the same bytes as Plex's `.grab`
-  file). It exists only for Plex recordings, only in Mode 1 and 2, and only
+  file). It exists only for Plex recordings, only in Mode 1, and only
   while it is useful.
 - **Make it only when needed.** The follower copies from the moment a Plex
   recording starts, because a viewer may open it at any time and the file is
@@ -579,12 +588,12 @@ deletion in Plex, a recording found by the slow scan.
 
 ### Settings and the web and app words
 
-Settings page "Plex recordings", only shown when Plex is set (Mode 1 and 2):
+Settings page "Plex recordings", only shown in Mode 1:
 
 - Show Plex recordings in the list (default on).
 - Copy Plex recordings while they record (default on).
 - Most copies at once (default 2).
-- Deleting a Plex recording also deletes it in Plex (default on in Mode 1, off in Mode 2).
+- Deleting a Plex recording also deletes it in Plex (default on).
 - Remove a copy this many minutes after the last watch (default 10).
 - Keep a copy that was cancelled in Plex for N hours (default 24).
 - Look for already-finished Plex recordings (default on, once an hour).
@@ -647,6 +656,9 @@ only reads. (Standing rule for this repo.)
   deleted in CouchElephant without and with "also in Plex").
 - **Mode 3 guard:** with no Plex set, none of this code runs and no table
   changes (a Plex client that fails the test if built).
+- **Mode 2:** no Plex DVR recording is listed or copied; the "Plex DVR still
+  has recording rules" notice shows while Plex has rules and clears when it
+  has none.
 - **Read-only guard:** a test that makes the Plex folder read-only and checks
   the whole flow still works, and that no write to it was attempted (inotify
   or a mount with read-only flag).
