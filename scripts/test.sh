@@ -64,13 +64,20 @@ fi
 
 # The source is copied out of a read-only mount into the container's own
 # scratch, so a test cannot write back over the working tree either.
-BOOT='mkdir -p /work/home && cp -r /src/app /src/tests /src/scripts /src/deploy /src/site /src/docs /src/pytest.ini /work/ && cd /work && exec "$@"'
+# Every file git tracks (or would track) comes along, so a test that reads
+# packaging, the workflows or the Dockerfile finds them as CI does; the test
+# folders come whole, with their ignored fixtures.
+LIST=$(mktemp)
+trap 'rm -f "$LIST"' EXIT
+git ls-files -co --exclude-standard -z > "$LIST"
+LISTMOUNT=(-v "$LIST:/filelist:ro")
+BOOT='mkdir -p /work/home && cd /src && tar --null -T /filelist -cf - | tar -xf - -C /work && cp -r /src/app /src/tests /src/scripts /work/ && cd /work && exec "$@"'
 
 if [ "$WHAT" = shots ]; then
   # The only run that writes to the working tree, and it writes exactly one
   # directory. Mounted read-write for that reason and no other.
   docker run --rm --name "ce-shots-$$" \
-    -v "$PWD:/src:ro" -v "$PWD/docs/images:/out" -w /work \
+    -v "$PWD:/src:ro" "${LISTMOUNT[@]}" -v "$PWD/docs/images:/out" -w /work \
     --tmpfs /work:exec,size=2g --ipc=host \
     -e HOME=/work/home -e PYTHONPATH=/work \
     "$IMAGE" bash -c "$BOOT" -- \
@@ -85,7 +92,7 @@ if [ "$WHAT" = video ]; then
   OUTDIR="${PROMO_OUT:-/tmp/claude-1000/promo/web}"
   mkdir -p "$OUTDIR"
   docker run --rm --name "ce-video-$$" \
-    -v "$PWD:/src:ro" -v "$OUTDIR:/out" -w /work \
+    -v "$PWD:/src:ro" "${LISTMOUNT[@]}" -v "$OUTDIR:/out" -w /work \
     --tmpfs /work:exec,size=2g --ipc=host \
     -e HOME=/work/home -e PYTHONPATH=/work -e PROMO_OUT=/out \
     "$IMAGE" bash -c "$BOOT" -- python3 scripts/promo_video.py
@@ -97,14 +104,14 @@ fail=0
 if [ "$WHAT" != ui ] && [ "$WHAT" != shots ]; then
   echo "==> lint"
   docker run --rm --name "ce-lint-$$" \
-    -v "$PWD:/src:ro" -w /src \
+    -v "$PWD:/src:ro" "${LISTMOUNT[@]}" -w /src \
     "$IMAGE" ruff check --no-cache app tests scripts || fail=1
 fi
 
 if [ "$WHAT" != ui ]; then
   echo "==> unit and API suite"
   docker run --rm --name "ce-tests-unit-$$" \
-    -v "$PWD:/src:ro" -w /work \
+    -v "$PWD:/src:ro" "${LISTMOUNT[@]}" -w /work \
     --tmpfs /work:exec,size=2g \
     -e HOME=/work/home -e PYTHONPATH=/work \
     "$IMAGE" bash -c "$BOOT" -- \
@@ -117,7 +124,7 @@ if [ "$WHAT" != unit ]; then
   # the current time and a guide dated 2096 would be an empty screen.
   anchor=$(( $(date +%s) / 1800 * 1800 + 1800 ))
   docker run --rm --name "ce-tests-ui-$$" \
-    -v "$PWD:/src:ro" -w /work \
+    -v "$PWD:/src:ro" "${LISTMOUNT[@]}" -w /work \
     --tmpfs /work:exec,size=2g \
     --ipc=host \
     -e HOME=/work/home -e PYTHONPATH=/work \
