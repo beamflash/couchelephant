@@ -309,6 +309,19 @@ def test_the_daily_check_raises_a_notice_only_when_a_title_cannot_be_repaired():
     assert "recording_art" in _open_codes()
 
 
+def test_the_notice_names_plex_only_in_a_plex_house(monkeypatch):
+    # A house with no Plex must not be told that Plex could not help.
+    _finished("u1", title=None, show_title=None, guid=None, plex_rating_key=None)
+    recart.daily_check(None, now=10_000)
+    row = db.query("SELECT detail FROM notices WHERE code = 'recording_art' AND resolved_at IS NULL")[0]
+    assert "Plex" not in row["detail"]
+    monkeypatch.setattr(recart, "_repair_identity", lambda rec, plex: False)  # Plex had no answer
+    monkeypatch.setattr(recart, "backfill", lambda *a, **k: None)
+    recart.daily_check(object(), now=10_000 + 86400 * 30)
+    row = db.query("SELECT detail FROM notices WHERE code = 'recording_art' AND resolved_at IS NULL")[0]
+    assert "Plex could not supply one" in row["detail"]
+
+
 def test_a_missing_picture_alone_is_not_a_fault(monkeypatch):
     _finished("u1", guid="plex://episode/x")
     monkeypatch.setattr(recart, "discover", lambda g, t: {})

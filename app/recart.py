@@ -350,8 +350,10 @@ def daily_check(plex, now: int | None = None, deadline: float | None = None) -> 
         notes.append({
             "code": health.RECORDING_ART, "severity": "warn",
             "title": "A recording could not be given its details",
-            "detail": (f"{len(stuck)} recording(s) have no title and Plex could not supply "
-                       "one: " + ", ".join(f"recording {r['id']}" for r in stuck[:5]) + "."),
+            # With no Plex there is nobody to ask, so the notice does not name Plex.
+            "detail": (f"{len(stuck)} recording(s) have no title and "
+                       + ("Plex could not supply one: " if plex else "none could be found: ")
+                       + ", ".join(f"recording {r['id']}" for r in stuck[:5]) + "."),
             "hint": "It is looked for again each day.",
         })
     health.record(notes, now, owns=health.RECORDING_ART_CODES)
