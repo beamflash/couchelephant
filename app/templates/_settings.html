@@ -338,7 +338,7 @@
             <span class="help">Refresh hours, then a time fix in hours for a file whose times are off.</span>
           </div>
           {# The Schedules Direct form goes here. Off, nothing renders. #}
-          {% if sd_enabled %}<div id="sdchoice" hidden></div>{% endif %}
+          {% include "_sd_choice.html" %}
           <span class="help bad" id="gsrcerr"></span>
         </div>
         <div class="setblock" id="playlists" data-find="playlists m3u iptv channels groups remove">

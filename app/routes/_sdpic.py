@@ -17,7 +17,11 @@ def read(program_id):
     root = os.path.realpath(paths.data_dir() / "pictures")
     path = os.path.realpath(row["path"])
     # Inside the pictures folder or nowhere.
-    if os.path.commonpath([root, path]) != root:
+    try:
+        inside = os.path.commonpath([root, path]) == root
+    except ValueError:      # another drive (Windows)
+        return None
+    if not inside:
         return None
     try:
         with open(path, "rb") as f:

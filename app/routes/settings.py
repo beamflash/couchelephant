@@ -36,7 +36,7 @@ from .. import (
     tuner,
     tunerbox,
 )
-from ..guides import linking, plex_set_up, sd, xmltv
+from ..guides import linking, plex_set_up, sd, sd_client, xmltv
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
 from .tv import device_for
@@ -377,7 +377,8 @@ def _source_out(r) -> dict:
             "enabled": bool(r["enabled"]), "removable": r["kind"] != "plex",
             "last_ok_at": r["last_ok_at"], "last_error": r["last_error"],
             "interval_hours": _hours(r), "next_run_at": r["next_run_at"],
-            "offset_hours": s.get("offset_hours") or 0}
+            "offset_hours": s.get("offset_hours") or 0,
+            **({"lineups": sd.lineup_slots(r)} if r["kind"] == "sd" else {})}
 
 
 def _admin_only(request: Request):
@@ -414,13 +415,15 @@ def guide_sources_list(request: Request):
 @router.post("/api/guide-sources")
 def guide_source_add(request: Request, kind: str = Form("xmltv"), name: str = Form(""),
                      location: str = Form(""), hours: str = Form(""),
-                     offset_hours: str = Form("")):
+                     offset_hours: str = Form(""), username: str = Form(""),
+                     password: str = Form("")):
     if (no := _admin_only(request)):
         return no
-    if kind == "sd" and not sd.SD_ENABLED:
-        return _no(sd.NOT_AVAILABLE)
-    if kind == "sd" and db.one("SELECT 1 FROM guide_sources WHERE kind = 'sd'"):
-        return _no("Schedules Direct is already set up. Change its lineups instead.")
+    if kind == "sd":
+        # The plain password is hashed and dropped before anything else runs.
+        sha1 = sd_client.sha1_of(password) if password else ""
+        password = ""
+        return _sd_add(username.strip(), sha1)
     if kind != "xmltv":
         return _no("Only XMLTV guides can be added here.")
     try:
@@ -440,6 +443,129 @@ def guide_source_add(request: Request, kind: str = Form("xmltv"), name: str = Fo
             (name, db.js({"location": location.strip(), "hours": hrs,
                           "offset_hours": off}), int(time.time()))).lastrowid
     return JSONResponse({"ok": True, "source": _source_out(_source_row(sid))})
+
+
+def _sd_add(username: str, sha1: str):
+    if not sd.available():
+        return _no(sd.NOT_AVAILABLE)
+    if db.one("SELECT 1 FROM guide_sources WHERE kind = 'sd'"):
+        return _no("Schedules Direct is already set up. Change its lineups instead.")
+    if not username or not sha1 or len(username) > 64:
+        return _no("Enter your Schedules Direct username and password.")
+    client = sd_client.SdClient(username, sha1, sd.SD_BASE)
+    try:
+        client.token()
+        try:
+            mine = client.lineups()
+        except sd_client.SdError as e:
+            if e.code != 4102:      # a new account has no lineups yet
+                raise
+            mine = {}
+    except sd_client.SdError as e:
+        return _no(e.message or "Schedules Direct did not accept that login.")
+    have = [x.get("lineup") for x in (mine.get("lineups") or [])
+            if isinstance(x, dict) and x.get("lineup")]
+    with db.tx() as c:
+        if c.execute("SELECT 1 FROM guide_sources WHERE kind = 'sd'").fetchone():
+            return _no("Schedules Direct is already set up. Change its lineups instead.")
+        sid = c.execute(
+            "INSERT INTO guide_sources (kind, name, settings, added_at) VALUES "
+            "('sd', 'Schedules Direct', ?, ?)",
+            (db.js({"username": username, "sha1": sha1, "lineups": have, "adds": []}),
+             int(time.time()))).lastrowid
+    return JSONResponse({"ok": True, "source": _source_out(_source_row(sid))})
+
+
+# ---------- Schedules Direct lineups ----------
+
+_SD_COUNTRY = re.compile(r"^[A-Za-z]{3}$")
+_SD_POSTAL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 -]{1,11}$")
+_SD_LINEUP = re.compile(r"^[A-Za-z0-9-]{1,40}$")
+
+
+def _sd_row(request: Request):
+    """(row, None) for an administrator with SD set up, else (None, reply)."""
+    if (no := _admin_only(request)):
+        return None, no
+    if not sd.available():
+        return None, _no(sd.NOT_AVAILABLE)
+    row = db.one("SELECT * FROM guide_sources WHERE kind = 'sd'")
+    if not row:
+        return None, _no("Set up Schedules Direct first.")
+    return row, None
+
+
+def _sd_error(e) -> JSONResponse:
+    return _no(e.message or "Schedules Direct did not answer.")
+
+
+@router.get("/api/sd/lineups")
+def sd_lineups(request: Request):
+    row, no = _sd_row(request)
+    if no:
+        return no
+    return JSONResponse({"ok": True, "ids": list(sd._settings(row).get("lineups") or []),
+                         "lineups": sd.lineup_slots(row)})
+
+
+@router.get("/api/sd/headends")
+def sd_headends(request: Request, country: str = "", postal: str = ""):
+    row, no = _sd_row(request)
+    if no:
+        return no
+    country, postal = country.strip().upper(), postal.strip()
+    if not _SD_COUNTRY.match(country):
+        return _no("Enter a three letter country code, like USA.")
+    if not _SD_POSTAL.match(postal):
+        return _no("Enter a postal code.")
+    try:
+        got = sd._client(sd._settings(row)).headends(country, postal)
+    except sd_client.SdError as e:
+        return _sd_error(e)
+    out = []
+    for h in got if isinstance(got, list) else []:
+        for ln in (h.get("lineups") or []) if isinstance(h, dict) else []:
+            if isinstance(ln, dict) and _SD_LINEUP.match(str(ln.get("lineup") or "")):
+                out.append({"id": ln["lineup"], "name": str(ln.get("name") or ln["lineup"]),
+                            "location": str(h.get("location") or ""),
+                            "transport": str(h.get("transport") or "")})
+    return JSONResponse({"ok": True, "lineups": out})
+
+
+def _sd_changed(source_id: int) -> JSONResponse:
+    """Read the guide again soon; the hourly floor still holds."""
+    with db.tx() as c:
+        c.execute("UPDATE guide_sources SET next_run_at = 0 WHERE id = ?", (source_id,))
+    return JSONResponse({"ok": True, "lineups": sd.lineup_slots(_source_row(source_id)),
+                         "source": _source_out(_source_row(source_id))})
+
+
+@router.put("/api/sd/lineups/{lineup_id}")
+def sd_lineup_add(request: Request, lineup_id: str):
+    row, no = _sd_row(request)
+    if no:
+        return no
+    if not _SD_LINEUP.match(lineup_id):
+        return _no("That is not a lineup.")
+    try:
+        sd.add_lineup(row["id"], lineup_id)
+    except sd_client.SdError as e:
+        return _sd_error(e)
+    return _sd_changed(row["id"])
+
+
+@router.delete("/api/sd/lineups/{lineup_id}")
+def sd_lineup_remove(request: Request, lineup_id: str):
+    row, no = _sd_row(request)
+    if no:
+        return no
+    if not _SD_LINEUP.match(lineup_id):
+        return _no("That is not a lineup.")
+    try:
+        sd.remove_lineup(row["id"], lineup_id)
+    except sd_client.SdError as e:
+        return _sd_error(e)
+    return _sd_changed(row["id"])
 
 
 @router.post("/api/guide-sources/{source_id}")

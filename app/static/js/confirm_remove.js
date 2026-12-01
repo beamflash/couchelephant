@@ -91,6 +91,8 @@
               : '<button type="button" class="tiny danger" disabled ' +
                 'title="' + (CE.plex() ? 'Remove Plex in Settings, Plex' : 'This one cannot be removed here') + '">Remove</button>') + '</span></div>' +
             '<div class="help gsres">' + CE.esc(result(s)) + '</div>' +
+            (s.lineups ? '<div class="help">' + s.lineups.used + ' of ' + s.lineups.max +
+              ' lineups used. ' + s.lineups.adds_left_today + ' adds left today.</div>' : '') +
             '<div class="help">Every ' + s.interval_hours + ' hours' +
             (s.next_run_at ? ', next ' + CE.esc(when(s.next_run_at)) : '') + '</div>' +
             (s.removable || !CE.plex() ? '' : '<div class="help">Remove Plex in Settings, Plex.</div>') +
@@ -135,7 +137,7 @@
                 headers: {'Content-Type': 'application/x-www-form-urlencoded'},
                 body: 'confirm=1'}).then(CE.readJson);
             },
-            done: draw
+            done: function () { draw(); root.dispatchEvent(new CustomEvent('sd-gone')); }
           });
         });
       }
@@ -152,6 +154,7 @@
         if (d.ok) { loc.value = ''; root.querySelector('#gsrcname').value = ''; draw(); }
       }, function () { add.disabled = false; say.textContent = 'Did not work.'; });
     });
+    root.addEventListener('sd-changed', draw);
     draw();
   }
 

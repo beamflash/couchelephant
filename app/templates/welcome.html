@@ -158,7 +158,7 @@
     <div class="setblock" id="nstep2" hidden>
       <h3>2. Guide</h3>
       {# The Schedules Direct choice goes here. Off, nothing renders. #}
-      {% if sd_enabled %}<div id="sdchoice" hidden></div>{% endif %}
+      {% include "_sd_choice.html" %}
       <div class="field">
         <label for="ngname">Name</label>
         <input id="ngname" value="My guide">
@@ -357,6 +357,8 @@
     });
   });
   $('nskip2').addEventListener('click', function () { show(3); });
+  // Schedules Direct: its own Done goes on to the next step.
+  if ($('sdchoice')) $('sdchoice').addEventListener('sd-done', function () { show(3); });
 
   function finish() {
     post('/welcome/no-plex/pull').then(function () { location.href = '/guide?setup=1'; });

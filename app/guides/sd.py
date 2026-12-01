@@ -29,6 +29,12 @@ SD_HOURLY_FLOOR = 3600
 NOT_AVAILABLE = "Schedules Direct is not available in this version. Use XMLTV."
 
 
+def available() -> bool:
+    """SD is on in code and this is not the public demo."""
+    from .. import demo
+    return SD_ENABLED and not demo.enabled()
+
+
 def register_if_enabled(cls) -> None:
     """Register the SD kind, unless the switch is off."""
     if SD_ENABLED:
@@ -555,8 +561,8 @@ class SdSource(Source):
         }
 
     def purge(self, row, c=None) -> dict:
-        """Everything of ours in the one transaction: bookkeeping rows and every
-        sd_ setting (stops, waits, counters). The picture files go with the
+        """Everything of ours in the one transaction: bookkeeping rows and the sd_
+        settings (stops, waits), except the two limit counters. The picture files go with the
         source's folder after the commit."""
         n = self.purge_counts(row)
 
@@ -564,7 +570,10 @@ class SdSource(Source):
             c.execute("DELETE FROM sd_days WHERE source_id = ?", (row["id"],))
             c.execute("DELETE FROM sd_programs")
             c.execute("DELETE FROM sd_images")
-            c.execute("DELETE FROM settings WHERE key LIKE 'sd\\_%' ESCAPE '\\'")
+            # Two counters stay: they guard the account's own sign-in and
+            # hourly limits, which a remove and a new sign-in must not reset.
+            c.execute("DELETE FROM settings WHERE key LIKE 'sd\\_%' ESCAPE '\\' "
+                      "AND key NOT IN ('sd_token_requests_day', 'sd_last_attempt')")
         if c is not None:
             go(c)
         else:

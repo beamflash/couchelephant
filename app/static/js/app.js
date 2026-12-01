@@ -1013,6 +1013,7 @@ window.wireSettings = function (root) {
       });
     }
     CE.guideSources(root);
+    if (CE.sdSetup) CE.sdSetup(root);
     if (CE.playlists) CE.playlists(root);
     fetch('/api/recorder/status').then(CE.readJson).then(function (d) {
       // The window can be closed again before this answers, and then there is

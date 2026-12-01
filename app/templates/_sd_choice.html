@@ -1,0 +1,30 @@
+{# Schedules Direct setup, shared by the first run and Settings. Steps and
+   fills come from static/js/sd_setup.js. Off, nothing renders. #}
+{% if sd_enabled %}
+<div id="sdchoice" class="sdchoice">
+  <div class="row"><button type="button" id="sdopen">Use Schedules Direct</button></div>
+  <div id="sdbody" hidden>
+    <p class="help" id="sdterms">Make an account at schedulesdirect.org. It has a free 7-day trial, then costs US$35 a year. Then enter the username and password here.</p>
+    <p class="help">You use your own account. CouchElephant has no shared account, and the login stays on this server. Schedules Direct is for home use, not for a business.</p>
+    <div id="sdlogin">
+      <div class="row">
+        <input id="sduser" placeholder="Username" autocomplete="off" aria-label="Schedules Direct username">
+        <input id="sdpass" type="password" placeholder="Password" autocomplete="off" aria-label="Schedules Direct password">
+        <button type="button" class="primary" id="sdsignin">Sign in</button>
+      </div>
+    </div>
+    <div id="sdfind" hidden>
+      <div class="row">
+        <input id="sdcountry" value="USA" maxlength="3" style="width:76px" aria-label="Country code">
+        <input id="sdpostal" placeholder="Postal code" autocomplete="off" style="width:120px" aria-label="Postal code">
+        <button type="button" class="primary" id="sdsearch">Find lineups</button>
+      </div>
+      <div id="sdresults" class="tunerlist"></div>
+      <div id="sdmine" class="tunerlist"></div>
+      <span class="help" id="sdslots"></span>
+      <div class="row"><button type="button" id="sddone" hidden>Done</button></div>
+    </div>
+    <div class="verdict" id="sdverdict" hidden><span class="vmark" aria-hidden="true"></span><span class="vtext"></span></div>
+  </div>
+</div>
+{% endif %}

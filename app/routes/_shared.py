@@ -204,7 +204,7 @@ def page(request, name, **ctx):
     # Plex words on a page follow this, so a house with no Plex never reads one.
     ctx.setdefault("plex", plex_set_up())
     # The SD choice in setup and Settings only renders while SD is on.
-    ctx.setdefault("sd_enabled", sd.SD_ENABLED)
+    ctx.setdefault("sd_enabled", sd.available())
     ctx.setdefault("configured", house_configured())
     ctx.setdefault("last_sync", db.one("SELECT * FROM sync_log ORDER BY id DESC LIMIT 1"))
     # Rendered into the header on every page, so a problem with Plex is visible
