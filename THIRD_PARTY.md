@@ -1,7 +1,7 @@
 # Third-party notices
 
 CouchElephant is otherwise original work. This file records code adapted from
-elsewhere, with the licence it came under.
+elsewhere, with the license it came under.
 
 ---
 
@@ -9,7 +9,7 @@ elsewhere, with the licence it came under.
 
 - **Source:** https://codefronts.com/navigation/css-tabs/particle-burst/
 - **Author:** CodeFronts (https://codefronts.com)
-- **Licence:** MIT
+- **License:** MIT
 
 Used as the tab bar under the header: a sliding underline and an eight-spark
 burst. The original vanilla HTML/CSS/JS was adapted into the `.pt-*` rules and
@@ -82,14 +82,14 @@ The source for the exact build is at the commit above.
 ## PyNaCl
 
 - **Source:** https://github.com/pyca/pynacl
-- **Licence:** Apache-2.0. It bundles libsodium, licensed ISC.
+- **License:** Apache-2.0. It bundles libsodium, licensed ISC.
 - **Use:** sealed boxes for issue reports (`app/sealing.py`).
 
 ## Programs bundled in the installers
 
 The Windows, macOS and Linux installers carry three programs, each run as a
 separate process (CouchElephant does not link to them). The exact builds are
-pinned by URL and SHA-256 in `packaging/tools.json`. Their licences sit in the
+pinned by URL and SHA-256 in `packaging/tools.json`. Their licenses sit in the
 install folder's `bin/` as `LICENSE-ffmpeg.txt` and `LICENSE-comskip.txt`
 (copies are kept in `packaging/licenses/`).
 
@@ -107,6 +107,9 @@ install folder's `bin/` as `LICENSE-ffmpeg.txt` and `LICENSE-comskip.txt`
   whose source is the Comskip repository at commit
   9900227ae759e631e29abbbce99df6742651cfc5 (the last commit before that build
   was made, 2022-02-25): https://github.com/erikkaashoek/Comskip/tree/9900227ae759e631e29abbbce99df6742651cfc5 .
+
+The Docker image does not use these builds. It installs ffmpeg from Debian's own
+packages, and builds comskip as described above.
 
 **Source offer.** The corresponding source for every program above is public.
 FFmpeg: https://ffmpeg.org/releases/ and the build scripts in the two build

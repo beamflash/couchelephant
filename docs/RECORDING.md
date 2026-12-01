@@ -100,14 +100,14 @@ A smart filter is a nested tree. A group matches **all**, **any** or **none** of
 what is in it, and a group can hold more groups, to any depth. So "comedy or
 sci-fi, not rated TV-MA, first shown after 2015" is one rule.
 
-What can be asked, all of it from Plex's own guide:
+What can be asked, all of it from your own guide:
 
 | | |
 | --- | --- |
 | The programme | title, series, description, genre, content rating, year, kind, first shown, length |
 | The broadcast | channel, network, high definition, live, day of the week, start hour |
 
-There is no quality score. Plex's guide carries none: not a star rating, not an
+There is no quality score. A guide carries none: not a star rating, not an
 audience score, not a critic score. Content rating means the parental one,
 TV-14 or PG-13.
 
@@ -200,8 +200,9 @@ updates as you change the options.
 
 ## Who makes the recording
 
-Separate from who holds the rule is who records. By default Plex does, and
-nothing below applies to you.
+Separate from who holds the rule is who records. With no Plex,
+CouchElephant always does. In a Plex house Plex does by default, and nothing
+below applies to you unless you choose otherwise.
 
 Plex has one fault no client can work around: a recording cannot be played
 from its start while it is still being made. Come home an hour into a game
@@ -214,8 +215,8 @@ carries one choice:
 | Plex (default) | Plex records it, pinned by CouchElephant, exactly as before |
 | CouchElephant | CouchElephant records it from the tuner. It plays from its first second while it is still recording, on the **Home** page and in the Apple TV app |
 
-The choice only appears where the recorder can run, which means a `/recordings`
-folder is mounted. See [Install](INSTALL.md#couchelephant-dvr).
+The choice only appears in a Plex house, and only where the recorder can run,
+which means a recordings folder (`/recordings` in Docker) exists. See [Install](INSTALL.md#couchelephant-dvr).
 **Settings, Recording, CouchElephant DVR** picks what a new recording starts
 with. Left alone, that is CouchElephant wherever CouchElephant DVR is on.
 A pass that names CouchElephant is always CouchElephant's rule, because Plex
@@ -232,6 +233,12 @@ A recording CouchElephant makes goes through these states:
 | finished | The broadcast ended. Still held by CouchElephant |
 | moving to Plex | Being copied into your Plex library |
 | in Plex | Plex has it. CouchElephant still lists it and still plays it |
+
+With no Plex, a recording stays `finished` and is filed in the CouchElephant
+library folder (`library/` inside the recordings folder, or the folder you
+choose in Settings, Recording), with the same folders and names the move into
+Plex uses. A Plex house with no Plex folder chosen for a kind of recording does
+the same.
 | missed | It did not record, with the reason |
 
 **It is given to Plex when it has ended and nobody is watching it.** Nobody
@@ -314,6 +321,13 @@ while the recording is made and again from the whole file once it ends.
 Nothing is skipped unless you press it. Both are settings under
 **CouchElephant DVR**, on by default. The file Plex receives is never changed.
 
+## Keeping and tidying
+
+A pass has a keep rule: keep all (the default), keep the newest N, or delete
+each recording some days after it is watched. One-off recordings have their
+own rule. Nothing is deleted unless you choose a rule, and nothing played in
+the last 6 hours is ever deleted.
+
 ## Plex's own options
 
 The options in the panel are read from Plex's recording template for that
@@ -371,7 +385,7 @@ its programme, which is why recording either of them counts as covering it.
 ## Following something the guide has not reached
 
 Plex's guide reaches about twelve days ahead. **No guide source anywhere
-reaches much further.** Schedules Direct is the licensed Gracenote reseller and
+reaches much further.** Schedules Direct (built, switched off for now) is the licensed Gracenote reseller and
 accepts a request for at most 21 days; free XMLTV feeds do 7 to 14. This is not
 a licensing problem to spend money on: in August no broadcaster has decided
 what airs next March, so there is nothing to sell.

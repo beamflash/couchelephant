@@ -1,7 +1,8 @@
 # Plex API notes
 
 What a Plex Media Server really returns, as opposed to what the documentation
-says. Every item here cost a debugging round, so it is written down.
+says. Every item here cost a debugging round, so it is written down. It matters
+only to a house that connects Plex; CouchElephant runs without Plex.
 
 ## Paths
 

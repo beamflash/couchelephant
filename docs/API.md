@@ -92,6 +92,8 @@ All of these need an administrator. A failure is `{ok: false, error}`.
 | `POST /api/playlists/{id}/groups` | Turn a `group`, or one `entry`, on or off with `enabled`. Numbers are given again |
 | `GET /api/playlists/{id}/remove-preview` and `DELETE /api/playlists/{id}` | As for a guide source. Needs `confirm=1` |
 | `GET /api/tv/art/sd/{program_id}` | A Schedules Direct picture kept on this server. `404` when there is none |
+| `GET /api/tv/art/{key}` | Art for a recording (`key` is its uid): the picture kept with it, else one from the library, else a drawn title card |
+| `GET /api/guide-progress` | Where each guide source is in a pull, in words and never a location. Administrators only |
 
 ### Schedules Direct (off in this version)
 
@@ -125,9 +127,13 @@ Recorded list.
 | `POST /api/tv/devices/{id}/delete` | Administrators. Locks that television out |
 | `GET /api/tv/home` | Three lists: `live_now` (recording now, by either recorder), `recent`, `on_now` |
 | `GET /api/tv/recordings/{id}` | One recording. Asking also has its viewing copy made again if it was tidied away |
+| `GET /api/tv/recordings/{id}/breaks` | Where the ads are, for a Skip button. Ask again every half minute while `growing` is true |
+| `GET /api/tv/recordings/{id}/now` | The guide programme on screen at `seconds` into a recording or a live channel |
 | `POST /api/tv/recordings/{id}/position` | `seconds`. Where the player is. This is also the "somebody is watching" signal that holds back the move to Plex |
 | `POST /api/tv/live/{vcn}` | Watch a channel now. Joins a recording of that channel if there is one, so no second tuner is used |
+| `POST /api/tv/live/{id}/stop` | The player closed. Gives the tuner back at once |
 | `POST /api/tv/live/{id}/keepalive` | Still watching. Live viewing nobody keeps alive is closed after a minute and its tuner given back |
+| `GET /api/tv/tuners`, `POST /api/tv/tuners`, `POST /api/tv/tuners/{id}`, `DELETE /api/tv/tuners/{id}` | HDHomeRun boxes: list with what each tuner does, add by `address`, turn on or off with `enabled`, remove. Administrators change them. A playlist is changed under Playlists instead |
 | `GET /api/tv/guide` | The grid for a television: every channel and its programmes from now for `hours` (24). Each programme says whether it is set to record and by whom. `tab` (`favorites`, `news` or `sports`) keeps only that tab's channels and programmes, and each channel says whether it is a `favorite` |
 | `GET /api/tv/search?q=` | Search the guide: `airings` whose title, show, description or channel (name, call sign, network or number) match, soonest first, then `recordings` whose title matches. `limit` caps the airings (60), and `tab` narrows airings and recordings as it does the guide. The web guide's search uses the same query |
 | `GET /api/tv/favorites` | The favorite channels, one list for the whole house |
@@ -138,7 +144,10 @@ Recorded list.
 | `GET /api/tv/record/options` | What "Record every episode" or "Record every <team> game" can be set to before the pass is made. `airing_id`, `scope` (`series` or `team`), `team_id`. The web's `/api/record/options` answer with only Plex's recurring choices left, `pick` (the index of the one asked for), and the recorder default `couchelephant` wherever it can run |
 | `POST /api/tv/record/all` | Make that pass with the chosen options, through the web's own `/api/record`. `airing_id`, `template` (an index from the options), `settings` (JSON), `networks` and `channels` (JSON lists), `recorder` |
 | `GET /api/tv/passes/options` | The same options for a new pass from the + button, before it is made. `kind` (`series`, `announced` or `team`), `id`, `title`. The answer has the shape of `/api/tv/record/options` |
+| `GET /api/tv/passes/find?q=&tab=` | What a new pass could follow. `tab` is `season` (series and films) or `sports` (teams) |
+| `POST /api/tv/passes/new` | Start a pass from the + button. `kind`, `title`, `id`. Recorded by CouchElephant where it can run |
 | `POST /api/tv/passes/create` | Make that pass. `kind`, `id`, `title`, `template`, `settings`, `networks`, `channels`, `recorder`, `channels_per_game`. A series or a team goes through the web's own `POST /api/rules` |
+| `GET /api/tv/schedule/failure?airing_id=` and `POST /api/tv/schedule/retry` | Why a booking failed, and try it again now. The same answers as `/api/schedule/failure` and `/api/schedule/retry` below |
 | `POST /api/tv/record/cancel` | Cancel one booking, with either recorder. `airing_id` |
 | `GET /api/tv/recordings` | `upcoming`: what is set to record, each with `booked_by` and `recorder`. `recorded`: everything recorded, each with `group` and `category` (`sports`, `tv`, `movies`). `passes`: every pass and Plex rule, each with `tab` (`sports` or `season`) and `upcoming`, how many of its bookings have not started. A pass that was deleted with recordings left booked is one more row with `who` `orphan`, titled "Title (pass deleted)", `lost_id`, `upcoming` and `can_follow` |
 | `POST /api/tv/passes/{id}` | Change a pass from a television. Any of `recorder`, `enabled`, `networks` (JSON), `start_minutes`, `end_minutes`. Only what is sent is changed |
@@ -151,6 +160,7 @@ Recorded list.
 | `POST /api/tv/recordings/{id}/delete` | Delete for good, from Plex too. `403` unless this television's Allow delete is on |
 | `POST /api/tv/devices/{id}/settings` | Administrators. `allow_delete` for one television |
 | `GET /hls/{uid}/index.m3u8` | The viewing copy, as an HLS playlist. `?start=0` marks it to open at its first second, which is how a player starts a recording that is still growing from the beginning |
+| `GET /hls/{uid}/master.m3u8` | The same, as a master playlist |
 | `GET /hls/{uid}/seg00000.ts` ... | Its segments |
 | `GET /api/recorder/library-suggest` | TV and Movies folders read from the Plex libraries, each with `writable` and `why`. Administrators only. Nothing is saved |
 | `GET /api/recorder/status` | What the CouchElephant DVR settings show: can it run, the tuner, the library folders and Plex libraries to choose from |
@@ -199,7 +209,6 @@ sync fills in its games.
 | | |
 | --- | --- |
 | `POST /api/notices/{code}/dismiss` | Wave off a suggestion. **Refuses any severity but `tip`.** A health problem is answered by fixing it, not by clicking it away |
-| `POST /passes/run` | Run every pass now |
 
 ## Pages
 
@@ -208,6 +217,7 @@ sync fills in its games.
 | `GET /` | The first tab: Home where CouchElephant DVR is on, the guide where it is not. With a search or a day in the address it is the guide, as it used to be |
 | `GET /home` | Home: recording now, recent recordings, on now |
 | `GET /guide` | The guide |
+| `GET /live`, `GET /passes` | Permanent redirects, to `/home` and `/recordings`. Both pages were renamed |
 | `GET /recordings` | Recordings: Scheduled, Sports pass, Season pass and Recorded. All fetched from the API above |
 | `GET /settings` | The settings window, on its own page |
 | `GET /search` | Guide search results |
@@ -218,6 +228,8 @@ sync fills in its games.
 | | |
 | --- | --- |
 | `GET /api/schedule` | The effective schedule on the Plex server. `offset`, `limit`, `start`, `end`. Every row says who booked it and why |
+| `GET /api/schedule/failure?airing_id=` | Everything known about a booking that would not go through, with the error verbatim. `404` when none is recorded |
+| `POST /api/schedule/retry` | `airing_id`. Try that booking again now, the way a sync would |
 | `GET /api/teams?q=` | Teams appearing in the guide |
 | `GET /api/series?q=` | Programmes still to air, grouped by show |
 | `GET /api/sources` | Networks and channels a rule can be limited to |
@@ -270,6 +282,8 @@ and `tls=0` otherwise. `GET /api/tv/hello` has no new fields.
 | `POST /settings/channels/{vcn}/language` | Set a channel's language by hand. `language_override` is a code from `languages`, or empty to go back to the detected one. `400` for a code not on the list or a channel that does not exist |
 | `GET /api/tv/settings` and `POST /api/tv/settings` | The settings the apps read and change. `values` carries `preferred_language`, and `languages` lists the choices |
 | `GET /api/tv/settings/channels` | The same channel list, for the apps |
+| `POST /api/tv/settings/test`, `/sync`, `/logos` | The Plex test, a guide sync and a logo refresh, for the apps |
+| `POST /api/tv/settings/notify/{id}/enabled` and `/test` | Turn an alert destination on or off, or send it a test, for the apps |
 | `POST /api/tv/settings/channels/{vcn}/language` | The same override, for the apps. Needs the right to change settings, like `POST /api/tv/settings` |
 | `POST /settings/users/{id}/delete` | Remove an account |
 | `POST /settings/notify/save` | Create or update an alert destination. `events` repeats, once per ticked event. A masked secret posted back is dropped rather than saved over the real one |
@@ -278,13 +292,19 @@ and `tls=0` otherwise. `GET /api/tv/hello` has no new fields.
 | `POST /settings/notify/{id}/delete` | Remove a destination, and everything it had been told |
 | `POST /settings/notify/chatid` | Ask Telegram for the chat id of whoever messaged the bot |
 | `POST /api/theme` | Remember the theme against the account. `theme` is `light` or `dark` |
-| `POST /sync` | Run a guide sync now |
+| `POST /sync` | Run a guide sync now, and every pass with it |
+| `POST /settings/announce` | `announce_on` is `1` or `0`. Announce this server on the network (Bonjour) |
+| `POST /settings/sources` | `sportsdb_key`, `tmdb_key`. The two optional free keys, on a route of their own |
+| `POST /settings/recorder/pause` | `on` is `1` or `0`. Stop CouchElephant's recorder starting anything new. A running recording finishes |
+| `POST /settings/away/proxies` | `proxies`. Trusted proxies, the addresses of a reverse proxy or tunnel in front of the server |
+| `GET /api/update` and `POST /api/update/apply` | Whether a newer version exists, and (administrators) apply it |
 
 ## Sign-in
 
 | | |
 | --- | --- |
-| `GET`/`POST` `/welcome` | First run. Tests the Plex connection before saving anything |
+| `GET`/`POST` `/welcome` | First run with Plex. Tests the Plex connection before saving anything |
+| `POST /welcome/no-plex` | First run with no Plex. `timezone`, `preferred_language`. Then `POST /welcome/no-plex/find` looks for tuner boxes, `POST /api/library-folder` (`folder`) checks and keeps the library folder, and `POST /welcome/no-plex/pull` pulls the guide now |
 | `GET`/`POST` `/setup` | Create the first account, when sign-in has just been turned on |
 | `GET`/`POST` `/login` | Sign in |
 | `POST /logout` | Sign out |

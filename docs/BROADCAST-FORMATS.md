@@ -1,6 +1,6 @@
 # Broadcast formats
 
-CouchElephant DVR records whatever an HDHomeRun tuner sends, untouched, and
+CouchElephant DVR records whatever an HDHomeRun tuner (or an emulator or playlist stream) sends, untouched, and
 makes a second copy to watch (HLS, H.264 and AAC). This page lists the
 formats that copy can meet, how each is handled, and how that was checked.
 Most of them are not on the air where the project is developed, so they are

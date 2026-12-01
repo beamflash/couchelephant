@@ -232,7 +232,8 @@ a backlog of what is already open.
 Sections down the left, sub-tabs inside each, and a search that reads all of
 them.
 
-A **Sources** tab looks past the end of the guide.
+A **Sources** tab holds your guide sources and playlists, and looks past the
+end of the guide.
 TVmaze covers announced series and needs no key and no account, so that works
 out of the box. Two optional free keys widen it: TheSportsDB for a team's
 published season, and TMDB for films. Neither is required, and you are only
@@ -333,7 +334,7 @@ Full instructions are in [docs/INSTALL.md](docs/INSTALL.md).
 ./scripts/test.sh
 ```
 
-712 checks: the airing choice, the pin, the smart filter compiler, the
+More than 2,600 checks: the airing choice, the pin, the smart filter compiler, the
 three-way merge behind the backing store, the Plex client and the three alert
 services against fake servers that reproduce the real ones' quirks, every
 endpoint, and a browser suite that drives the guide, the record panel, the
@@ -361,7 +362,7 @@ and they can be remade whenever the interface changes.
 | [Releasing](docs/RELEASING.md) | Tagging a version, the published image, Unraid Community Applications |
 | [Plex API notes](docs/PLEX-NOTES.md) | For Plex houses: what Plex really returns, and the traps in it |
 
-## Licence
+## License
 
 MIT. See [LICENSE](LICENSE). Third-party notices are in
 [THIRD_PARTY.md](THIRD_PARTY.md).

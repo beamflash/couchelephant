@@ -10,7 +10,8 @@ COUCHELEPHANT_LOGOS=./dev-logos \
 uvicorn app.web:app --reload --port 8710
 ```
 
-Then open `http://127.0.0.1:8710` and point it at a Plex server.
+Then open `http://127.0.0.1:8710`. Add a tuner and a guide under Settings, Guide, Sources,
+or connect Plex if you use it.
 
 ## Deploying
 
@@ -86,12 +87,6 @@ it was never made. That is a real afternoon, spent.
 run. The rules are in `ruff.toml`: pyflakes, pycodestyle, bugbear, pyupgrade
 and import order. Public functions in the core modules carry type hints; the
 routes do not, because FastAPI reads their signatures as request parsing.
-
-## Known platform assumptions
-
-`fmt()` uses `%-I` in its strftime pattern, a glibc extension for an unpadded
-hour. It is correct in the container this ships in, and breaks on Windows and
-the BSDs. If you run the app outside Linux, that is the line to change.
 
 ## The test suite
 

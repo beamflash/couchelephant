@@ -91,6 +91,8 @@ up.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
+| `COUCHELEPHANT_DATA` | `/data` in Docker | The data folder. The installers use `C:\ProgramData\CouchElephant` on Windows, `~/Library/Application Support/CouchElephant` on macOS and `/var/lib/couchelephant` on Linux |
+| `COUCHELEPHANT_PORT` | `8710` | The port it listens on |
 | `COUCHELEPHANT_DB` | `/data/couchelephant.db` | The main database |
 | `COUCHELEPHANT_AUTH_DB` | next to the main one | Accounts and sessions |
 | `COUCHELEPHANT_LOGOS` | `/data/logos` | Cached channel artwork |
@@ -98,6 +100,7 @@ up.
 | `COUCHELEPHANT_LIBRARY` | `/library` | Plex houses only: the Plex library folder a finished recording is moved into. With no Plex, finished recordings go to `library/` inside the recordings folder |
 | `COUCHELEPHANT_ADDRESS` | none | The address of this machine on your home network, such as `192.168.1.20`. The QR code under Settings carries it. Set it when the container is on Docker's bridge network, where it cannot see that address itself. With **Use away from home** on, the QR code is an `https://` address |
 | `PUID`, `PGID` | none | Docker only. Run CouchElephant as this user and group, so it can write the folders Plex makes in your library. Set them to the user Plex runs as (on Unraid, usually `99` and `100`). Without them the container runs as root, as before. `PGID` defaults to `PUID`. The user keeps the group of every `/dev/dri` device, so hardware encoding still works CouchElephant takes over only `/data` and `/recordings`, never the library |
+| `COUCHELEPHANT_FFMPEG`, `COUCHELEPHANT_FFPROBE`, `COUCHELEPHANT_COMSKIP` | the bundled copy, else `PATH` | Use this program instead |
 | `TZ` | `UTC` | The container's clock |
 
 Everything else is a setting in the app, not an environment variable, because
@@ -198,7 +201,9 @@ Open `http://your-host:8710` and pick **No Plex** on the welcome page.
    by time.
 
 Everything works from here: the guide, passes, recording, live TV, and
-playing recordings in the browser.
+playing recordings in the browser. Later, add, refresh or remove guide
+sources and playlists under **Settings, Guide, Sources** (the section is
+called **Plex** in a Plex house).
 
 ## Point it at Plex (optional)
 

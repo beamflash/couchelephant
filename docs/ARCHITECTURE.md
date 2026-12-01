@@ -20,9 +20,26 @@ readable by whoever inherits it.
 | `app/language.py` | **What language a channel is in**, from its titles and descriptions: a stopword count for six languages, and nothing else |
 | `app/smartfilter.py` | The smart filter: a nested condition tree, compiled to SQL |
 | `app/health.py` | **Watching Plex do its own job**, and the notices that come of it |
-| `app/notify.py` | **Sending those notices somewhere you will see them.** Discord, Telegram and Notifiarr, behind one call |
+| `app/notify.py` | **Sending those notices somewhere you will see them.** Discord, Telegram, Notifiarr and a JSON webhook, behind one call |
 | `app/verify.py` | **Comparing a booking against the pass that made it**, without inventing a difference |
-| `app/tuner.py` | The tuner. HDHomeRun only, and everything that knows that |
+| `app/tunerbox.py` | The tuner boxes CouchElephant knows (HDHomeRun, emulators and one row per playlist): finding them, their lineups and what each tuner is doing |
+| `app/tuner.py` | Which tuner a recording uses: picking one, holding it, giving it back |
+| `app/playlist.py` | M3U playlists as tuners: read the list, number the channels, keep them |
+| `app/streamfeed.py` | Reads a playlist stream and hands the bytes to ffmpeg, so a stream login never shows on a command line |
+| `app/guides/` | **Where the guide comes from.** `__init__.py` runs each guide source on its schedule. `plex.py`, `xmltv.py` and `sd.py` (Schedules Direct, switched off by `SD_ENABLED`) are the kinds. `linking.py` links each tuner channel to a guide channel. `keys.py` names a programme by its source |
+| `app/purge.py` | Removing a guide source or a playlist: what goes, and what it would cost |
+| `app/library.py` | CouchElephant's own library folder, for a house with no Plex |
+| `app/overtime.py` | Sports overtime: keep recording a game that runs long |
+| `app/adskip.py` | Finding the ad breaks in a recording (comskip), so a player can offer to skip them |
+| `app/recart.py` | The picture a recording keeps, so it stays after the show has aired |
+| `app/ondemand.py`, `app/tsstart.py` | The viewing copy: segments made when a player asks, and where a stream can start |
+| `app/expectations.py`, `app/sources/` | Looking past the end of the guide, see below |
+| `app/exposure.py`, `app/tls.py`, `app/acme_tls.py`, `app/oneport.py`, `app/ratelimit.py` | Use away from home: who is at home, the server's certificate, a Let's Encrypt certificate, one port for HTTP and HTTPS, sign-in limits |
+| `app/announce.py` | Telling the home network the server is here (Bonjour), so the apps find it |
+| `app/plextv.py` | plex.tv: the PIN sign-in and the account's server list |
+| `app/updates.py`, `app/tray.py`, `app/menubar.py` | Noticing a new release, and the Windows tray and macOS menu bar icons |
+| `app/reportbuild.py`, `reportscrub.py`, `reportsend.py`, `reportconfig.py`, `sealing.py`, `logring.py` | Issue reports, see below |
+| `app/demo.py` | Demo mode: the public copy an App Store reviewer signs in to |
 | `app/recorder.py` | **CouchElephant DVR**, the recorder of our own: the capture, the copy you watch, the state of each recording, and the loop that starts and stops them |
 | `app/handover.py` | Giving a finished recording to Plex: the name, the copy, the scan, the resume point |
 | `app/folders.py` | Whether the Plex folders can be written: the daily scan, the check at booking and at the start, the one notice and the fix to copy |
@@ -39,9 +56,12 @@ readable by whoever inherits it.
 | `app/routes/guide.py` | The grid, a programme, search, channel logos |
 | `app/routes/record.py` | Recording one broadcast, Plex's templates and settings, making a pass |
 | `app/routes/passes.py` | The schedule, passes, rules, smart filters |
-| `app/routes/account.py` | First run, sign in, sign out, theme |
+| `app/routes/account.py` | First run (with or without Plex), sign in, sign out, theme |
 | `app/routes/data.py` | Export, import, backups, the backing store |
-| `app/routes/settings.py` | The Plex connection, accounts, artwork, sync, alert destinations, the recorder |
+| `app/routes/settings.py` | The Plex connection, accounts, artwork, sync, alert destinations, the recorder, guide sources, playlists and channels |
+| `app/routes/tv_settings.py` | The settings the apps read and change |
+| `app/routes/art.py` | Pictures for recordings and programmes |
+| `app/routes/notices.py`, `report.py`, `update.py` | Notices, issue reports, and update checks |
 | `app/routes/tv.py` | What a television client reads, pairing one, live viewing, the video itself, and the Home page |
 
 `dbstore.py`, `portable.py`, `backups.py` and `backingstore.py` are explained
@@ -54,8 +74,14 @@ in [Your data](DATA.md), including why the guide is never copied.
 The name on the settings tab for CouchElephant's own recorder. The code calls
 it the recorder.
 
-Off unless a `/recordings` folder exists. Nothing in it runs otherwise, and no
-page offers it.
+Off unless a recordings folder exists (`/recordings` in Docker). Nothing in it
+runs otherwise, and no page offers it. With no Plex it is the only recorder,
+and finished recordings are filed in `library/` inside that folder
+(`app/library.py`) with the folder layout and names the Plex move uses.
+
+It records from an HDHomeRun or emulator by HTTP, and from a playlist stream
+through `app/streamfeed.py`, which reads the stream itself and hands ffmpeg the
+bytes. A dead stream is retried with growing waits.
 
 A recording is two files made by two workers, on purpose. A thread copies the
 tuner's HTTP stream to `broadcast.ts` untouched. A separate ffmpeg process is
@@ -95,7 +121,7 @@ relies on: grow a playlist while stdin is open, close it when stdin closes.
 
 ## The database
 
-Two files, on purpose. The guide cache can be rebuilt from Plex at any time;
+Two files, on purpose. The guide cache can be rebuilt from its sources at any time;
 accounts cannot. Keeping them apart means a destructive fix to one can never
 take the other with it.
 
@@ -111,6 +137,17 @@ take the other with it.
 | `passes` | Our rules: a team, a programme or a smart filter, with an optional source limit and a `channels_per_game` choice. `uid` names one on any machine; `id` does not |
 | `pass_actions` | Every decision a pass made, including the ones it declined. Trimmed to 60 days |
 | `our_grabs` | Broadcasts we booked, and what booked them. Trimmed to 60 days |
+| `favorite_channels` | The channels starred for the whole house |
+| `recordings` | Every recording CouchElephant's recorder made or is making |
+| `ad_breaks` | Where the ads are in a recording |
+| `tv_devices` | Paired phones and televisions, with their hashed keys |
+| `tuner_boxes` | HDHomeRun boxes and emulators, and one row for each playlist |
+| `guide_sources` | Each place a guide comes from: Plex, an XMLTV file or link, or Schedules Direct |
+| `guide_channels` | The channels of a non-Plex guide, which tuner channels link to |
+| `playlists`, `playlist_channels` | M3U playlists and their entries |
+| `sd_days`, `sd_programs`, `sd_images` | What was read from Schedules Direct (the source is switched off in this version) |
+| `expectations` | What a pass is still waiting for, see below |
+| `report_queue`, `report_sent` | Issue reports waiting to send, and how many went today |
 | `plex_subscriptions` | Mirror of Plex's own rules |
 | `plex_grabs` | Mirror of Plex's own scheduled recordings |
 | `sync_log` | One row per sync, with what Plex's guide looked like at the time |
@@ -141,7 +178,12 @@ install. The list is the mechanism, not a convenience.
 
 ## The sync loop
 
-A background task started at boot:
+A background task started at boot. Each guide source (Plex, an XMLTV file or
+link) is a row in `guide_sources` with its own interval, and `guides.run_due`
+runs the ones that are due, one at a time, and refreshes playlists that are
+due. An XMLTV source reads its file, writes guide channels, programmes and
+airings, and the linker then ties each tuner channel to a guide channel. With
+no Plex, the Plex steps below are skipped. In a Plex house they are:
 
 1. Discover the EPG provider and its Shows, Sports and Movies sections. These
    are per DVR and per server, so they are discovered rather than configured.

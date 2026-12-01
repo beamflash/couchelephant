@@ -8,13 +8,25 @@ How a version gets from this repository to somebody's Unraid box.
 git tag v1.0.0 && git push origin v1.0.0
 ```
 
-`.github/workflows/release.yml` runs the whole suite, then builds
-`linux/amd64` and `linux/arm64` and pushes to `ghcr.io/beamflash/couchelephant`
-tagged `1.0.0`, `1.0`, `1` and `latest`. An image that fails its own tests is
-never published: the release workflow calls the CI workflow and waits for it.
+`.github/workflows/release.yml` first checks the tag matches `VERSION` in
+`app/version.py` (`scripts/check_tag_version.sh`), then runs the whole suite,
+then builds `linux/amd64` and `linux/arm64` and pushes to
+`ghcr.io/beamflash/couchelephant` tagged `1.0.0`, `1.0`, `1` and `latest`. An
+image that fails its own tests is never published: the release workflow calls
+the CI workflow and waits for it.
+
+The same run builds the installers (`installers.yml`): the Windows installer,
+the macOS dmg for Apple silicon and Intel, and Linux `.deb` and `.rpm`
+packages for amd64 and arm64. It attaches them to the GitHub release with a
+`SHA256SUMS` file. Windows programs are signed through Azure Artifact Signing,
+and the Mac app is signed and notarized when the five signing secrets are set;
+without them the release notes say the Mac download is unsigned. The image does
+not wait for the installers, so a broken installer never holds it back.
 
 Version numbers follow semver. `VERSION` in `app/version.py` is what the
-About page shows, so move it in the same commit you tag.
+About page shows, so move it in the same commit you tag. A tag that does not
+match it fails the run. A manual run takes a throwaway tag containing `-test`,
+makes a draft release, and publishes the image as `:edge` only.
 
 ## Where the image lives
 
@@ -26,7 +38,8 @@ address can lock everyone else out.
 
 Docker Hub carries the same image, at `datbird/couchelephant`. It is where
 people browse and search, which GHCR has no page for. The release workflow
-pushes to both, driven by two secrets and one variable on the repository:
+pushes to both, and (when the variable `GHCR_LEGACY_IMAGE` is set) copies the
+image to the old `ghcr.io/datbird/couchelephant` address, driven by two secrets and one variable on the repository:
 
 | Where | Name | Value |
 | --- | --- | --- |
@@ -68,8 +81,8 @@ request to file and no forum post required.
 
 What the scan insists on:
 
-- The template repository is public, not archived, and carries an OSI licence
-  at its root. This covers the templates only; the app's own licence is
+- The template repository is public, not archived, and carries an OSI license
+  at its root. This covers the templates only; the app's own license is
   separate, and the app's source does not have to be public.
 - `ca_profile.xml` sits in the root with a non-empty `<Profile>`.
 - Every `<Repository>` names an image that can actually be pulled.

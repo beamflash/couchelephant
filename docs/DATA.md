@@ -1,8 +1,9 @@
 # Your data, and getting it back
 
-Most of what CouchElephant holds is a cache. The guide, the channels, the teams
-and Plex's own schedule all come from your server and rebuild in seconds. None
-of it is worth protecting.
+Most of what CouchElephant holds is a cache. The guide, the channels and the
+teams come from your guide sources, and in a Plex house Plex's own schedule
+comes from your server. They rebuild by themselves. None of it is worth
+protecting.
 
 What cannot be rebuilt is what you decided:
 
@@ -182,8 +183,14 @@ same way the guide rebuilds from Plex.
 
 ## Guide sources, playlists and channels
 
-Added with Mode 3, so a house can run with no Plex. All of it is rebuilt from
-your sources except what you chose.
+Added so a house can run with no Plex. The guide itself rebuilds from your
+sources. **The sources and playlists themselves are not in an export or a
+two-way backing store**: after a move, add them again under
+Settings, Guide, Sources (or Plex, Sources). A snapshot that includes the
+database files does carry them. Without "with secrets", it blanks a
+playlist's address and headers, an XMLTV address, and a Schedules Direct
+login in the copy. Channel numbers and keep rules are in the database files
+only, too.
 
 | Table | What it holds |
 | --- | --- |
@@ -211,5 +218,6 @@ New columns on existing tables:
 
 ## What is not covered
 
-Recordings themselves. Those are files in your Plex library, and Plex owns
-them. Nothing here reads or writes your media.
+Recordings themselves. Those are files in your recordings folder or your Plex
+library, and nothing here reads or writes your media. Back up that folder
+with your own tools.
