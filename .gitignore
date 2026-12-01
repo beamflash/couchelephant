@@ -17,6 +17,7 @@ build/
 dist/
 packaging/windows/WinSW-x64.exe
 site/install.sh
+site/brand/
 .wrangler/
 
 # The Apple apps live in their own private repository, cloned here for builds.

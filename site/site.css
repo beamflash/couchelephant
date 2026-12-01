@@ -1,0 +1,58 @@
+/* The top bar and colours shared by couchelephant.app and its wiki, copied
+   from the DVR web UI (app/static/css/app.css) so the site looks like the app.
+   The brand pictures in /brand/ are copied from app/static at deploy time. */
+:root{
+  color-scheme:dark;
+  --bg:#040c15;--panel:#0b1621;--panel2:#12202d;--line:#1d2c3a;
+  --text:#f2ede6;--dim:#7a838c;
+  --accent:#f3a30b;--accent-ink:#f3a30b;--on-accent:#1a1a1a;
+  --accent-soft:rgba(243,163,11,.12);--hover:#1a2b3a;
+  --shadow-lg:0 20px 48px rgba(0,0,0,.55);
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: light){
+  :root{
+    color-scheme:light;
+    --bg:#f4f1ec;--panel:#fffdfa;--panel2:#eae6de;--line:#d7d1c6;
+    --text:#16222e;--dim:#5c6773;
+    --accent:#e0940a;--accent-ink:#96620a;
+    --accent-soft:rgba(224,148,10,.16);--hover:#e6e1d7;
+    --shadow-lg:0 20px 48px rgba(22,34,46,.20);
+  }
+}
+
+/* ---- the top bar: the DVR header, then its tab row ---- */
+.ce-topbar{position:sticky;top:0;z-index:10;background:var(--panel);
+  border-bottom:1px solid var(--line);font-family:var(--font)}
+.ce-header{display:flex;align-items:center;gap:22px;padding:0 22px;height:72px;
+  background:var(--panel);border-bottom:1px solid var(--line);color:var(--text)}
+.ce-brand{display:flex;align-items:center;gap:11px;height:100%;text-decoration:none}
+.ce-brand .mark{height:100%;width:auto;display:block}
+.ce-brand-text{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.ce-brand .wordmark{height:21px;width:auto;display:block}
+.ce-tagline{font-size:12px;color:var(--dim);line-height:1;letter-spacing:.2px}
+.wordmark.lightonly{display:none}
+@media (prefers-color-scheme: light){
+  .wordmark.darkonly{display:none}
+  .wordmark.lightonly{display:block}
+}
+.ce-right{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:14px}
+.ce-source{color:var(--dim);text-decoration:none;display:flex;align-items:center;gap:6px;
+  padding:6px 8px;border-radius:8px}
+.ce-source:hover{color:var(--text);background:var(--hover)}
+.ce-tabs{display:flex;background:var(--panel)}
+.ce-tab{flex:1 1 0;text-align:center;color:var(--text);opacity:.62;text-decoration:none;
+  font-size:15px;line-height:22px;font-weight:600;letter-spacing:.02em;padding:12px 18px;position:relative;
+  white-space:nowrap;transition:color .2s,opacity .2s,background .12s}
+.ce-tab:hover{opacity:.95;background:var(--accent-soft)}
+.ce-tab.active{color:var(--accent-ink);opacity:1}
+.ce-tab.active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;
+  background:var(--accent);border-radius:2px}
+.ce-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;border-radius:4px}
+
+/* A phone: the tagline goes, as it does in the DVR. */
+@media (max-width:560px){
+  .ce-header{height:60px;padding:0 12px;gap:12px}
+  .ce-tagline,.ce-source span{display:none}
+}

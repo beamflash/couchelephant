@@ -3,23 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CouchElephant: download</title>
+<title>CouchElephant: a free, open source DVR</title>
 <meta name="description" content="CouchElephant is a free, open source DVR server for HDHomeRun and IPTV tuners. Plex is optional. Download it for Windows, macOS or Linux, or run it in Docker or on Unraid.">
 <link rel="icon" href="favicon.ico">
+<link rel="stylesheet" href="/site.css">
 <style>
-:root{--bg:#040c15;--panel:#0b1621;--panel2:#12202d;--line:#1d2c3a;--text:#f2ede6;--dim:#7a838c;
-  --accent:#f3a30b;--on-accent:#1a1a1a;--hover:#1a2b3a}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);
-  font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 var(--font)}
 main{max-width:720px;margin:0 auto;padding:32px 16px 64px}
-a{color:var(--accent)}
-.logo{display:block;width:196px;max-width:60%;height:auto;margin:0 auto 8px}
-h1{text-align:center;margin:0;font-size:2rem}
-.tag{text-align:center;color:var(--dim);margin:4px 0 8px}
+a{color:var(--accent-ink)}
+h1{text-align:center;margin:0 0 6px;font-size:1.6rem;line-height:1.25}
 .sub{text-align:center;color:var(--dim);font-size:.9em;margin:0 auto 32px;max-width:36em}
 .promo{display:block;width:100%;height:auto;aspect-ratio:16/9;margin:0 0 24px;border-radius:16px;
-  background:var(--panel);border:1px solid var(--line);box-shadow:0 14px 44px rgba(0,0,0,.5)}
+  background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow-lg)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin:0 0 20px}
 .card h2{margin:0 0 8px;font-size:1.1rem}
 .card p{margin:8px 0}
@@ -30,23 +26,41 @@ h1{text-align:center;margin:0;font-size:2rem}
 .also{display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0 0;padding:0;list-style:none}
 .also a{color:var(--text)}
 pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;
-  font:.85rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0}
+  font:.85rem/1.5 var(--mono);margin:8px 0}
 .alt{border-color:var(--accent)}
 footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
+<div class="ce-topbar">
+<header class="ce-header">
+  <a class="ce-brand" href="/">
+    <img class="mark" src="/brand/mark.png" alt="">
+    <span class="ce-brand-text">
+      <img class="wordmark darkonly" src="/brand/wordmark.png" alt="CouchElephant">
+      <img class="wordmark lightonly" src="/brand/wordmark-light.png" alt="CouchElephant">
+      <span class="ce-tagline">A CouchElephant never forgets.</span>
+    </span>
+  </a>
+  <div class="ce-right">
+    <a class="ce-source" href="https://github.com/beamflash/couchelephant"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span>Source</span></a>
+  </div>
+</header>
+<nav class="ce-tabs">
+  <a class="ce-tab active" href="/" aria-current="page">Home</a>
+  <a class="ce-tab" href="/wiki/">Help</a>
+</nav>
+</div>
 <main id="page">
-<img class="logo" src="mark.png" alt="CouchElephant">
-<h1>CouchElephant</h1>
-<p class="tag">A CouchElephant never forgets. A free, open source DVR for your antenna and IPTV.</p>
+<h1>A free, open source DVR for your antenna and IPTV.</h1>
 <p class="sub">Bring an HDHomeRun or an M3U playlist and an XMLTV guide. It records the live airing, not the repeat, with team and season passes, ad skipping, and playback in your browser. Plex is not required. If you already use Plex's DVR, CouchElephant can work with it too.</p>
 
 <video class="promo" id="promo" autoplay muted loop playsinline preload="metadata"
   poster="promo-poster.jpg" aria-label="A short silent tour of CouchElephant: install, add your tuners, the guide, sports passes, and watching a recording while it records.">
-  <source src="promo.mp4" type="video/mp4">
-  <source src="promo.webm" type="video/webm">
+  <!-- The video is cached for a year: change ?v= whenever it changes. -->
+  <source src="promo.mp4?v=20261130" type="video/mp4">
+  <source src="promo.webm?v=20261130" type="video/webm">
 </video>
 
 <section class="card" id="hero">
@@ -94,8 +108,6 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
 </section>
 
 <footer>
-  <a href="/wiki/">Help</a> &middot;
-  <a href="https://github.com/beamflash/couchelephant">Source</a>
   <p>Free and open source (MIT). Plex is optional. CouchElephant is not made by or affiliated with Plex.</p>
 </footer>
 </main>

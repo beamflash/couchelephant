@@ -7,6 +7,9 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "app/static/mark.png"
+      - "app/static/wordmark.png"
+      - "app/static/wordmark-light.png"
       - "packaging/linux/install.sh"
       - "scripts/wiki_build.py"
       - "requirements-wiki.txt"
@@ -32,6 +35,10 @@ jobs:
       # The page serves the same script the repository ships.
       - name: Copy the install script into the site
         run: cp packaging/linux/install.sh site/install.sh
+
+      # The top bar wears the DVR's own logo files, so the two never drift apart.
+      - name: Copy the DVR logo into the site
+        run: mkdir -p site/brand && cp app/static/mark.png app/static/wordmark.png app/static/wordmark-light.png site/brand/
 
       - uses: actions/setup-python@v6
         with:

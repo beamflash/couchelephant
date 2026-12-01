@@ -250,3 +250,16 @@ def test_prepare_nests_lists(tmp_path):
     make_wiki(wiki, {"Home.md": "- a\n  - b\n"})
     wb.prepare(wiki, tmp_path / "work")
     assert "\n    - b\n" in (tmp_path / "work" / "docs" / "index.md").read_text()
+
+
+def test_prepare_gives_the_wiki_the_site_top_bar(tmp_path):
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    make_wiki(wiki, {"Home.md": "# Home\n"})
+    wb.prepare(wiki, tmp_path / "work")
+    cfg = (tmp_path / "work" / "mkdocs.yml").read_text()
+    assert "custom_dir: overrides" in cfg and "assets/ce.css" in cfg
+    main = (tmp_path / "work" / "overrides" / "main.html").read_text()
+    for part in ('href="/site.css"', "/brand/wordmark.png", 'href="/wiki/"', "partials/search.html"):
+        assert part in main
+    assert (tmp_path / "work" / "docs" / "assets" / "ce.css").is_file()

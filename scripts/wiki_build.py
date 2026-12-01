@@ -221,6 +221,87 @@ def convert_links(text: str, pages: list[Page], warnings: list[str] | None = Non
 
 # A MkDocs hook. MkDocs 1.6 ignores `edit_url` in a page's front matter, so
 # this copies it onto the page before the theme draws the "Edit this page" link.
+# The wiki wears the same top bar as couchelephant.app and the DVR web UI:
+# the logo, then Home and Help tabs. /site.css and /brand/ are served by the
+# main site, which the wiki lives under. Material's search and the page-list
+# button for phones stay, on the right of the bar.
+MAIN_HTML = """\
+{% extends "base.html" %}
+{% block extrahead %}<link rel="stylesheet" href="/site.css">{% endblock %}
+{% block header %}
+<div class="ce-topbar">
+<header class="ce-header md-header" data-md-component="header">
+  <a class="ce-brand" href="/">
+    <img class="mark" src="/brand/mark.png" alt="">
+    <span class="ce-brand-text">
+      <img class="wordmark darkonly" src="/brand/wordmark.png" alt="CouchElephant">
+      <img class="wordmark lightonly" src="/brand/wordmark-light.png" alt="CouchElephant">
+      <span class="ce-tagline">A CouchElephant never forgets.</span>
+    </span>
+  </a>
+  <div class="ce-right">
+    <label class="md-header__button md-icon" for="__drawer" title="Pages">
+      {% include ".icons/material/menu.svg" %}
+    </label>
+    <label class="md-header__button md-icon" for="__search" title="Search">
+      {% include ".icons/material/magnify.svg" %}
+    </label>
+    {% include "partials/search.html" %}
+    <a class="ce-source" href="https://github.com/beamflash/couchelephant">
+      {% include ".icons/fontawesome/brands/github.svg" %}<span>Source</span></a>
+  </div>
+</header>
+<nav class="ce-tabs">
+  <a class="ce-tab" href="/">Home</a>
+  <a class="ce-tab active" href="/wiki/" aria-current="page">Help</a>
+</nav>
+</div>
+{% endblock %}
+"""
+
+# Material's colours and fonts, set to the DVR's (see site/site.css).
+WIKI_CSS = """\
+:root,[data-md-color-scheme=default],[data-md-color-scheme=slate]{
+  --md-default-bg-color:var(--bg);
+  --md-default-fg-color:var(--text);
+  --md-default-fg-color--light:var(--dim);
+  --md-default-fg-color--lighter:var(--line);
+  --md-default-fg-color--lightest:var(--panel2);
+  --md-primary-fg-color:var(--panel);
+  --md-primary-bg-color:var(--text);
+  --md-accent-fg-color:var(--accent);
+  --md-typeset-color:var(--text);
+  --md-typeset-a-color:var(--accent-ink);
+  --md-code-bg-color:var(--panel2);
+  --md-code-fg-color:var(--text);
+  --md-footer-bg-color:var(--panel);
+  --md-footer-bg-color--dark:var(--panel);
+  --md-footer-fg-color:var(--dim);
+  --md-text-font-family:var(--font);
+  --md-code-font-family:var(--mono);
+}
+body{font-family:var(--font)}
+.md-typeset h1,.md-typeset h2,.md-typeset h3{color:var(--text);font-weight:700}
+.md-typeset table:not([class]){background:var(--panel);border-color:var(--line)}
+.md-typeset table:not([class]) th{background:var(--panel2)}
+/* Our bar replaces Material's header: drop its colour, height and shadow. */
+.ce-header.md-header{position:static;height:72px;box-shadow:none;background:var(--panel);
+  color:var(--text)}
+.ce-right .md-header__button{color:var(--dim);margin:0;padding:6px}
+.ce-right .md-header__button:hover{color:var(--text)}
+.ce-right .md-search__inner{background:transparent}
+.ce-right .md-search__input{background:var(--panel2);color:var(--text)}
+.ce-right .md-search__input::placeholder{color:var(--dim)}
+.ce-right .md-search__icon{color:var(--dim)}
+.ce-source svg{width:18px;height:18px;fill:currentColor}
+/* Here the bar scrolls away, so the page list starts at the top of the window. */
+.ce-topbar{position:relative}
+.md-sidebar{top:0}
+.md-main__inner{margin-top:12px}
+@media (max-width:560px){.ce-header.md-header{height:60px}.ce-header .ce-source{display:none}}
+"""
+
+
 HOOK = """\
 def on_page_context(context, page, config, nav):
     url = page.meta.get("edit_url")
@@ -339,6 +420,7 @@ def mkdocs_config(nav, has_logo: bool) -> str:
         "use_directory_urls: true",
         "theme:",
         "  name: material",
+        "  custom_dir: overrides",
         "  language: en",
         "  font: false",
         "  features:",
@@ -363,6 +445,8 @@ def mkdocs_config(nav, has_logo: bool) -> str:
         "extra:",
         f"  homepage: {HOME_URL}",
         "  generator: false",
+        "extra_css:",
+        "  - assets/ce.css",
         "plugins:",
         "  - search",
         "markdown_extensions:",
@@ -425,6 +509,10 @@ def prepare(wiki: Path, work: Path, logo: Path | None = None):
     listed = set(_flatten(nav))
     nav.extend({p.title: p.out} for p in pages if p.out not in listed)
     (work / "hooks.py").write_text(HOOK, encoding="utf-8")
+    (work / "overrides").mkdir(exist_ok=True)
+    (work / "overrides" / "main.html").write_text(MAIN_HTML, encoding="utf-8")
+    (docs / "assets").mkdir(exist_ok=True)
+    (docs / "assets" / "ce.css").write_text(WIKI_CSS, encoding="utf-8")
     (work / "mkdocs.yml").write_text(mkdocs_config(nav, has_logo), encoding="utf-8")
     return warnings
 
