@@ -525,8 +525,8 @@ Design calls, all knobs in Settings under "Plex recordings":
   default; with it off, in-progress Plex recordings are listed but not
   playable until Plex finishes, and the switch machinery is skipped.) Owner confirmed 2026-12-01: the switch stays, on by default.
 - **Remove it** when all of these are true: the row is `in_plex` and trusted,
-  nobody has watched it for **10 minutes** (the existing `watched_recently`
-  idea), no on-demand run uses it, and the final file is stable. Then
+  nobody has watched it for **10 minutes** (a setting, default 10, owner
+  confirmed 2026-12-01; the existing `watched_recently` idea), no on-demand run uses it, and the final file is stable. Then
   `shutil.rmtree` of `{uid}/broadcast.ts` and the viewing copy, not the row.
   (Design call: delete at once, not after the two-day keep that
   CouchElephant's own handed-over recordings use, because here the final file
@@ -578,6 +578,7 @@ Settings page "Plex recordings", only shown when Plex is set (Mode 1 and 2):
 - Show Plex recordings in the list (default on).
 - Copy Plex recordings while they record (default on).
 - Most copies at once (default 2).
+- Remove a copy this many minutes after the last watch (default 10).
 - Keep a copy that was cancelled in Plex for N hours (default 24).
 - Look for already-finished Plex recordings (default on, once an hour).
 
