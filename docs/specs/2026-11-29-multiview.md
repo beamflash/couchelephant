@@ -61,8 +61,11 @@ The owner checked the designer's calls below. Each is settled unless marked.
 - **Smaller tiles get smaller video (720 / 540 / 360), measured first.** OK.
 - **Full screen keeps the others playing muted; full quality after 3 s.** OK.
 - **Cap of 4 tiles on Apple TV until the device test.** OK.
-- Still open: no background play (tiles stop at the Home screen), and the
-  "Resume your last multiview" offer.
+- **No background play:** the Home screen stops every tile and frees every
+  tuner. OK, kept simple for now.
+- **Resume your last multiview** offered from the menu, never started by
+  itself. OK.
+- All designer's calls are now checked. Next: the plan.
 
 ## Goals
 
