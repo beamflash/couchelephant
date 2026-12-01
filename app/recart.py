@@ -11,6 +11,7 @@ import functools
 import io
 import logging
 import os
+import re
 import threading
 import time
 import zlib
@@ -365,6 +366,20 @@ def start(interval: float = 60) -> None:
 
 def stop() -> None:
     _stop.set()
+
+
+_LOCAL_ART = re.compile(r"^/api/tv/art/sd/[A-Za-z0-9]{1,32}$")
+
+
+def shown(base: str, *urls) -> str:
+    """What a client is handed for a picture: a public https address, or one of
+    this server's own kept pictures as a full address, made the way a
+    recording's picture address is. Never any other link."""
+    got = best(*urls)
+    if got:
+        return got
+    mine = next((u for u in urls if isinstance(u, str) and _LOCAL_ART.match(u)), "")
+    return base + mine if mine else ""
 
 
 def art_url(base: str, key: str) -> str:

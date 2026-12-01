@@ -365,3 +365,28 @@ def test_one_bad_lineup_map_skips_that_lineup_only(srv):
 def test_the_username_is_masked_in_sd_messages():
     c = sd_client.SdClient("someone", sd_client.sha1_of("x"), "http://127.0.0.1:9")
     assert "someone" not in c._mask("Account someone is locked")
+
+
+# ----- the apps show SD pictures too
+
+def test_the_program_payload_carries_the_sd_art_path(srv, client, no_plex):
+    sid = _source(srv)
+    _tuner()
+    assert _run(sid)[0]
+    a = db.one("SELECT id FROM airings WHERE program_guid = ? ORDER BY begins_at",
+               ("sd:" + fake_sd.PROGRAM_ID,))
+    got = client.get("/api/tv/program", params={"airing_id": a["id"]}).json()
+    assert got["program"]["art"] == f"http://testserver/api/tv/art/sd/{fake_sd.PROGRAM_ID}"
+    assert client.get(got["program"]["art"].replace("http://testserver", "")).content == fake_sd.PNG
+
+
+def test_only_our_own_picture_paths_pass_besides_https():
+    from app import recart
+    base = "http://testserver"
+    assert recart.shown(base, None, "/api/tv/art/sd/EP000000010001") == \
+        base + "/api/tv/art/sd/EP000000010001"
+    assert recart.shown(base, "https://img.example/a.jpg") == "https://img.example/a.jpg"
+    for bad in ("http://img.example/a.jpg", "/api/tv/art/sd/../../x", "/other/path",
+                "//evil.example/api/tv/art/sd/X", "/api/tv/art/sd/a b"):
+        assert recart.shown(base, bad) == ""
+    assert recart.best("/api/tv/art/sd/EP000000010001") == "", "fetch paths stay https only"
