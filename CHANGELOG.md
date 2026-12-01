@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.53 - 2026-12-01
+
+The end of Mode 3: CouchElephant is a complete DVR with or without Plex.
+1.5.50 to 1.5.53 together add running with no Plex, XMLTV guides, IPTV
+playlists as tuners, mixed Plex houses and the CouchElephant library.
+Schedules Direct is built and stays switched off until Schedules Direct
+approves CouchElephant.
+
+### Changed
+
+- **The apps follow the server.** With no Plex, the Apple TV, iPhone and iPad
+  apps show no Plex words, and "No guide" channels show in the guide and play
+  live. A Plex house sees no change.
+- **No stream login on a command line.** Playlist streams are read by
+  CouchElephant and passed to ffmpeg, so a link's login or token never shows
+  in a process list.
+- **A backup without secrets has none.** With "Include the secrets" off, the
+  database copy in a backup no longer holds playlist, guide or account logins.
+- Source and guide settings answer only at home, like the other admin pages.
+- Each playlist header value is hidden in reports on its own.
+- Release notes no longer say the Mac download is unsigned when it is signed.
+
 ## 1.5.52 - 2026-11-30
 
 ### Added
