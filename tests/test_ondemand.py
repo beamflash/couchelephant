@@ -176,7 +176,9 @@ def test_a_run_far_ahead_of_its_viewer_is_paused_and_goes_on_when_he_catches_up(
     assert TestClient(app).get(f"/hls/{rec['uid']}/seg00010.ts").status_code == 200
     run = ondemand._runs[rec["uid"]][0]
     end = time.time() + 15
-    while not run.paused and time.time() < end:
+    # A stopped process still finishing a disk write reads "D" for a moment
+    # before it reads "T", so wait for the state too, not just the flag.
+    while not (run.paused and _state(run.proc.pid) == "T") and time.time() < end:
         time.sleep(0.1)
     assert run.paused and _state(run.proc.pid) == "T"
     ahead = run.progress()
