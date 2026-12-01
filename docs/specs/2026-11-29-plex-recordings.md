@@ -182,11 +182,13 @@ one, so every list, delete, resume and Skip ad route already works.
   `in_plex` once the final file is known and playable. `in_plex` already means
   "plays from the file in the Plex folder", and `recorder.ensure_view(rec,
   rec["plex_path"])` already handles it.
-- The list mark: a small pill "Plex" on the card, drawn on web and in the
-  Apple apps where `recorded_by` is `plex`. The locked "Plex is recording"
-  card on the home page becomes a normal card with a "Recording" badge that
-  plays. (Design call: the Apple apps ship the mark in the same release, as
-  the server sends `recorded_by` already.)
+- No new list mark (owner decision, 2026-12-01). In Mode 1 every listed
+  recording is Plex's, so a "Plex" pill would sit on every card and say
+  nothing. The existing "In Plex" pill stays as it is: it marks a Mode 2
+  recording CouchElephant made and moved into Plex. The locked "Plex is
+  recording" card on the home page becomes a normal card with a "Recording"
+  badge that plays. The Apple apps ship in the same release, for playback of
+  in-progress Plex recordings and the switch banner.
 
 ### Finding Plex recordings
 
