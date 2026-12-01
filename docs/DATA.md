@@ -180,6 +180,35 @@ nobody follows any more.
 Rebuilt rather than exported. The sources are asked again on the next sync, the
 same way the guide rebuilds from Plex.
 
+## Guide sources, playlists and channels
+
+Added with Mode 3, so a house can run with no Plex. All of it is rebuilt from
+your sources except what you chose.
+
+| Table | What it holds |
+| --- | --- |
+| `guide_sources` | Where a guide comes from. `kind` is `plex`, `xmltv` or `sd`; `settings` is that kind's own JSON (an XMLTV `location`, `hours` and `offset_hours`; an SD login and lineups); `enabled`, `last_ok_at`, `last_error`, `next_run_at`. A Plex house has one `plex` row. The location and the SD login are secrets |
+| `guide_channels` | The channels a source lists: `source_id`, `ext_id`, `name`, `callsign`, `number_hint`, `logo_url`, and `lineup_id` (SD). A tuner channel links to at most one |
+| `playlists` | An M3U playlist, which is a tuner: `location` (a secret), `hours`, `max_streams`, `user_agent`, `headers` (JSON, a secret), `number_start`, `number_from_name`, `enabled`, `last_ok_at`, `last_error` |
+| `playlist_channels` | One entry of a playlist: `ext_key`, `name`, `tvg_id`, `tvg_name`, `group_title`, `logo_url`, `url` (a secret), `number`, the given `vcn`, `user_number` (your own), `number_clash`, `enabled`. A playlist of more than 500 entries starts with `enabled = 0` |
+| `sd_days` | Schedules Direct: the md5 of each station-day held, so an unchanged one is not fetched again |
+| `sd_programs` | Schedules Direct: the md5 of each program held, and `picture_due` |
+| `sd_images` | Schedules Direct: the picture files kept on this server |
+
+New columns on existing tables:
+
+| Column | Meaning |
+| --- | --- |
+| `programs.source_id` | The guide source a programme came from. Null is Plex |
+| `channels.guide_source_id` | The same, for a channel |
+| `channels.guide_channel_id`, `guide_link_by` | The guide channel it is linked to, and which rule or `user` linked it. `user` also covers a chosen No guide |
+| `channels.user_number`, `hidden`, `prefer` | What you set in Settings, Channels: your number, hidden from the guide, and which tuner kind goes first (`hdhr`, `iptv` or empty) |
+| `channels.made_by` | `m3u` when a playlist made the row |
+| `playlist_channels.user_number` | Your number for an entry. It lives on the entry so it survives the channel row moving |
+| `recordings.library_path`, `filed_at` | Where a finished recording was filed in the library folder, and when |
+| `recordings.watched_through_at` | When a recording was watched to the end |
+| `passes.keep`, `keep_n` | The keep rule: `all`, `last_n` or `days_after_watched`, and N |
+
 ## What is not covered
 
 Recordings themselves. Those are files in your Plex library, and Plex owns

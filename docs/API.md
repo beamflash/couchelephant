@@ -32,6 +32,13 @@ export/import. See [AUTH.md](AUTH.md).
 
 `POST /api/record` refuses while preview mode is on, and says so.
 
+`POST /api/record/manual` records a channel from one time to another, for a
+channel with no guide. Form fields `vcn`, `starts_at`, `stops_at` (moments) and
+`title`. It refuses while preview mode is on, for a start more than 30 days
+ahead, for a span over 12 hours, for a time already gone, and for a channel
+Plex guides. `409` when the same booking exists.
+
+
 When CouchElephant records one broadcast itself (`POST /api/record` with
 `recorder=couchelephant` on a one-shot choice, and `POST /api/tv/record` with
 `scope=one`), the answer can carry `warning`: a sentence saying the Plex folder
@@ -60,6 +67,44 @@ other than `one` on a series pass, answers `400`.
 | | |
 | --- | --- |
 | `POST /api/channels-preview` | What the choice would cost, before it is saved. `channels_per_game` (`preferred` or `any`), then either `rule_id` (a pass that exists) or `kind` with `team_id` or `team`, or `kind` `smart` with `filter`; optional `networks` and `channels` (JSON lists). Answers `recordings` and `recordings_one` over the next `days` (30), `peak` and `peak_one` (the most at once), `tuners` (the tuner count, or null when it cannot be asked), `over_tuners`, and `message`, a sentence to show |
+
+## Guide sources, playlists and channels
+
+All of these need an administrator. A failure is `{ok: false, error}`.
+
+| | |
+| --- | --- |
+| `GET /api/guide-sources` | Every guide source |
+| `POST /api/guide-sources` | Add one. `kind` is `xmltv` (the default; with `name`, `location`, `hours` 1 to 168, `offset_hours` -24 to 24). The guide is read first, and a guide that cannot be read is not saved. `kind=sd` (with `username`, `password`) is refused: **Schedules Direct is off in this version** |
+| `POST /api/guide-sources/{id}` | Change `name`, `enabled`, and for XMLTV `hours`, `offset_hours`, `location` (blank keeps the one held). Plex cannot be turned off here |
+| `POST /api/guide-sources/{id}/refresh` | Read it now. `409` while another read runs |
+| `GET /api/guide-sources/{id}/remove-preview` | What removing it would take with it |
+| `DELETE /api/guide-sources/{id}` | Remove it. Needs `confirm=1`. A recording on the air is not stopped, and finished ones stay |
+| `GET /api/guide-channels` | Guide channels a tuner channel can link to. `q`, `limit` |
+| `GET /api/channels` | Channels with their number, hidden, preferred kind, clash and guide link. `q`, `limit` (up to 500), `offset` |
+| `POST /api/channels/{vcn}` | `number` (like 7 or 7.1), `hidden`, `favorite`, `prefer` (`hdhr`, `iptv` or empty), `guide_channel_id` (an id, `none` for No guide, blank for automatic) |
+| `POST /api/prefer-kind` | `kind`: which tuner kind goes first when two carry a channel |
+| `GET /api/playlists` | Every playlist. Never a stream link |
+| `POST /api/playlists` | Add one: `name`, `location`, `hours` (1 to 168, 24), `max_streams` (1 to 16, 1), `user_agent`, `headers`, `number_start`, `number_from_name`. It is read first; answers `entries` and `big` (more than 500 entries: every channel starts off) |
+| `POST /api/playlists/{id}` | Change any of those, and `enabled`. A new `location` is tried first, and nothing is saved if it fails. `clear_headers` drops the headers |
+| `POST /api/playlists/{id}/refresh` | Read it now |
+| `GET /api/playlists/{id}/groups` | The groups with their counts. With `group` (blank for none) and `q`, the channels in one, up to 200 |
+| `POST /api/playlists/{id}/groups` | Turn a `group`, or one `entry`, on or off with `enabled`. Numbers are given again |
+| `GET /api/playlists/{id}/remove-preview` and `DELETE /api/playlists/{id}` | As for a guide source. Needs `confirm=1` |
+| `GET /api/tv/art/sd/{program_id}` | A Schedules Direct picture kept on this server. `404` when there is none |
+
+### Schedules Direct (off in this version)
+
+While `SD_ENABLED` is false in `app/guides/sd.py`, each of these answers
+`{ok: false, error: "Schedules Direct is not available in this version. Use XMLTV."}`.
+
+| | |
+| --- | --- |
+| `POST /api/sd/signin` | `username`, `password`. Replace a stopped login. The old stop lifts only after the new login works |
+| `GET /api/sd/lineups` | The lineups on the account and their slots |
+| `POST /api/sd/headends` | `country` (three letters), `postal`. Lineups found there. Cached ten minutes |
+| `PUT /api/sd/lineups/{lineup_id}` | Add a lineup. Up to 4 lineups, 6 adds a day |
+| `DELETE /api/sd/lineups/{lineup_id}` | Remove a lineup |
 
 ## Television clients and live viewing
 

@@ -263,3 +263,76 @@ def test_prepare_gives_the_wiki_the_site_top_bar(tmp_path):
     for part in ('href="/site.css"', "/brand/wordmark.png", 'href="/wiki/"', "partials/search.html"):
         assert part in main
     assert (tmp_path / "work" / "docs" / "assets" / "ce.css").is_file()
+
+
+# ---- The real wiki: the Mode 3 pages ----
+import re  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+WIKI_DIR = Path(os.environ.get("CE_WIKI_DIR") or
+                Path(__file__).resolve().parents[2] / "ce-wiki-pages")
+STATEMENT = ("The server is free and complete. Every feature works from its own web pages "
+             "with no app. The apps are optional viewers.")
+MODE3_PAGES = ["Set-up-without-Plex", "Schedules-Direct", "XMLTV-guides",
+               "IPTV-playlists", "Threadfin-and-Dispatcharr"]
+real_wiki = pytest.mark.skipif(not (WIKI_DIR / "Home.md").is_file(),
+                               reason="the wiki clone is not beside this repo")
+EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️]")
+# An address that could be real: an IPv4 that is not an example range, or a
+# link whose host is not example.*, localhost, or a name this project owns.
+IPV4 = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
+URL = re.compile(r"https?://([A-Za-z0-9.-]+)")
+OK_HOSTS = ("example.com", "example.org", "example.net", "your-computer", "localhost",
+            "couchelephant.app", "github.com", "ghcr.io", "hub.docker.com", "schedulesdirect.org",
+            "www.schedulesdirect.org", "json.schedulesdirect.org", "plex.tv", "app.plex.tv",
+            "www.plex.tv", "discord.com", "docs.docker.com", "apps.apple.com")
+
+
+def wiki_text(name):
+    return (WIKI_DIR / f"{name}.md").read_text(encoding="utf-8")
+
+
+@real_wiki
+@pytest.mark.parametrize("name", MODE3_PAGES)
+def test_mode3_page_is_in_the_sidebar_and_builds(tmp_path, name):
+    assert (WIKI_DIR / f"{name}.md").is_file()
+    assert f"|{name}]]" in wiki_text("_Sidebar") or f"[[{name}]]" in wiki_text("_Sidebar")
+    warns = wb.prepare(WIKI_DIR, tmp_path / "work")
+    assert warns == []
+    page = next(p for p in wb.read_pages(WIKI_DIR) if p.name == name)
+    assert (tmp_path / "work" / "docs" / page.out).is_file()
+    assert f": {page.out}" in (tmp_path / "work" / "mkdocs.yml").read_text()
+
+
+@real_wiki
+def test_wiki_pages_have_no_em_dash_and_no_emoji():
+    for f in WIKI_DIR.glob("*.md"):
+        text = f.read_text(encoding="utf-8")
+        assert "—" not in text, f.name
+        assert not EMOJI.search(text), f.name
+
+
+@real_wiki
+def test_wiki_examples_are_not_real_addresses():
+    for f in WIKI_DIR.glob("*.md"):
+        text = f.read_text(encoding="utf-8")
+        for m in IPV4.finditer(text):
+            parts = [int(x) for x in m.groups()]
+            # 192.168.1.20 style is how the install page already writes a LAN
+            # address; a public-looking one is not allowed.
+            assert parts[0] in (10, 127, 192) or parts[:2] == [172, 16], (f.name, m.group(0))
+        for m in URL.finditer(text):
+            host = m.group(1).rstrip(".")
+            if IPV4.fullmatch(host):
+                continue            # checked above
+            assert host.endswith(OK_HOSTS) or host.endswith(".example.com"), (f.name, host)
+
+
+@real_wiki
+def test_home_says_the_plain_statement():
+    assert STATEMENT in " ".join(wiki_text("Home").split())
+
+
+def test_site_says_the_plain_statement_once():
+    site = (Path(__file__).resolve().parents[1] / "site" / "index.html").read_text(encoding="utf-8")
+    assert " ".join(site.split()).count(STATEMENT) == 1
