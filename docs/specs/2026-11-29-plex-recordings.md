@@ -477,7 +477,7 @@ stays, and:
   the in-progress recording (a cancel): the grab leaves the list. The row stays
   playable from the copy for **24 hours**, marked "Plex cancelled this", then is
   removed. (Design call: a person who was watching should not lose the
-  scene mid-playback. 24 hours is a knob.)
+  scene mid-playback. 24 hours is a setting; owner confirmed 2026-12-01.)
 - **The user deletes it in CouchElephant.** A setting, "Deleting a Plex
   recording also deletes it in Plex", decides what Delete does (owner decision,
   2026-12-01):
