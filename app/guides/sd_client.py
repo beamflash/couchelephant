@@ -324,8 +324,12 @@ class SdClient:
                 with httpx.Client(timeout=TIMEOUT, follow_redirects=True) as c:
                     resp = c.get(uri, headers={"User-Agent": f"CouchElephant/{VERSION}"})
             except httpx.HTTPError as e:
-                raise self._fail(3000, f"Could not fetch the picture ({type(e).__name__}).") from None
+                # Another host's trouble is not SD's: no wait is saved.
+                raise SdError(0, f"Could not fetch the picture ({type(e).__name__}).",
+                              "show") from None
             if resp.status_code != 200:
-                raise self._fail(5000, f"The picture answered HTTP {resp.status_code}.")
-            return self._read(resp, True)
+                raise SdError(5000, f"The picture answered HTTP {resp.status_code}.", "show")
+            if "image" not in resp.headers.get("content-type", "image"):
+                raise SdError(0, "The picture address did not give a picture.", "show")
+            return resp.content
         return self._call("GET", "/image/" + uri.lstrip("/"), want_bytes=True)

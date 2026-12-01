@@ -335,7 +335,7 @@ def test_a_full_image_url_is_fetched_directly_without_the_token(srv):
                for r in state.requests)
 
 
-def test_two_threads_ask_for_one_token(srv):
+def test_six_threads_ask_for_one_token(srv):
     import threading
     base, state = srv
     out = []
@@ -449,3 +449,21 @@ def test_headends_arguments_are_url_encoded(srv):
     _client(base).headends("USA", "A1A 1A&x=1")
     q = next(r["query"] for r in state.requests if r["path"] == "/headends")
     assert " " not in q and "&x=1" not in q
+
+
+def test_a_dead_image_host_never_blocks_the_sd_calls(srv):
+    base, state = srv
+    c = _client(base)
+    with pytest.raises(SdError) as e:
+        c.image("http://127.0.0.1:9/pic.png")
+    assert e.value.action == "show"
+    # A host that answers with something that is not a picture, or an error.
+    with pytest.raises(SdError) as e:
+        c.image(base + "/lineups")
+    assert e.value.action == "show"
+    for k in ("sd_backoff_until", "sd_images_until", "sd_stop_for"):
+        assert float(db.get_setting(k, "0") or 0) == 0 if k.endswith("until") else \
+            not db.get_setting(k, "")
+    n = len(state.requests)
+    assert c.schedules([fake_sd.STATION])
+    assert len(state.requests) > n
