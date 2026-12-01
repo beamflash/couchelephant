@@ -521,8 +521,8 @@ stays, and:
   watching it in CouchElephant). If Plex's `lastViewedAt` is newer than
   `watched_at` here and the position differs by 5 seconds or more, take
   Plex's. This also applies to the final-file recordings found by the
-  slow scan. (Design call: newest watch wins, no merge. The 5 second
-  threshold matches `send_positions`.)
+  slow scan. (Newest watch wins, no merge; owner confirmed 2026-12-01. The
+  5 second threshold matches `send_positions`.)
 - A recording already played to the end in Plex shows as watched here (the
   list's existing "watched" mark), by the same read.
 
