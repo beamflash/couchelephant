@@ -19,3 +19,15 @@ setup. Not designed yet; brainstorm with the owner first.
   Threadfin setup before launch; the emulator test covers the code path.
 - **Record by time in the apps.** The server records a "No guide" channel by
   time (web page). The Apple apps can only watch such a channel live.
+
+## Next release, ride along (owner, 2026-12-01)
+
+Ship with the next real change, not on their own:
+
+- **US spelling everywhere.** The owner agreed: "Behaviour", "programme",
+  "colour", "licence", "catalogue" and the like become US spelling in the web
+  pages (`app/templates`, `app/static`), the README, `docs/`, the wiki and the
+  site. Keep the settings tab key `behaviour` in URLs working, change only
+  the label. Add a test that fails on UK spellings in shipped text.
+- **Notice fix 8fe88a4** is on main but not released: a house with no Plex is
+  not told that Plex could not find a recording's title.
