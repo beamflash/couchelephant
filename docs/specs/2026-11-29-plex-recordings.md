@@ -523,7 +523,7 @@ Design calls, all knobs in Settings under "Plex recordings":
   moved at the end. (Design call: copying always costs I/O and disk during
   recordings. A knob "Copy Plex recordings while they record" is on by
   default; with it off, in-progress Plex recordings are listed but not
-  playable until Plex finishes, and the switch machinery is skipped.)
+  playable until Plex finishes, and the switch machinery is skipped.) Owner confirmed 2026-12-01: the switch stays, on by default.
 - **Remove it** when all of these are true: the row is `in_plex` and trusted,
   nobody has watched it for **10 minutes** (the existing `watched_recently`
   idea), no on-demand run uses it, and the final file is stable. Then
