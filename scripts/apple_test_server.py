@@ -108,8 +108,12 @@ def _xmltv_guide():
             continue
         body += fx.channel(f"{call}.test", call)
         for h in range(-1, 24):
+            # 5.1 carries one series, so a test can follow it ("Record every episode").
+            series = vcn == "5.1"
             body += fx.programme(f"{call}.test", now + h * 3600, now + (h + 1) * 3600,
-                                 f"Hour {h % 24:02d} on {call}",
+                                 "Test Series" if series else f"Hour {h % 24:02d} on {call}",
+                                 sub=f"Episode {h % 24 + 1}" if series else None,
+                                 dd=f"EP0000{h % 24 + 10:04d}" if series else None,
                                  desc="A show from the test guide.")
     path = os.path.join(SCRATCH, "noplex-guide.xml")
     fx.write(path, body)
