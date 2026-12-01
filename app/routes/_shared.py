@@ -9,7 +9,7 @@ import zoneinfo
 from fastapi.templating import Jinja2Templates
 
 from .. import auth, cf_access, db, guides, health, passes, recorder, tunerbox
-from ..guides import plex_set_up
+from ..guides import plex_set_up, sd
 from ..plex import Plex
 from ..version import VERSION
 
@@ -203,6 +203,8 @@ def page(request, name, **ctx):
     ctx.setdefault("settings", db.all_settings())
     # Plex words on a page follow this, so a house with no Plex never reads one.
     ctx.setdefault("plex", plex_set_up())
+    # The SD choice in setup and Settings only renders while SD is on.
+    ctx.setdefault("sd_enabled", sd.SD_ENABLED)
     ctx.setdefault("configured", house_configured())
     ctx.setdefault("last_sync", db.one("SELECT * FROM sync_log ORDER BY id DESC LIMIT 1"))
     # Rendered into the header on every page, so a problem with Plex is visible

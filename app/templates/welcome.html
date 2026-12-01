@@ -157,6 +157,8 @@
 
     <div class="setblock" id="nstep2" hidden>
       <h3>2. Guide</h3>
+      {# Task 23 puts the Schedules Direct choice here. Off, nothing renders. #}
+      {% if sd_enabled %}<div id="sdchoice" hidden></div>{% endif %}
       <div class="field">
         <label for="ngname">Name</label>
         <input id="ngname" value="My guide">

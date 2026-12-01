@@ -36,7 +36,7 @@ from .. import (
     tuner,
     tunerbox,
 )
-from ..guides import linking, plex_set_up, xmltv
+from ..guides import linking, plex_set_up, sd, xmltv
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
 from .tv import device_for
@@ -417,6 +417,8 @@ def guide_source_add(request: Request, kind: str = Form("xmltv"), name: str = Fo
                      offset_hours: str = Form("")):
     if (no := _admin_only(request)):
         return no
+    if kind == "sd" and not sd.SD_ENABLED:
+        return _no(sd.NOT_AVAILABLE)
     if kind != "xmltv":
         return _no("Only XMLTV guides can be added here.")
     try:
