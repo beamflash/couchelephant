@@ -257,7 +257,7 @@ async def _away_gate(request: Request, call_next):
     if not exposure.away_on() or exposure.is_home(request):
         return await call_next(request)
     if _out_never(path):
-        return PlainTextResponse("Not found", status_code=404)
+        return _not_found(request)
     # A request with no Host has no business here (HTTP/1.0, a probe), and
     # the redirect to HTTPS has nothing to go on.
     if not (request.headers.get("host") or "").strip():

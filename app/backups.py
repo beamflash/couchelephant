@@ -155,16 +155,21 @@ def _consistent_copy(path, strip=False):
     buf = io.BytesIO()
     try:
         tmp = path + f".snap{os.getpid()}"
-        dst = sqlite3.connect(tmp)
         try:
-            src.backup(dst)
+            dst = sqlite3.connect(tmp)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+            if strip:
+                _strip_secrets(tmp)
+            with open(tmp, "rb") as f:
+                buf.write(f.read())
         finally:
-            dst.close()
-        if strip:
-            _strip_secrets(tmp)
-        with open(tmp, "rb") as f:
-            buf.write(f.read())
-        os.unlink(tmp)
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
     finally:
         src.close()
     return buf.getvalue()

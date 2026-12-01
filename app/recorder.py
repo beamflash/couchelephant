@@ -640,6 +640,7 @@ class Capture(threading.Thread):
         last = [time.monotonic()]
         opened = [False]
         done = threading.Event()
+        pump_thread = feeder = None
         if feed:
             feeder = streamfeed.Feeder(*feed, stop=done, read_timeout=NO_DATA_SECONDS)
 
@@ -648,7 +649,8 @@ class Capture(threading.Thread):
                     proc.stdin.write(chunk)
                     proc.stdin.flush()
                 try:
-                    feeder.run(sink)
+                    with streamfeed.quiet_http():
+                        feeder.run(sink)
                 except Exception as e:
                     # Never the address: _why names the kind of failure only.
                     if not (done.is_set() or self._halt.is_set() or isinstance(e, OSError)):
@@ -658,7 +660,8 @@ class Capture(threading.Thread):
                         proc.stdin.close()
                     except OSError:
                         pass
-            threading.Thread(target=pump, daemon=True, name="ce-capture-feed").start()
+            pump_thread = threading.Thread(target=pump, daemon=True, name="ce-capture-feed")
+            pump_thread.start()
 
         def read_stderr():
             # Only to learn the input opened. What it says can carry the
@@ -698,6 +701,11 @@ class Capture(threading.Thread):
             if proc.poll() is None:
                 proc.kill()
             rc = proc.wait()
+            if feeder:
+                # Its connection is gone before we return: a provider that
+                # allows one must not see a second while the first lingers.
+                feeder.close()
+                pump_thread.join(timeout=5)
             err.join(timeout=2)
             proc.stdout.close()
             proc.stderr.close()

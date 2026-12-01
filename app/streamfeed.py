@@ -4,24 +4,37 @@ machine can read that). ffmpeg gets the bytes on its stdin.
 
 A plain stream is passed through as it comes. An HLS playlist is followed
 here: the best variant, then each new segment, in order."""
+import contextlib
 import logging
 import re
+import socket
 import threading
 from urllib.parse import urljoin, urlsplit
 
 import httpx
 
 from . import playlist
-
-# httpx logs every request's whole address at INFO, and a playlist's address
-# is a secret. These two stay at warnings and worse.
-for _name in ("httpx", "httpcore"):
-    logging.getLogger(_name).setLevel(logging.WARNING)
+from .guides import xmltv
 
 MAX_REDIRECTS = 3
 MAX_PLAYLIST = 2 * 1024 * 1024
 CHUNK = 64 * 1024
 _ATTR = re.compile(r'([A-Z0-9\-]+)=("[^"]*"|[^,]*)')
+
+
+@contextlib.contextmanager
+def quiet_http():
+    """httpx logs every request's whole address at INFO, and a playlist's
+    address is a secret. This thread's records are dropped while inside; the
+    loggers are shared with Plex and the tuners, so nobody else's are."""
+    quiet = xmltv._QuietHere()
+    for n in xmltv._HTTP_LOGGERS:
+        logging.getLogger(n).addFilter(quiet)
+    try:
+        yield
+    finally:
+        for n in xmltv._HTTP_LOGGERS:
+            logging.getLogger(n).removeFilter(quiet)
 
 
 class Unsupported(Exception):
@@ -42,6 +55,24 @@ class Feeder:
         self.url, self.ua, self.headers = url, user_agent, headers
         self.location, self.stop = location, stop
         self.timeout = httpx.Timeout(10, read=read_timeout)
+        self._cl = None
+        self._sock = None
+
+    def close(self):
+        """From another thread: cuts the connection, so run() ends now. A
+        blocked read is only woken by shutting the socket down."""
+        sock = self._sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        cl = self._cl
+        if cl is not None:
+            try:
+                cl.close()
+            except Exception:
+                pass
 
     def _headers_for(self, url) -> dict:
         h = {"User-Agent": self.ua}
@@ -61,11 +92,17 @@ class Feeder:
                 url = urljoin(str(r.url), r.headers["location"])
                 continue
             r.raise_for_status()
+            ns = r.extensions.get("network_stream")
+            self._sock = ns.get_extra_info("socket") if ns is not None else None
+            # Closed while we were still connecting: close() found no socket.
+            if self.stop.is_set():
+                raise OSError("stopped")
             return r
         raise ValueError("too many redirects")
 
-    def _text(self, cl, url) -> str:
-        import contextlib
+    def _text(self, cl, url) -> tuple[str, str]:
+        """(the playlist's text, its address after redirects): links inside it
+        are relative to where it really came from."""
         with contextlib.ExitStack() as stack:
             r = self._open(cl, url, stack)
             body = b""
@@ -73,13 +110,14 @@ class Feeder:
                 body += chunk
                 if len(body) > MAX_PLAYLIST:
                     raise ValueError("playlist too large")
-        return body.decode("utf-8", "replace")
+            final = str(r.url)
+        return body.decode("utf-8", "replace"), final
 
     def run(self, sink):
         """Feed sink(bytes) until the stream ends, stop is set, or sink raises."""
-        import contextlib
         with httpx.Client(timeout=self.timeout, trust_env=False) as cl, \
                 contextlib.ExitStack() as stack:
+            self._cl = cl
             r = self._open(cl, self.url, stack)
             first = True
             chunks = r.iter_bytes(CHUNK)
@@ -120,7 +158,7 @@ class Feeder:
             if not best:
                 raise ValueError("no variant")
             url = urljoin(url, best)
-            text = self._text(cl, url)
+            text, url = self._text(cl, url)
         last, init, first = -1, None, True
         while not self.stop.is_set():
             segs, seq, target, ended, mapuri = [], 0, 6.0, False, None
@@ -131,6 +169,8 @@ class Feeder:
                     seq = int(line.split(":", 1)[1] or 0)
                 elif line.startswith("#EXT-X-TARGETDURATION:"):
                     target = float(line.split(":", 1)[1] or 6)
+                elif line.startswith("#EXT-X-DISCONTINUITY"):
+                    pass        # ffmpeg reads the break from the stream itself
                 elif line.startswith("#EXT-X-ENDLIST"):
                     ended = True
                 elif line.startswith("#EXT-X-KEY"):
@@ -144,6 +184,9 @@ class Feeder:
                     segs.append((seq, urljoin(url, line)))
                     seq += 1
                     pending = False
+            if segs and segs[-1][0] < last:
+                # The sequence went back: a new run, not a stall.
+                last, first = -1, True
             if first and not ended:
                 segs = segs[-3:]            # near the live edge
             if mapuri and mapuri != init and segs:
@@ -161,10 +204,9 @@ class Feeder:
                 return
             if self.stop.wait(max(1.0, target / 2)):
                 return
-            text = self._text(cl, url)
+            text, url = self._text(cl, url)
 
     def _copy(self, cl, url, sink):
-        import contextlib
         with contextlib.ExitStack() as stack:
             r = self._open(cl, url, stack)
             for chunk in r.iter_bytes(CHUNK):
