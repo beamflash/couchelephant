@@ -186,18 +186,40 @@ def test_every_documented_code_maps_to_an_action():
     assert set(ERROR_ACTIONS.values()) <= allowed
 
 
-def test_an_unknown_code_stops_for_the_run_and_shows_the_message(srv):
+def test_an_unknown_code_backs_off_a_day_and_shows_the_message(srv):
     base, state = srv
     c = _client(base)
     state.failures["/headends"] = [
-        {"response": "NEW_THING", "code": 8123, "message": "Something new."}, None]
+        {"response": "NEW_THING", "code": 8123, "message": "Something new."}, 1]
     with pytest.raises(SdError) as e:
         c.headends("USA", "66101")
-    assert (e.value.code, e.value.action, e.value.message) == (8123, "stop", "Something new.")
+    assert (e.value.code, e.value.action, e.value.message) == (8123, "backoff", "Something new.")
+    assert float(db.get_setting("sd_backoff_until")) - state.clock["t"] == 86400
     n = len(state.requests)
     with pytest.raises(SdError):
         c.headends("USA", "66101")
     assert len(state.requests) == n
+    state.clock["t"] += 86401
+    assert c.headends("USA", "66101")
+
+
+@pytest.mark.parametrize("code", [1001, 1003, 1012, 2055, 4000, 4002, 4003, 9999])
+def test_bug_class_codes_never_stop_for_good(srv, code):
+    base, state = srv
+    assert ERROR_ACTIONS[code] == "backoff"
+    state.fail(code=code, on="/headends", times=1)
+    with pytest.raises(SdError) as e:
+        _client(base).headends("USA", "66101")
+    assert e.value.action == "backoff" and e.value.message
+    assert db.get_setting("sd_stop_for", "") == ""
+    assert float(db.get_setting("sd_backoff_until")) - state.clock["t"] == 86400
+    # A changed login is not held back by it.
+    assert SdClient("u", sha1_of("other"), base).headends("USA", "66101")
+
+
+def test_only_the_account_codes_stop():
+    assert {c for c, a in ERROR_ACTIONS.items() if a == "stop"} == {
+        4001, 4005, 4007, 4008, 4011}
 
 
 def test_4009_and_4010_back_off_and_never_hammer(srv):

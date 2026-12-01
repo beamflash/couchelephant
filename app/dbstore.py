@@ -134,7 +134,15 @@ TRANSIENT_SETTINGS = frozenset(("backingstore_status",
                                 "recart_checked_at",
                                 # Marked here when the house is first set up and
                                 # again by db.init, so it never needs to travel.
-                                "setup_done"))
+                                "setup_done",
+                                # Schedules Direct's counter and waits belong to
+                                # this machine's own sign-ins and clock.
+                                "sd_token_requests_day", "sd_backoff_until",
+                                "sd_backoff_code", "sd_backoff_action",
+                                "sd_backoff_message", "sd_backoff_step",
+                                "sd_backoff_for", "sd_stop_for", "sd_stop_code",
+                                "sd_stop_message", "sd_images_until",
+                                "sd_images_code", "sd_images_message"))
 
 # What a restore must never bring back. These rebuild from Plex on the next
 # sync, and a stale copy is worse than an empty one.

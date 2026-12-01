@@ -28,6 +28,12 @@ IMAGE_LIMITS = (5002, 5003, 5004)
 WAITS = {"retry_30m": 30 * 60, "wait_15m": 15 * 60}
 
 
+# The documented account and application refusals. Only these hold until the
+# login or the app version changes.
+STOP_CODES = (4001, 4005, 4007, 4008, 4011)
+DAY_OFF: set[int] = set()
+
+
 def _table() -> dict[int, str]:
     t = {}
     # Offline, busy, read only, or "queued, try again".
@@ -38,9 +44,12 @@ def _table() -> dict[int, str]:
     for c in (4006, 1004, 1010):
         t[c] = "new_token"
     # Account or client trouble that waiting will not fix.
-    for c in (4001, 4002, 4003, 4005, 4007, 4008, 4011, 4000, 1001, 1003, 1005,
-              1007, 1008, 1011, 1012, 2055, 9999):
+    for c in STOP_CODES:
         t[c] = "stop"
+    # Our own mistakes and odd answers: a day off, never a permanent stop.
+    for c in (4002, 4003, 4000, 1001, 1003, 1005, 1007, 1008, 1011, 1012, 2055, 9999):
+        t[c] = "backoff"
+        DAY_OFF.add(c)
     # Too many logins, IPs, or image grabs: a long wait that grows.
     for c in (4009, 4010, 1050):
         t[c] = "backoff"
@@ -56,8 +65,8 @@ def _table() -> dict[int, str]:
 
 
 ERROR_ACTIONS = _table()
-# Anything not in the table stops this run and shows SD's own message.
-UNKNOWN_ACTION = "stop"
+# Anything not in the table backs off a day and shows SD's own message.
+UNKNOWN_ACTION = "backoff"
 
 
 class SdError(Exception):
@@ -128,7 +137,9 @@ class SdClient:
         if db.get_setting("sd_stop_for", "") == self._fingerprint():
             raise SdError(int(_setting_float("sd_stop_code")),
                           db.get_setting("sd_stop_message", "") or "", "stop")
-        if _now() < _setting_float("sd_backoff_until"):
+        held_for = db.get_setting("sd_backoff_for", "")
+        if _now() < _setting_float("sd_backoff_until") and \
+                held_for in ("", self._fingerprint()):
             raise SdError(int(_setting_float("sd_backoff_code")),
                           db.get_setting("sd_backoff_message", "") or "",
                           db.get_setting("sd_backoff_action", "backoff") or "backoff")
@@ -153,7 +164,11 @@ class SdClient:
             db.set_setting("sd_images_code", code)
             db.set_setting("sd_images_message", err.message)
         elif action in WAITS or action == "backoff":
-            if action == "backoff":
+            flat = action == "backoff" and (code in DAY_OFF or code not in ERROR_ACTIONS)
+            db.set_setting("sd_backoff_for", self._fingerprint() if flat else "")
+            if flat:
+                wait = 86400
+            elif action == "backoff":
                 step = _setting_float("sd_backoff_step") or BACKOFF_FIRST / 2
                 step = min(step * 2, BACKOFF_MAX)
                 db.set_setting("sd_backoff_step", int(step))
