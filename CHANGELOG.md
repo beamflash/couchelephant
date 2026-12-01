@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.51 - 2026-11-30
+
+### Added
+
+- **Playlists (M3U) as tuners.** Add an IPTV playlist by link or file, with its own user agent, headers and stream limit. Its channels join the guide, can be watched live and recorded, and get numbers from the playlist (tvg-chno, channel-number, or the name when you turn that on), else from 1000 up. A number another channel already uses gets the next free one and a clash mark. A big playlist (over 500 channels) starts with every group off.
+- **Playlist recordings through ffmpeg.** A stream that cannot be copied as is gets one retry with its sound re-encoded. A dead stream is retried with growing waits, so a provider is never hammered.
+- **Settings, Playlists and Channels.** Add, edit, refresh, turn off and remove playlists, turn groups and channels on or off, set a channel's number, and choose which tuner kind wins when an antenna channel and a playlist channel carry the same show.
+- **Mixed houses.** A Plex house can add an XMLTV guide or a playlist. Plex channels stay with Plex. Linking a Plex channel to another guide by hand moves its bookings to CouchElephant, and a notice says how many moved.
+- **"No guide" channels.** A channel with no guide shows a "No guide" row, plays live, and can be recorded by time.
+
+### Changed
+
+- A game carried by both an antenna channel and a playlist channel is booked once.
+- Playlist addresses, headers and stream links are never shown in replies, logs, notices or reports. A playlist entry can only name a web stream (http, https, rtmp, rtsp, udp), never a file on the server.
+- Overtime counts only antenna tuners when it gives one back to Plex.
+
 ## 1.5.50 - 2026-11-30
 
 ### Added

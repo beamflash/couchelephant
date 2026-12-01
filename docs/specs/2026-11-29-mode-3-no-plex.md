@@ -323,6 +323,40 @@ Testing is never cut (launch spec).
 - Privacy test: a report built from a house with a playlist URL that holds a
   username and password contains neither.
 
+### Real test results, Phase 3 (2026-11-30, build d184b58)
+
+A throwaway CouchElephant container on sirtoolio (no Plex, port 8793), the
+owner's HDHomeRun FLEX 4K at 172.25.1.106 (all 4 tuners idle, nothing due in
+Plex or CouchElephant for 3 hours), a Threadfin container
+(fyb3roptik/threadfin, 2025-09 build, PMS mode, 2 tuners) and a LAN test-stream
+server (three live ffmpeg test patterns, H.264 720p and AAC, as an M3U
+playlist, plus an XMLTV file for the three test channels and Flex 4.1). The
+XMLTV was made locally in the shape of a public sample, not downloaded.
+
+- Welcome, No Plex, driven in a real browser: the Flex added by address, the
+  Threadfin box by address, the playlist, the XMLTV guide, finish. It landed on
+  the guide. Discovery found nothing on its own, as expected from a Docker
+  bridge network.
+- Linking: playlist channels 801 to 803 by tvg-id, Flex 4.1 by number,
+  Threadfin's "id-0" to "id-2" by name. Threadfin numbers its channels "id-N"
+  when it has no channel map, and CouchElephant kept them as given.
+- Two recordings at once: playlist 801 and Flex 4.1 (the Flex showed tuner2 on
+  4.1). After 3 minutes, 80 MB and 219 MB.
+- Stop one mid-recording: cancelling 801 removed it and its folder, and its
+  capture ffmpeg ended. The Flex recording kept writing (4.5 MB in 5 s).
+- The Flex recording finished, filed into the library as
+  `WDAF-DT Show 0/Season 2026/WDAF-DT Show 0 - 2026-11-30.ts` (1.26 GB,
+  MPEG-2 1280x720, AC-3 5.1 and stereo), and played back over HLS (master,
+  index and a segment all 200).
+- Threadfin: the real container streamed to no client at all, plain curl
+  included, with buffer "-", "threadfin" and "ffmpeg", across restarts. Its log
+  stops at "Create virtual filesystem". This looks like a Threadfin setup or
+  build problem, not CouchElephant. CouchElephant handled the dead box well:
+  the recording showed "The tuner stream stopped: it timed out", backed off,
+  and cancelled cleanly. The Threadfin path is covered by the Threadfin-shaped
+  emulator in `tests/test_e2e_playlist.py` only. Try again with a known-good
+  Threadfin setup before launch.
+
 ## Build order (for the plan)
 
 1. Guide-source layer, Plex as its first kind (no behavior change, full suite
