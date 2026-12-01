@@ -1103,6 +1103,8 @@ def book(airing, source: str = "manual", pass_id: int | None = None,
              airing["begins_at"] - lead,
              airing["ends_at"] + trail, source, pass_id, pass_uid, now, now))
         rec_id = cur.lastrowid
+    if str(airing["program_guid"] or "").startswith("sd:"):
+        recart.keep_sd_pictures()       # the guide's file goes once it has aired
     # Days ahead: is the Plex folder it goes into one we can write?
     from . import folders
     folders.on_booked(rec_id)

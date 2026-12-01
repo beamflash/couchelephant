@@ -25,6 +25,8 @@ BACKOFF_FIRST = 6 * 3600
 BACKOFF_MAX = 24 * 3600
 # 5002 and 5003 reset at 00:00Z; 5004 waits a day.
 IMAGE_LIMITS = (5002, 5003, 5004)
+IMAGE_MAX = 6 * 1024 * 1024
+IMAGE_REDIRECTS = 3
 WAITS = {"retry_30m": 30 * 60, "wait_15m": 15 * 60}
 
 
@@ -73,6 +75,11 @@ class SdError(Exception):
     def __init__(self, code: int, message: str, action: str):
         super().__init__(f"SD {code}: {message}")
         self.code, self.message, self.action = code, message, action
+
+
+class SdNetworkError(SdError):
+    """A picture host that could not be reached. No wait is saved for it, but
+    the picture run stops there."""
 
 
 def sha1_of(password: str) -> str:
@@ -321,20 +328,43 @@ class SdClient:
         return self._batched("/metadata/programs", list(ids), IMAGE_BATCH,
                              lambda part: part)
 
+    def _whole_url(self, uri: str) -> bytes:
+        """A whole URL is fetched as it is: no token, nothing of SD's. At most
+        a few redirects, only to http(s), and no more than IMAGE_MAX bytes."""
+        try:
+            with httpx.Client(timeout=TIMEOUT, follow_redirects=False) as c:
+                for hop in range(IMAGE_REDIRECTS + 1):
+                    with c.stream("GET", uri, headers={
+                            "User-Agent": f"CouchElephant/{VERSION}"}) as resp:
+                        if resp.status_code in (301, 302, 303, 307, 308):
+                            uri = str(resp.url.join(resp.headers.get("location", "")))
+                            if hop == IMAGE_REDIRECTS or \
+                                    urlparse(uri).scheme not in ("http", "https"):
+                                raise SdError(0, "The picture address sent us somewhere "
+                                                 "we do not go.", "show")
+                            continue
+                        return self._read_picture(resp)
+        except httpx.HTTPError as e:
+            # Another host's trouble is not SD's: no wait is saved.
+            raise SdNetworkError(0, f"Could not fetch the picture ({type(e).__name__}).",
+                                 "show") from None
+        raise SdError(0, "The picture address sent us somewhere we do not go.", "show")
+
+    @staticmethod
+    def _read_picture(resp) -> bytes:
+        if resp.status_code != 200:
+            raise SdError(5000, f"The picture answered HTTP {resp.status_code}.", "show")
+        if "image" not in resp.headers.get("content-type", "image"):
+            raise SdError(0, "The picture address did not give a picture.", "show")
+        body = bytearray()
+        for chunk in resp.iter_bytes():
+            body += chunk
+            if len(body) > IMAGE_MAX:
+                raise SdError(0, "The picture is too big.", "show")
+        return bytes(body)
+
     def image(self, uri: str) -> bytes:
         self._image_gate()
         if urlparse(uri).scheme in ("http", "https"):
-            # A whole URL is fetched as it is: no token, nothing of SD's.
-            try:
-                with httpx.Client(timeout=TIMEOUT, follow_redirects=True) as c:
-                    resp = c.get(uri, headers={"User-Agent": f"CouchElephant/{VERSION}"})
-            except httpx.HTTPError as e:
-                # Another host's trouble is not SD's: no wait is saved.
-                raise SdError(0, f"Could not fetch the picture ({type(e).__name__}).",
-                              "show") from None
-            if resp.status_code != 200:
-                raise SdError(5000, f"The picture answered HTTP {resp.status_code}.", "show")
-            if "image" not in resp.headers.get("content-type", "image"):
-                raise SdError(0, "The picture address did not give a picture.", "show")
-            return resp.content
+            return self._whole_url(uri)
         return self._call("GET", "/image/" + uri.lstrip("/"), want_bytes=True)

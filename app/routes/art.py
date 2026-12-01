@@ -195,6 +195,11 @@ def sd_art(program_id: str):
 def art(key: str):
     rec = db.one("SELECT * FROM recordings WHERE uid = ?", (key,))
     if rec:
+        own = recart.kept_file(rec["uid"])
+        if own:
+            blob = own.read_bytes()[:MAX_IMAGE]
+            kind = "image/png" if blob[:4] == b"\x89PNG" else "image/jpeg"
+            return Response(blob, media_type=kind, headers=HEADERS)
         kept = recart.best(rec["art"], rec["thumb"])
         pic = (kept and _kept_picture(kept)) or _library_picture(rec)
         if pic:

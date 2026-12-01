@@ -33,13 +33,16 @@ ADDRESS_SETTINGS = ("plex_url", "tuner_url")
 # setting without someone deciding which list it belongs in.
 NEVER_SENT = ("plex_token", "tmdb_key", "sportsdb_key", "tuner_detected",
               "report_consent", "library_folder",
-              # Schedules Direct's sign-in counter, waits and stops: only
-              # times and counts, kept here so none of it ever leaves.
-              "sd_token_requests_day", "sd_backoff_until", "sd_backoff_code",
-              "sd_backoff_action", "sd_backoff_message", "sd_backoff_step",
-              "sd_backoff_for", "sd_stop_for", "sd_stop_code", "sd_stop_message",
-              "sd_images_until", "sd_images_code", "sd_images_message",
-              "sd_last_attempt")
+              # Hashes of the SD login: a secret like the login itself.
+              "sd_backoff_for", "sd_stop_for")
+# Never sent, but not secrets: Schedules Direct's sign-in counter, waits and
+# stops are only times, counts and SD's own words. Masking their values would
+# eat words like "backoff" everywhere in a report.
+NEVER_SENT_PLAIN = (
+    "sd_token_requests_day", "sd_backoff_until", "sd_backoff_code",
+    "sd_backoff_action", "sd_backoff_message", "sd_backoff_step",
+    "sd_stop_code", "sd_stop_message",
+    "sd_images_until", "sd_images_code", "sd_images_message", "sd_last_attempt")
 # Keys inside a guide source's stored settings that are secrets: a location
 # can be a link with a login in it.
 SECRET_SOURCE_KEYS = ("location", "password", "url", "sha1", "username")

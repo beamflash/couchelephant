@@ -252,7 +252,8 @@ def link_all(source_id: int | None = None) -> dict:
     with db.tx() as c:
         gcs = c.execute(
             "SELECT g.*, s.kind FROM guide_channels g JOIN guide_sources s "
-            "ON s.id = g.source_id WHERE s.enabled = 1 ORDER BY g.id").fetchall()
+            "ON s.id = g.source_id WHERE s.enabled = 1 AND NOT ce_kind_off(s.kind) "
+            "ORDER BY g.id").fetchall()
         by_id = {g["id"]: g for g in gcs}
         # A link to a guide channel that is gone is cleared, a user's too: it
         # goes back to automatic, not to "no guide". An automatic link is also

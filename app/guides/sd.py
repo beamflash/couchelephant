@@ -237,7 +237,7 @@ def _pictures(client, source_id, now) -> int:
     """Download the pictures programs are waiting for, right away (SD's link
     lives two minutes) and keep the file. The ones the cap or the day's limit
     cut off stay due for the next run."""
-    from .sd_client import IMAGE_LIMITS, SdError
+    from .sd_client import IMAGE_LIMITS, SdError, SdNetworkError
     due = [r[0] for r in db.query(
         "SELECT program_id FROM sd_programs WHERE picture_due = 1 AND "
         "'sd:' || program_id IN (SELECT guid FROM programs) ORDER BY rowid LIMIT ?",
@@ -261,8 +261,10 @@ def _pictures(client, source_id, now) -> int:
         except SdError as e:
             if e.action == "stop":
                 raise
-            if e.code in IMAGE_LIMITS:
-                cut = True      # the day's picture allowance is used up
+            if e.code in IMAGE_LIMITS or e.action != "show" or isinstance(e, SdNetworkError):
+                # The day's allowance, or any wait or network trouble: stop
+                # here and leave the rest due for the next run.
+                cut = True
                 break
             done.append(pid)
             continue
@@ -366,8 +368,8 @@ class SdSource(Source):
                 "code": f"sd_stopped_{e.code}", "severity": "bad",
                 "title": "Schedules Direct stopped",
                 "detail": detail,
-                "hint": "Check your Schedules Direct account, then turn the source "
-                        "back on in Settings."}], now, owns=set())
+                "hint": "Check your Schedules Direct account, then use Sign in "
+                        "again on its row in Settings."}], now, owns=set())
         return False, detail
 
     def _run(self, row, s) -> str:

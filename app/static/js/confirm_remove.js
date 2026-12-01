@@ -106,6 +106,10 @@
               '<label>Time fix (hours) <input class="goff" type="number" min="-24" max="24" ' +
               'value="' + s.offset_hours + '" style="width:76px"></label> ' +
               '<button type="button" class="tiny primary" data-act="gsrc-save">Save</button></details>' : '') +
+            (s.kind === 'sd' ? '<details class="gsedit"><summary>Sign in again</summary>' +
+              '<label>Username <input class="sduser2" autocomplete="off"></label> ' +
+              '<label>Password <input class="sdpass2" type="password" autocomplete="off"></label> ' +
+              '<button type="button" class="tiny primary" data-act="sd-resignin">Sign in</button></details>' : '') +
             '</div>';
         }).join('') : '<span class="help">No guide source yet.</span>';
       });
@@ -128,6 +132,14 @@
         var o = {name: box.querySelector('.gname').value, hours: box.querySelector('.ghours').value,
           offset_hours: box.querySelector('.goff').value, location: box.querySelector('.gloc').value};
         post('/api/guide-sources/' + id, o).then(fail).then(function (d) { if (d.ok) draw(); });
+      } else if (act === 'sd-resignin') {
+        var u = box.querySelector('.sduser2'), pw = box.querySelector('.sdpass2');
+        if (!u.value.trim() || !pw.value) { say.textContent = 'Enter your username and password.'; return; }
+        var sent = {username: u.value, password: pw.value};
+        pw.value = '';
+        btn.disabled = true;
+        post('/api/sd/signin', sent).then(fail).then(function () { btn.disabled = false; draw(); },
+          function () { btn.disabled = false; say.textContent = 'Did not work.'; });
       } else if (act === 'gsrc-remove') {
         fetch('/api/guide-sources/' + id + '/remove-preview').then(CE.readJson).then(function (p) {
           if (!p.ok) { say.textContent = p.error || 'Did not work.'; return; }

@@ -501,6 +501,37 @@ def _sd_error(e) -> JSONResponse:
     return _no(e.message or "Schedules Direct did not answer.")
 
 
+@router.post("/api/sd/signin")
+def sd_sign_in_again(request: Request, username: str = Form(""), password: str = Form("")):
+    """A stopped source comes back with a fresh login: the stored login is
+    replaced, the stop for the old one is cleared and the source turns on."""
+    row, no = _sd_row(request)
+    if no:
+        return no
+    # The plain password is hashed and dropped before anything else runs.
+    sha1 = sd_client.sha1_of(password) if password else ""
+    password = ""
+    username = username.strip()
+    if not username or not sha1 or len(username) > 64:
+        return _no("Enter your Schedules Direct username and password.")
+    old = sd._client(sd._settings(row))
+    new = sd_client.SdClient(username, sha1, sd.SD_BASE)
+    for k in ("sd_stop_for", "sd_backoff_for"):
+        if db.get_setting(k, "") in (old._fingerprint(), new._fingerprint()):
+            db.set_setting(k, "")
+    try:
+        new.token()
+    except sd_client.SdError as e:
+        return _no(e.message or "Schedules Direct did not accept that login.")
+    sd._save(row["id"], username=username, sha1=sha1)
+    with db.tx() as c:
+        c.execute("UPDATE guide_sources SET enabled = 1, next_run_at = 0, last_error = NULL "
+                  "WHERE id = ?", (row["id"],))
+        c.execute("UPDATE notices SET resolved_at = ? WHERE resolved_at IS NULL "
+                  "AND code LIKE 'sd_stopped_%'", (int(time.time()),))
+    return JSONResponse({"ok": True, "source": _source_out(_source_row(row["id"]))})
+
+
 @router.get("/api/sd/lineups")
 def sd_lineups(request: Request):
     row, no = _sd_row(request)
@@ -627,7 +658,8 @@ def guide_source_edit(request: Request, source_id: int, name: str | None = Form(
         if changed or sets.get("enabled") == 1:
             sets["next_run_at"] = 0
     elif hours is not None or offset_hours is not None or location is not None:
-        return _no("Plex has no settings here.")
+        what = "Schedules Direct" if row["kind"] == "sd" else "Plex"
+        return _no(f"{what} has no settings here.")
     if sets:
         with db.tx() as c:
             c.execute("UPDATE guide_sources SET " + ", ".join(f"{k} = ?" for k in sets)

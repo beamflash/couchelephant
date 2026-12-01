@@ -7,6 +7,7 @@ from app import backingstore, db, dbstore
 from app.reportscrub import (
     ADDRESS_SETTINGS,
     NEVER_SENT,
+    NEVER_SENT_PLAIN,
     SECRET_SETTINGS_ALL,
     SETTINGS_ALLOW,
     Scrubber,
@@ -57,7 +58,7 @@ def test_settings_only_allow_list():
 
 
 def test_every_default_setting_is_classified():
-    known = set(SETTINGS_ALLOW) | set(ADDRESS_SETTINGS) | set(NEVER_SENT)
+    known = set(SETTINGS_ALLOW) | set(ADDRESS_SETTINGS) | set(NEVER_SENT) | set(NEVER_SENT_PLAIN)
     assert set(db.DEFAULTS) <= known, set(db.DEFAULTS) - known
 
 
@@ -201,7 +202,8 @@ def test_every_secret_looking_setting_read_in_app_is_classified():
             seen.add(m.group(1))
     for k in seen:
         if word.search(k):
-            assert k in SECRET_SETTINGS_ALL, f"{k} reads like a secret but is not listed"
+            assert k in SECRET_SETTINGS_ALL or k in NEVER_SENT_PLAIN, \
+                f"{k} reads like a secret but is not listed"
 
 
 # The fold of U+212A, U+017F, U+0130 and U+0131 must not act as an ASCII letter.

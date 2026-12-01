@@ -65,7 +65,7 @@ def test_the_sd_counters_sit_with_the_stores_that_never_travel():
     from app import reportscrub
     for k in KEPT:
         assert k in dbstore.TRANSIENT_SETTINGS
-        assert k in reportscrub.NEVER_SENT
+        assert k in reportscrub.NEVER_SENT_PLAIN
 
 
 def _walk_for(needles, skip=()):

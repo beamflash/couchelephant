@@ -13,6 +13,14 @@ def _no_plex():
     db.set_setting("plex_token", "")
 
 
+@pytest.fixture(autouse=True)
+def _sd_registered(monkeypatch):
+    """Rule 2 reads SD rows, so SD is registered here as it is when it is on."""
+    from app import guides
+    from app.guides import sd
+    monkeypatch.setitem(guides.KINDS, "sd", sd.SdSource)
+
+
 def _source(kind):
     with db.tx() as c:
         return c.execute("INSERT INTO guide_sources (kind, name) VALUES (?, ?)",

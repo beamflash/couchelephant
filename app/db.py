@@ -630,6 +630,11 @@ def _ulower(v):
     return v.lower() if isinstance(v, str) else v
 
 
+def _kind_off(kind) -> int:
+    from . import guides
+    return 0 if kind in guides.KINDS else 1
+
+
 def connect() -> sqlite3.Connection:
     if not hasattr(_local, "conn"):
         os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
@@ -648,6 +653,9 @@ def connect() -> sqlite3.Connection:
         # `norm` drops club words and would fold Real Madrid into Atletico
         # Madrid. See `teamcat.ident`.
         conn.create_function("tident", 1, teamcat.ident, deterministic=True)
+        # A guide source whose kind is not registered (SD, switched off) counts
+        # as off in the shared guide fragments.
+        conn.create_function("ce_kind_off", 1, _kind_off)
         _local.conn = conn
     return _local.conn
 

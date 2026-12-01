@@ -87,3 +87,34 @@ def test_removing_sd_in_settings_uses_the_red_dialog(page, fake):
     assert db.one("SELECT COUNT(*) n FROM guide_sources WHERE kind = 'sd'")["n"] == 0
     assert db.one("SELECT COUNT(*) n FROM sd_images")["n"] == 0
     assert page.csp_violations == []
+
+
+def test_a_stopped_sd_source_is_turned_back_on_with_sign_in_again(page, fake):
+    _bare()
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="plex"]')
+    page.click('#settabs .tab:has-text("Sources")')
+    _sign_in_and_pick(page)
+    row = page.locator('#gsrclist .tbox:has-text("Schedules Direct")')
+    row.wait_for()
+    # A stop turns the source off and holds it for that login.
+    with db.tx() as c:
+        c.execute("UPDATE guide_sources SET enabled = 0 WHERE kind = 'sd'")
+    db.set_setting("sd_stop_for", "stopped")
+    page.reload()
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="plex"]')
+    page.click('#settabs .tab:has-text("Sources")')
+    row = page.locator('#gsrclist .tbox:has-text("Schedules Direct")')
+    row.wait_for()
+    assert "off" in row.inner_text()
+    row.locator("summary:has-text('Sign in again')").click()
+    row.locator(".sduser2").fill("someone")
+    row.locator(".sdpass2").fill("hunter22pw")
+    row.locator('button[data-act="sd-resignin"]').click()
+    page.wait_for_function(
+        "!document.querySelector('#gsrclist .tbox.off')")
+    assert db.one("SELECT enabled FROM guide_sources WHERE kind = 'sd'")["enabled"] == 1
+    assert page.locator(".sdpass2").input_value() == ""
+    assert page.csp_violations == []

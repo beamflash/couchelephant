@@ -18,7 +18,7 @@ import zlib
 
 import httpx
 
-from . import db, health
+from . import db, health, paths
 from .guides import plex_set_up
 
 log = logging.getLogger("couchelephant.recart")
@@ -106,6 +106,52 @@ def migrate(conn) -> None:
 def refresh_from_guide() -> None:
     with db.tx() as c:
         migrate(c)
+    keep_sd_pictures()
+
+
+# ---------- a Schedules Direct picture, kept with the recording ----------
+
+def kept_dir():
+    return paths.data_dir() / "recording_art"
+
+
+def kept_file(uid):
+    """The recording's own copy of its picture, if it has one."""
+    if not re.fullmatch(r"[0-9a-f]{32}", uid or ""):
+        return None
+    p = kept_dir() / f"{uid}.img"
+    return p if p.is_file() else None
+
+
+def keep_sd_pictures() -> None:
+    """A recording made from an SD programme keeps its own copy of the picture:
+    the guide's file is tidied away once the programme has aired. Also drops
+    copies whose recording is gone."""
+    from .routes import _sdpic
+    rows = db.query("SELECT uid, program_guid FROM recordings WHERE kind = 'recording' "
+                    "AND program_guid LIKE 'sd:%'")
+    d = kept_dir()
+    for r in rows:
+        if not r["uid"] or kept_file(r["uid"]):
+            continue
+        got = _sdpic.read(r["program_guid"][3:])
+        if not got:
+            continue
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+            tmp = d / f"{r['uid']}.part"
+            tmp.write_bytes(got[0])
+            os.replace(tmp, d / f"{r['uid']}.img")
+        except OSError as e:
+            log.info("could not keep a picture for a recording (%s)", type(e).__name__)
+    if d.is_dir():
+        live = {r[0] for r in db.query("SELECT uid FROM recordings")}
+        for f in d.iterdir():
+            if f.stem not in live:
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
 
 
 # ---------- fetching it again ----------
