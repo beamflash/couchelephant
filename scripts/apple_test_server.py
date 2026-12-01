@@ -38,10 +38,17 @@ talks to replaced:
     plain HTTP on ALIAS_PORT (default 8791), a second address for the same
     install, which is what a link to "another address" needs.
 
+With NO_PLEX=1 it is a house with no Plex instead: no Plex settings, the fake
+tuner, an XMLTV guide of its own, and one No guide channel (41.1, which the
+XMLTV file leaves out). Start it on another port and name (NAME, PORT,
+ALIAS_PORT, FIRESTORE_PORT) so both can run at once. The default state is
+unchanged.
+
 Everything it writes goes to a scratch folder, checked by the same guard the
 test suite uses. Stop it and nothing is left.
 """
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -61,6 +68,8 @@ os.environ["COUCHELEPHANT_DEMO_GUIDE"] = "1"
 os.environ["COUCHELEPHANT_COMSKIP"] = os.path.join(SCRATCH, "no-comskip")
 os.environ["FAKE_TUNER_VIDEO"] = "1"
 AWAY = os.environ.get("AWAY") == "1"
+NO_PLEX = os.environ.get("NO_PLEX") == "1"
+NO_GUIDE_VCN = "41.1"       # the one channel the XMLTV file does not list
 if AWAY:
     os.environ["COUCHELEPHANT_DATA"] = os.path.join(SCRATCH, "data")
 os.makedirs(os.environ["COUCHELEPHANT_RECORDINGS"])
@@ -88,9 +97,28 @@ FIRESTORE_PORT = int(os.environ.get("FIRESTORE_PORT", "8792"))
 AD_BREAK = (20.0, 50.0)
 
 
+def _xmltv_guide():
+    """A guide file for a house with no Plex: hour long shows from just before
+    now to a day on, on every demo channel but the No guide one."""
+    from tests import fake_xmltv as fx
+    now = int(time.time()) // 3600 * 3600
+    body = ""
+    for vcn, (call, _) in demo_guide.CHANNELS.items():
+        if vcn == NO_GUIDE_VCN:
+            continue
+        body += fx.channel(f"{call}.test", call)
+        for h in range(-1, 24):
+            body += fx.programme(f"{call}.test", now + h * 3600, now + (h + 1) * 3600,
+                                 f"Hour {h % 24:02d} on {call}",
+                                 desc="A show from the test guide.")
+    path = os.path.join(SCRATCH, "noplex-guide.xml")
+    fx.write(path, body)
+    return path
+
+
 def main():
     import uvicorn
-    plex_url, _ = fake_plex.start()
+    plex_url, _ = ("", None) if NO_PLEX else fake_plex.start()
     fake_tuner.LINEUP[:] = [(vcn, call) for vcn, (call, _) in demo_guide.CHANNELS.items()]
     fake_tuner.STATE.name = "Living room box"
     tuner_url, _ = fake_tuner.start()
@@ -108,11 +136,29 @@ def main():
     print(f"fake Firestore on port {FIRESTORE_PORT}", flush=True)
 
     db.init()
-    for k, v in {"plex_url": plex_url, "plex_token": "demo", "dry_run": "0",
-                 "auth_mode": "none", "timezone": "America/Chicago",
-                 "tuner_url": tuner_url, "recorder_encoder": "software"}.items():
-        db.set_setting(k, v)
-    tunerbox.add_typed(garage.url)
+    if NO_PLEX:
+        # No Plex words anywhere: the tuner is a box of its own, the guide a file.
+        for k, v in {"dry_run": "0", "auth_mode": "none", "timezone": "America/Chicago",
+                     "recorder_encoder": "software", "recorder_default": "couchelephant",
+                     "setup_done": "1"}.items():
+            db.set_setting(k, v)
+        tunerbox.add_typed(tuner_url)
+        tunerbox.sync_channels()
+        with db.tx() as c:
+            c.execute("INSERT INTO guide_sources (kind, name, settings, enabled, added_at) "
+                      "VALUES ('xmltv', 'Test guide', ?, 1, ?)",
+                      (json.dumps({"location": _xmltv_guide()}), int(time.time())))
+        from app import guides
+        guides.refresh_all()
+        print("no Plex: guide linked,", db.one(
+            "SELECT COUNT(*) c FROM channels WHERE guide_channel_id IS NULL")["c"],
+            "channel(s) with no guide", flush=True)
+    else:
+        for k, v in {"plex_url": plex_url, "plex_token": "demo", "dry_run": "0",
+                     "auth_mode": "none", "timezone": "America/Chicago",
+                     "tuner_url": tuner_url, "recorder_encoder": "software"}.items():
+            db.set_setting(k, v)
+        tunerbox.add_typed(garage.url)
     if AWAY:
         db.set_setting("away_mode", "1")
         pin = tls.ensure_own().fingerprint
@@ -162,11 +208,12 @@ def main():
             return {"count": len(seen),
                     "paths": [f"{s} {p} {now - t:.1f}s ago" for s, p, t in seen[-5:]],
                     "reset": f"{now - resets[-1]:.1f}s ago" if resets else "never"}
-    ok, detail = sync.full_sync()
-    if not ok:
-        raise SystemExit(f"the demo guide would not sync: {detail}")
-    print("guide:", detail, flush=True)
-    demo_world.add_news()
+    if not NO_PLEX:
+        ok, detail = sync.full_sync()
+        if not ok:
+            raise SystemExit(f"the demo guide would not sync: {detail}")
+        print("guide:", detail, flush=True)
+        demo_world.add_news()
 
     @web.app.get("/test/reports")
     def _reports():
@@ -343,7 +390,7 @@ def main():
                                     "AND state = 'scheduled'", (title,))["c"]}
 
     threading.Thread(target=demo_world.ticking, daemon=True).start()
-    airing = demo_world.longest_on_now()
+    airing = None if NO_PLEX else demo_world.longest_on_now()
     if airing:
         rec_id = recorder.book(airing, trail_minutes=0)
         with db.tx() as c:
