@@ -15,6 +15,7 @@ The database files are copied with SQLite's own online backup, so a snapshot
 taken mid-write is consistent rather than a torn page.
 """
 import io
+import json
 import os
 import re
 import sqlite3
@@ -114,7 +115,41 @@ def _db_paths():
     return {"couchelephant.db": paths.db_path(), "auth.db": paths.auth_db_path()}
 
 
-def _consistent_copy(path):
+# Keys inside a guide source's JSON that are secrets, on top of reportscrub's.
+_SOURCE_SECRETS = ("headers", "token", "key", "apikey")
+
+
+def _strip_secrets(path):
+    """Blank every secret in a COPY of the main database, then vacuum so the
+    old bytes are not left in free pages."""
+    from .reportscrub import SECRET_SETTINGS_ALL, SECRET_SOURCE_KEYS
+    keys = set(SECRET_SOURCE_KEYS) | set(_SOURCE_SECRETS)
+    con = sqlite3.connect(path)
+    try:
+        con.execute("PRAGMA secure_delete = ON")
+        marks = ",".join("?" * len(SECRET_SETTINGS_ALL))
+        con.execute(f"DELETE FROM settings WHERE key IN ({marks})", SECRET_SETTINGS_ALL)
+        con.execute("UPDATE playlists SET location = '', headers = '{}'")
+        con.execute("UPDATE playlist_channels SET url = ''")
+        con.execute("UPDATE destinations SET webhook = NULL, token = NULL")
+        for row_id, raw in con.execute("SELECT id, settings FROM guide_sources").fetchall():
+            try:
+                got = json.loads(raw or "{}")
+            except ValueError:
+                got = None
+            if isinstance(got, dict):
+                got = {k: ("" if k in keys else v) for k, v in got.items()}
+                con.execute("UPDATE guide_sources SET settings = ? WHERE id = ?",
+                            (json.dumps(got), row_id))
+            else:
+                con.execute("UPDATE guide_sources SET settings = '{}' WHERE id = ?", (row_id,))
+        con.commit()
+        con.execute("VACUUM")
+    finally:
+        con.close()
+
+
+def _consistent_copy(path, strip=False):
     """The file as SQLite itself would copy it, safe mid-write."""
     src = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
     buf = io.BytesIO()
@@ -125,6 +160,8 @@ def _consistent_copy(path):
             src.backup(dst)
         finally:
             dst.close()
+        if strip:
+            _strip_secrets(tmp)
         with open(tmp, "rb") as f:
             buf.write(f.read())
         os.unlink(tmp)
@@ -149,7 +186,8 @@ def build(raw_db: bool = True, with_secrets: bool = False, version: str = "",
                 z.writestr(entry, src.read(entry))
         for name, path in _db_paths().items():
             if os.path.isfile(path):
-                z.writestr(f"sqlite/{name}", _consistent_copy(path))
+                z.writestr(f"sqlite/{name}", _consistent_copy(
+                    path, strip=not with_secrets and name == "couchelephant.db"))
     return out.getvalue()
 
 

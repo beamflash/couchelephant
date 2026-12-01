@@ -1195,7 +1195,9 @@ window.wireSettings = function (root) {
            '><span>Include the database files as well as the export</span></label>';
       h += '<label class="chk"><input type="checkbox" data-f="with_secrets"' +
            (j && j.with_secrets ? ' checked' : '') +
-           '><span>' + (CE.plex() ? 'Include the Plex token' : 'Include the secrets') + '</span></label>';
+           '><span>' + (CE.plex() ? 'Include the Plex token' : 'Include the secrets') + '</span></label>' +
+           '<span class="help">Left off, the database files are blanked of logins, ' +
+           'tokens and stream links too.</span>';
       if (j && j.last_run) {
         h += '<div class="note ' + (j.last_ok ? '' : 'said bad') + '">Last run ' +
              new Date(j.last_run * 1000).toLocaleString() + ': ' +

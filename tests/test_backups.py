@@ -172,3 +172,48 @@ def test_the_archive_list_is_newest_first(dest, synced):
 
 def test_a_folder_that_is_not_there_lists_nothing_rather_than_failing():
     assert backups.archives("/no/such/folder") == []
+
+
+def _seed_secrets():
+    """A playlist, a guide and settings that all carry something private."""
+    import json
+    with db.tx() as c:
+        pid = c.execute(
+            "INSERT INTO playlists (name, location, headers, enabled) VALUES (?,?,?,1)",
+            ("Mine", "http://bob:hunter2@iptv.example/list.m3u",
+             json.dumps({"Authorization": "Bearer HEADERTOKEN99"}))).lastrowid
+        c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url) "
+                  "VALUES (?, 'k', 'One', 'http://iptv.example/live/STREAMKEY77.ts')", (pid,))
+        c.execute("INSERT INTO guide_sources (kind, name, settings) VALUES ('xmltv','G',?)",
+                  (json.dumps({"location": "http://g.example/x.xml?key=XMLTVKEY55",
+                               "sha1": "SDSHA1VALUE33", "username": "sduser88",
+                               "password": "sdpass66", "keep": "visible"}),))
+    db.set_setting("plex_token", "PLEXTOKEN123")
+    db.set_setting("tmdb_key", "TMDBKEY44")
+
+
+SECRETS = ["hunter2", "HEADERTOKEN99", "STREAMKEY77", "XMLTVKEY55", "SDSHA1VALUE33",
+           "sduser88", "sdpass66", "PLEXTOKEN123", "TMDBKEY44"]
+
+
+def _archive_db(blob):
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        return z.read("sqlite/couchelephant.db")
+
+
+def test_a_backup_without_secrets_carries_none_in_its_database_copy(synced):
+    _seed_secrets()
+    raw = _archive_db(backups.build(raw_db=True, with_secrets=False))
+    for s in SECRETS:
+        assert s.encode() not in raw, s
+    assert b"visible" in raw                       # only secrets go
+    # The live database is untouched.
+    assert db.get_setting("plex_token") == "PLEXTOKEN123"
+    assert "hunter2" in db.one("SELECT location FROM playlists")["location"]
+    assert "STREAMKEY77" in db.one("SELECT url FROM playlist_channels")["url"]
+
+
+def test_a_backup_with_secrets_keeps_them(synced):
+    _seed_secrets()
+    raw = _archive_db(backups.build(raw_db=True, with_secrets=True))
+    assert b"PLEXTOKEN123" in raw and b"STREAMKEY77" in raw
