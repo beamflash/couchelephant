@@ -1,5 +1,9 @@
 # How recording works
 
+CouchElephant records on its own, from HDHomeRun boxes, emulators and M3U
+playlists, with an XMLTV guide. Plex is optional. The parts below that name
+Plex apply only to a house that connects Plex's DVR.
+
 ## The problem
 
 The same game appears in the guide several times: live on one channel, then as

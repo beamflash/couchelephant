@@ -2,11 +2,18 @@
 
 ## What you need
 
-- A Plex Media Server with a DVR set up and a channel lineup.
-- Either the installer for your system from [couchelephant.app](https://couchelephant.app), or Docker on any machine that can reach that server.
+- A tuner: an HDHomeRun box, an emulator such as Threadfin or Dispatcharr, or
+  an M3U playlist from your own IPTV provider. Any number of each.
+- A guide: an XMLTV file or link. Schedules Direct support is built and stays
+  switched off until Schedules Direct approves CouchElephant.
+- Either the installer for your system from [couchelephant.app](https://couchelephant.app), or Docker.
 
-CouchElephant does not need to run on the same machine as Plex, and it does not
-touch your media files.
+**Plex is not required.** If you already run Plex's DVR, you can use Plex as
+the tuner and guide instead, or mix Plex with playlists and XMLTV guides.
+CouchElephant does not need to run on the same machine as Plex, and it never
+touches your media files.
+
+CouchElephant ships no channel lists and no stream links. You bring your own.
 
 ## Install it
 
@@ -53,7 +60,7 @@ and the appdata path to `/mnt/user/appdata/couchelephant`, which is all it
 needs. For the apps to list it by name, set **Network Type** to **Host**;
 on the default bridge, type its address in the app. Everything else is configured in the app itself.
 
-If you use CouchElephant DVR, add two variables, **PUID** and **PGID**, and set
+If CouchElephant DVR moves recordings into a Plex library, add two variables, **PUID** and **PGID**, and set
 them to the user and group Plex runs as (on Unraid usually `99` and `100`).
 Plex makes each show's folder as its own user, and CouchElephant can write
 into whatever Plex makes only when it runs as that same user. Settings,
@@ -88,7 +95,7 @@ up.
 | `COUCHELEPHANT_AUTH_DB` | next to the main one | Accounts and sessions |
 | `COUCHELEPHANT_LOGOS` | `/data/logos` | Cached channel artwork |
 | `COUCHELEPHANT_RECORDINGS` | `/recordings` | Where CouchElephant DVR keeps its files. It is off unless this folder exists |
-| `COUCHELEPHANT_LIBRARY` | `/library` | The Plex library folder a finished recording is moved into |
+| `COUCHELEPHANT_LIBRARY` | `/library` | Plex houses only: the Plex library folder a finished recording is moved into. With no Plex, finished recordings go to `library/` inside the recordings folder |
 | `COUCHELEPHANT_ADDRESS` | none | The address of this machine on your home network, such as `192.168.1.20`. The QR code under Settings carries it. Set it when the container is on Docker's bridge network, where it cannot see that address itself. With **Use away from home** on, the QR code is an `https://` address |
 | `PUID`, `PGID` | none | Docker only. Run CouchElephant as this user and group, so it can write the folders Plex makes in your library. Set them to the user Plex runs as (on Unraid, usually `99` and `100`). Without them the container runs as root, as before. `PGID` defaults to `PUID`. The user keeps the group of every `/dev/dri` device, so hardware encoding still works CouchElephant takes over only `/data` and `/recordings`, never the library |
 | `TZ` | `UTC` | The container's clock |
@@ -98,13 +105,34 @@ it is the kind of thing you change while looking at the result.
 
 ## CouchElephant DVR
 
-CouchElephant DVR is CouchElephant recording from your tuner itself, next to
-Plex DVR. It is optional. Skip this and Plex makes every recording, as it
+CouchElephant DVR is CouchElephant recording from your tuners itself. **With
+no Plex it is the recorder, so turn it on.** In a Plex house it is optional
+and runs next to Plex DVR; skip it and Plex makes every recording, as it
 always has.
 
-Turn it on to watch a recording from its start while it is still being made.
-See [Who makes the recording](RECORDING.md#who-makes-the-recording) for what
-it does. It needs an HDHomeRun tuner, which is the tuner Plex already uses.
+It records from HDHomeRun boxes and emulators, and from M3U playlists, and it
+plays a recording from its start while it is still being made. See
+[Who makes the recording](RECORDING.md#who-makes-the-recording) for what it
+does.
+
+With no Plex, this is all it needs:
+
+```bash
+docker run -d --name couchelephant --restart unless-stopped \
+  --network host \
+  -v /opt/couchelephant/data:/data \
+  -v /opt/couchelephant/recordings:/recordings \
+  --device /dev/dri \
+  -e TZ=UTC \
+  ghcr.io/beamflash/couchelephant:latest
+```
+
+Host networking lets it find HDHomeRun boxes on your network. Finished
+recordings are filed in `library/` inside the recordings folder, with the
+same folders and names Plex uses. Settings, Recording can point that
+somewhere else.
+
+In a Plex house that moves recordings into Plex:
 
 ```bash
 docker run -d --name couchelephant --restart unless-stopped \
@@ -119,22 +147,22 @@ docker run -d --name couchelephant --restart unless-stopped \
 
 | Addition | What it is for |
 | --- | --- |
-| `/recordings` | Where a recording is held until Plex has it, and the copies you watch. A local disk. Allow about 4 GB for each hour held. **Mounting this is what turns the recorder on** |
-| `/library` | The folder your Plex library reads, so a finished recording can be moved into it. Without it recordings are kept in `/recordings` and not moved |
+| `/recordings` | Where a recording is made, the copies you watch, and (with no Plex) the library of finished recordings. A local disk. Allow about 4 GB for each hour held. **Mounting this is what turns the recorder on** |
+| `/library` | Plex houses only. The folder your Plex library reads, so a finished recording can be moved into it. Without it recordings are kept in `/recordings` and not moved |
 | `--device /dev/dri` | Lets an Intel or AMD graphics chip make the copy you watch. Without it the processor does the work, which a small machine may not manage for more than one recording at a time |
 
 The container must be able to write to both folders.
 
 Then open **Settings, Recording, CouchElephant DVR**. It says whether the recorder
-can run and why not, shows the tuner it found, and asks two things for the
+can run and why not, and shows the tuners it found. In a Plex house it also asks two things for the
 move into Plex: which folder inside `/library` takes shows and which takes
-films, and which Plex library each belongs to. The tuner address is read from
-Plex. Type one only if that fails.
+films, and which Plex library each belongs to. In a Plex house the tuner
+address is read from Plex. Type one only if that fails.
 
 A station sends MPEG-2 video, which a television app and most browsers cannot
 play. So each recording has two files: the broadcast, untouched, which is what
 Plex receives, and a copy made for watching (H.264, with the station's own 5.1
-sound and a stereo track). The copy is kept
+sound and a stereo track). In a Plex house the copy is kept
 for two days after Plex has the recording and is made again on demand.
 
 ### The Apple TV and iPhone apps
@@ -156,10 +184,26 @@ with the same per-device settings as a television.
 The **Home** tab in the web app shows the same three lists and plays in a
 browser.
 
-## Point it at Plex
+## Set it up with no Plex
 
-Open `http://your-host:8710`. The welcome page, and later **Settings, Plex**,
-has a **Sign in with Plex** button.
+Open `http://your-host:8710` and pick **No Plex** on the welcome page.
+
+1. **Tuners.** It lists the HDHomeRun boxes it finds on your network. Add a
+   box or an emulator by address if it is not listed.
+2. **Playlists.** Optional. Add an M3U playlist by link or file, with its
+   own user agent, headers and stream limit.
+3. **Guide.** Add an XMLTV file or link. Channels link to the guide by
+   `tvg-id`, number or name. You can change any link under **Settings,
+   Channels**. A channel with no guide can still be watched live and recorded
+   by time.
+
+Everything works from here: the guide, passes, recording, live TV, and
+playing recordings in the browser.
+
+## Point it at Plex (optional)
+
+Only if you use Plex's DVR. Pick **Plex** on the welcome page. The welcome
+page, and later **Settings, Plex**, has a **Sign in with Plex** button.
 
 1. Press **Sign in with Plex**. A four-character code shows on the page.
 2. Open [plex.tv/link](https://plex.tv/link), sign in to Plex if it asks, and
@@ -217,7 +261,8 @@ type a folder this computer can reach instead.
 
 ## Preview mode
 
-On for a new install, under **Settings, Recording**.
+Plex houses only. On for a new install that uses Plex, under **Settings,
+Recording**. With no Plex it is off.
 
 With it on, rules work out which airing they would choose and show it to you,
 but nothing is written to your DVR. It exists so you can watch CouchElephant

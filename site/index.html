@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CouchElephant: download</title>
-<meta name="description" content="CouchElephant is an add-on that turns your Plex DVR into a full-featured DVR. Download it for Windows, macOS or Linux, or run it in Docker or on Unraid.">
+<meta name="description" content="CouchElephant is a free, open source DVR server for HDHomeRun and IPTV tuners. Plex is optional. Download it for Windows, macOS or Linux, or run it in Docker or on Unraid.">
 <link rel="icon" href="favicon.ico">
 <style>
 :root{--bg:#040c15;--panel:#0b1621;--panel2:#12202d;--line:#1d2c3a;--text:#f2ede6;--dim:#7a838c;
@@ -40,11 +40,11 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
 <main id="page">
 <img class="logo" src="mark.png" alt="CouchElephant">
 <h1>CouchElephant</h1>
-<p class="tag">A CouchElephant never forgets. It turns your Plex DVR into a full-featured DVR.</p>
-<p class="sub">An add-on for Plex: the live airing, not the repeat, team and season passes, its own recorder with ad skipping, and live TV on your Apple TV, iPhone and iPad.</p>
+<p class="tag">A CouchElephant never forgets. A free, open source DVR for your antenna and IPTV.</p>
+<p class="sub">Bring an HDHomeRun or an M3U playlist and an XMLTV guide. It records the live airing, not the repeat, with team and season passes, ad skipping, and playback in your browser. Plex is not required. If you already use Plex's DVR, CouchElephant can work with it too.</p>
 
 <video class="promo" id="promo" autoplay muted loop playsinline preload="metadata"
-  poster="promo-poster.jpg" aria-label="A short silent tour of CouchElephant: install, sign in with Plex, the guide, sports passes, and watching a recording while it records.">
+  poster="promo-poster.jpg" aria-label="A short silent tour of CouchElephant: install, add your tuners, the guide, sports passes, and watching a recording while it records.">
   <source src="promo.mp4" type="video/mp4">
   <source src="promo.webm" type="video/webm">
 </video>
@@ -76,10 +76,11 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
 
 <section class="card" id="docker">
   <h2>Docker</h2>
-  <p>Any machine that can reach your Plex server:</p>
+  <p>Host networking lets it find the tuners on your network. The recordings folder turns the recorder on:</p>
 <pre>docker run -d --name couchelephant --restart unless-stopped \
-  -p 8710:8710 \
+  --network host \
   -v /opt/couchelephant/data:/data \
+  -v /opt/couchelephant/recordings:/recordings \
   -e TZ=UTC \
   ghcr.io/beamflash/couchelephant:latest</pre>
   <h2>Unraid</h2>
@@ -95,7 +96,7 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
 <footer>
   <a href="/wiki/">Help</a> &middot;
   <a href="https://github.com/beamflash/couchelephant">Source</a>
-  <p>Works with Plex. Not made by or affiliated with Plex.</p>
+  <p>Free and open source (MIT). Plex is optional. CouchElephant is not made by or affiliated with Plex.</p>
 </footer>
 </main>
 

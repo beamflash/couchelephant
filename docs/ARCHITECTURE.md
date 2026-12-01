@@ -1,5 +1,7 @@
 # Architecture
 
+A free, open source DVR server. Plex is optional.
+
 One container, one process, one SQLite file. Python 3.12, FastAPI, Jinja2 and
 httpx. No build step, no client framework, no message queue.
 

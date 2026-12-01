@@ -17,7 +17,7 @@ FROM python:3.12-slim
 # say what this image is and where it came from.
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="CouchElephant" \
-      org.opencontainers.image.description="A Plex DVR sidecar that records the live broadcast, not the repeat." \
+      org.opencontainers.image.description="A free, open source DVR server for HDHomeRun and IPTV tuners. Plex is optional." \
       org.opencontainers.image.source="https://github.com/beamflash/couchelephant" \
       org.opencontainers.image.url="https://github.com/beamflash/couchelephant" \
       org.opencontainers.image.documentation="https://github.com/beamflash/couchelephant/blob/main/docs/INSTALL.md" \

@@ -305,7 +305,7 @@ def cards():
       <img {au(("pop", .7, .1))} src="{mark}" style="width:300px;margin-bottom:14px">
       <div {au(("up", .7, .45))} class="big">Couch<span class="amber">Elephant</span></div>
       <div {au(("up", .7, .85))} style="font-size:44px;margin-top:22px">A CouchElephant never forgets.</div>
-      <div {au(("up", .7, 1.25))} class="dim" style="font-size:30px;margin-top:14px">It turns your Plex DVR into a full-featured DVR.</div>
+      <div {au(("up", .7, 1.25))} class="dim" style="font-size:30px;margin-top:14px">A free DVR for your antenna and IPTV. Plex optional.</div>
     ''')))
 
     out.append(("c_install", 2.4, page(f'''
@@ -317,16 +317,14 @@ def cards():
       <div {au(("up", .6, 1.15))} class="mono" style="margin-top:34px">curl -fsSL couchelephant.app/install.sh | <i>sudo sh</i></div>
     ''')))
 
-    boxes = "".join(
-        f'<div {au(("pop", .35, .95 + i * .22))} class="chip hot" style="width:84px;height:100px;'
-        f'font-size:56px;padding:0;display:flex;align-items:center;justify-content:center">{c}</div>'
-        for i, c in enumerate("7KQ2"))
+    # Step 2 is the No Plex path: Plex is optional, so the video never implies it is needed.
     out.append(("c_signin", 2.4, page(f'''
       <div {au(("pop", .5, 0))} class="row"><div class="num">2</div>
-        <div class="big" style="font-size:80px">Sign in with <span class="amber">Plex</span></div></div>
-      <div {au(("up", .5, .5))} class="chip hot" style="margin-top:44px;font-size:34px;padding:18px 44px">Sign in with Plex</div>
-      <div class="row" style="margin-top:36px;gap:14px">{boxes}</div>
-      <div {au(("fade", .5, 1.9))} class="dim" style="margin-top:20px;font-size:26px">Type the code at plex.tv/link</div>
+        <div class="big" style="font-size:80px">Add your <span class="amber">tuners</span></div></div>
+      <div class="row" style="margin-top:46px">
+        {"".join(f'<div {au(("pop", .45, .35 + i * .14))} class="chip">{n}</div>' for i, n in enumerate(["HDHomeRun", "IPTV (M3U)", "XMLTV guide"]))}
+      </div>
+      <div {au(("fade", .5, 1.3))} class="dim" style="margin-top:30px;font-size:28px">Plex is optional.</div>
     ''')))
 
     out.append(("c_watch", 2.8, page(f'''

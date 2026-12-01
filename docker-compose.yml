@@ -2,8 +2,9 @@
 #
 #   docker compose up -d
 #
-# Then open http://<this-host>:8710 and put your Plex address and token into
-# Settings, Plex. Nothing else is required.
+# Then open http://<this-host>:8710. The Welcome page asks whether you use
+# Plex. With no Plex, add your tuners and an XMLTV guide there; uncomment the
+# recordings folder below so CouchElephant DVR can record. Plex is optional.
 services:
   couchelephant:
     image: ghcr.io/beamflash/couchelephant:latest
@@ -17,12 +18,15 @@ services:
     volumes:
       # The database, your channel artwork, and any snapshots you schedule.
       - ./data:/data
+      # CouchElephant DVR: mounting this turns the recorder on. With no Plex,
+      # finished recordings are filed in library/ inside it.
+      # - ./recordings:/recordings
     environment:
       # The container's clock. Guide times are stored as UTC and shown in the
       # timezone you pick in Settings, so this only affects the log.
       - TZ=UTC
-      # Run as the user Plex runs as, so CouchElephant can write the folders
-      # Plex makes in your library. On Unraid that is usually 99 and 100.
+      # Plex houses that move recordings into Plex: run as the user Plex runs
+      # as, so CouchElephant can write the folders Plex makes in your library. On Unraid that is usually 99 and 100.
       # Leave both out to run as root, as before.
       # - PUID=99
       # - PGID=100
