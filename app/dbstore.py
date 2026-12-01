@@ -142,7 +142,7 @@ TRANSIENT_SETTINGS = frozenset(("backingstore_status",
                                 "sd_backoff_message", "sd_backoff_step",
                                 "sd_backoff_for", "sd_stop_for", "sd_stop_code",
                                 "sd_stop_message", "sd_images_until",
-                                "sd_images_code", "sd_images_message"))
+                                "sd_images_code", "sd_images_message", "sd_last_attempt"))
 
 # What a restore must never bring back. These rebuild from Plex on the next
 # sync, and a stale copy is worse than an empty one.

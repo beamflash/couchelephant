@@ -180,6 +180,17 @@ def _kept_picture(url):
     return _get("pub:" + url, lambda: _download(url))
 
 
+@router.get("/api/tv/art/sd/{program_id}")
+def sd_art(program_id: str):
+    """A Schedules Direct picture kept on this server. Only a file inside the
+    source's own picture folder is ever read."""
+    from . import _sdpic
+    got = _sdpic.read(program_id)
+    if not got:
+        return Response(status_code=404)
+    return Response(got[0], media_type=got[1], headers=HEADERS)
+
+
 @router.get("/api/tv/art/{key}")
 def art(key: str):
     rec = db.one("SELECT * FROM recordings WHERE uid = ?", (key,))

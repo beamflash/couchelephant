@@ -38,7 +38,8 @@ NEVER_SENT = ("plex_token", "tmdb_key", "sportsdb_key", "tuner_detected",
               "sd_token_requests_day", "sd_backoff_until", "sd_backoff_code",
               "sd_backoff_action", "sd_backoff_message", "sd_backoff_step",
               "sd_backoff_for", "sd_stop_for", "sd_stop_code", "sd_stop_message",
-              "sd_images_until", "sd_images_code", "sd_images_message")
+              "sd_images_until", "sd_images_code", "sd_images_message",
+              "sd_last_attempt")
 # Keys inside a guide source's stored settings that are secrets: a location
 # can be a link with a login in it.
 SECRET_SOURCE_KEYS = ("location", "password", "url", "sha1", "username")

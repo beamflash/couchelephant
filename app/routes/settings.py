@@ -419,6 +419,8 @@ def guide_source_add(request: Request, kind: str = Form("xmltv"), name: str = Fo
         return no
     if kind == "sd" and not sd.SD_ENABLED:
         return _no(sd.NOT_AVAILABLE)
+    if kind == "sd" and db.one("SELECT 1 FROM guide_sources WHERE kind = 'sd'"):
+        return _no("Schedules Direct is already set up. Change its lineups instead.")
     if kind != "xmltv":
         return _no("Only XMLTV guides can be added here.")
     try:

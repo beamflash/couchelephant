@@ -550,9 +550,13 @@ CREATE TABLE IF NOT EXISTS sd_days (
     vcns       TEXT,
     PRIMARY KEY (source_id, station_id, day)
 );
+-- One Schedules Direct source per house (the add route refuses a second), so
+-- the program and picture rows below carry no source id.
+-- picture_due is 1 until the program's picture is kept (or known to be none).
 CREATE TABLE IF NOT EXISTS sd_programs (
-    program_id TEXT PRIMARY KEY,
-    md5        TEXT
+    program_id  TEXT PRIMARY KEY,
+    md5         TEXT,
+    picture_due INTEGER DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sd_images (
     program_key TEXT PRIMARY KEY,
@@ -827,6 +831,7 @@ MIGRATIONS = [
     ("playlist_channels", "user_number", "TEXT"),
     # The Schedules Direct lineup a guide channel came from.
     ("guide_channels", "lineup_id", "TEXT"),
+    ("sd_programs", "picture_due", "INTEGER DEFAULT 1"),
 ]
 
 

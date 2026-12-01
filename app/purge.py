@@ -22,6 +22,9 @@ class Refused(Exception):
 
 def _kind(row):
     cls = KINDS.get(row["kind"])
+    if cls is None and row["kind"] == "sd":
+        # Switched off in code, the rows can still be removed.
+        from .guides.sd import SdSource as cls
     return cls() if cls else None
 
 
@@ -108,7 +111,8 @@ def counts(row, now: int | None = None) -> dict:
         "days_of_guide": _n(
             "SELECT COUNT(DISTINCT begins_at / 86400) FROM airings "
             "WHERE program_guid IN " + _mine(sid)),
-        "pictures": urls + len(_cached_files(sid)),
+        "pictures": (extra["pictures"] if "pictures" in extra
+                     else urls + len(_cached_files(sid))),
         "cancels": len(cancel),
         "recordings_stay": stay,
     }

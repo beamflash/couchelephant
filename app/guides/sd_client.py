@@ -127,7 +127,9 @@ class SdClient:
 
     def _mask(self, text: str) -> str:
         have = _tokens.get(self._key)
-        for secret in (have["token"] if have else "", self._sha1):
+        # A very short username would mangle the text, so it is masked from 3 up.
+        user = self.username if len(self.username) >= 3 else ""
+        for secret in (have["token"] if have else "", self._sha1, user):
             if secret:
                 text = text.replace(secret, "***")
         return text

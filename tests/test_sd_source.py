@@ -53,6 +53,7 @@ def _run(sid):
 
 
 def _later(sid, seconds=7200):
+    db.set_setting("sd_last_attempt", time.time() - seconds)
     with db.tx() as c:
         c.execute("UPDATE guide_sources SET last_ok_at = ? WHERE id = ?",
                   (int(time.time()) - seconds, sid))
@@ -82,9 +83,7 @@ def test_a_second_run_inside_an_hour_is_refused(srv):
     sid = _source(srv)
     _tuner()
     assert _run(sid)[0]
-    with db.tx() as c:
-        c.execute("UPDATE guide_sources SET last_ok_at = ? WHERE id = ?",
-                  (int(time.time()) - 60, sid))
+    _later(sid, 60)
     n = len(srv.requests)
     assert _run(sid) == (False, "Schedules Direct was read less than an hour ago.")
     assert len(srv.requests) == n, "a refusal makes no request"
@@ -223,3 +222,146 @@ def test_an_unlinked_station_costs_no_schedule(srv):
     assert _run(sid)[0]
     assert not _posts(srv, "/schedules/md5")
     assert db.one("SELECT COUNT(*) n FROM guide_channels WHERE source_id = ?", (sid,))["n"] == 1
+
+
+# ----- Fix round 1
+
+def _sid_dir(sid):
+    from app import purge
+    return purge.pictures_dir(sid)
+
+
+def test_a_picture_shows_through_the_local_route(srv, client):
+    sid = _source(srv)
+    _tuner()
+    assert _run(sid)[0]
+    p = db.one("SELECT thumb FROM programs WHERE guid = ?", ("sd:" + fake_sd.PROGRAM_ID,))
+    assert p["thumb"] and not p["thumb"].startswith("http")
+    row = db.one("SELECT path FROM sd_images WHERE program_key = ?", (fake_sd.PROGRAM_ID,))
+    assert os.path.dirname(row["path"]) == str(_sid_dir(sid))
+    r = client.get(p["thumb"])
+    assert r.status_code == 200 and r.content == fake_sd.PNG
+    assert r.headers["content-type"] == "image/png"
+    assert client.get("/api/tv/art/sd/NOPE").status_code == 404
+    assert client.get("/api/tv/art/sd/..%2f..%2fetc").status_code in (400, 404)
+
+
+def test_removing_the_source_wipes_everything_of_it(srv, client, no_plex):
+    sid = _source(srv)
+    _tuner()
+    assert _run(sid)[0]
+    srv.fail(3000, on="/schedules/md5")
+    _later(sid)
+    _run(sid)
+    assert db.get_setting("sd_backoff_until")
+    from app import purge
+    purge.purge(_row(sid))
+    left = db.query("SELECT key FROM settings WHERE key LIKE 'sd\\_%' ESCAPE '\\'")
+    assert left == []
+    for t in ("sd_days", "sd_programs", "sd_images"):
+        assert db.one(f"SELECT COUNT(*) n FROM {t}")["n"] == 0
+    assert not _sid_dir(sid).exists()
+    assert _row(sid) is None
+    assert not sd_client._tokens
+
+
+def test_removing_still_works_when_sd_is_switched_off(srv, no_plex, monkeypatch):
+    sid = _source(srv)
+    _tuner()
+    assert _run(sid)[0]
+    monkeypatch.setattr(sd, "SD_ENABLED", False)
+    monkeypatch.delitem(guides.KINDS, "sd")
+    from app import purge
+    purge.purge(_row(sid))
+    assert db.one("SELECT COUNT(*) n FROM sd_images")["n"] == 0
+    assert db.one("SELECT COUNT(*) n FROM programs WHERE guid LIKE 'sd:%'")["n"] == 0
+    assert db.query("SELECT key FROM settings WHERE key LIKE 'sd\\_%' ESCAPE '\\'") == []
+
+
+def test_the_remove_preview_counts_lineups_and_pictures(srv, client, no_plex):
+    sid = _source(srv)
+    _tuner()
+    assert _run(sid)[0]
+    r = client.get(f"/api/guide-sources/{sid}/remove-preview").json()
+    assert r["lineups"] == 1 and r["pictures"] == 2
+    assert "1 lineup" in r["text"] and "2 pictures" in r["text"]
+
+
+def test_only_one_sd_source_per_house(srv, client, no_plex):
+    _source(srv)
+    r = client.post("/api/guide-sources", data={"kind": "sd", "name": "again"})
+    assert r.status_code == 400
+    assert r.json()["error"] == ("Schedules Direct is already set up. "
+                                 "Change its lineups instead.")
+
+
+def test_a_failed_run_then_refresh_now_is_refused_without_a_call(srv):
+    sid = _source(srv)
+    _tuner()
+    srv.fail(9999, on="/lineups")
+    ok, _ = guides.refresh(sid)
+    assert not ok and _row(sid)["last_ok_at"] is None
+    srv.clear()
+    n = len(srv.requests)
+    assert guides.refresh(sid) == (False, REFUSED_TEXT)
+    assert len(srv.requests) == n
+
+
+REFUSED_TEXT = "Schedules Direct was read less than an hour ago."
+
+
+def test_pictures_cut_off_by_the_cap_come_on_later_runs(srv, monkeypatch):
+    sid = _source(srv)
+    _tuner()
+    monkeypatch.setattr(sd, "IMAGE_RUN_MAX", 1)
+    assert _run(sid)[0]
+    assert db.one("SELECT COUNT(*) n FROM sd_images")["n"] == 1
+    _later(sid)
+    assert _run(sid)[0]
+    assert db.one("SELECT COUNT(*) n FROM sd_images")["n"] == 2
+    n = sum(1 for r in srv.requests if r["path"].startswith("/image/"))
+    _later(sid)
+    assert _run(sid)[0]
+    assert sum(1 for r in srv.requests if r["path"].startswith("/image/")) == n
+
+
+def test_pictures_stopped_by_the_daily_limit_come_back(srv):
+    sid = _source(srv)
+    _tuner()
+    srv.fail(5002, on="/image")
+    assert _run(sid)[0]
+    assert db.one("SELECT COUNT(*) n FROM sd_images")["n"] == 0
+    srv.clear()
+    db.set_setting("sd_images_until", "")
+    _later(sid)
+    assert _run(sid)[0]
+    assert db.one("SELECT COUNT(*) n FROM sd_images")["n"] == 2
+
+
+def test_a_vanished_lineup_clears_the_links_to_its_channels(srv):
+    sid = _source(srv)
+    _tuner()
+    _tuner("7.1")
+    with db.tx() as c:
+        gid = c.execute("INSERT INTO guide_channels (source_id, ext_id, name, lineup_id) "
+                        "VALUES (?, '99999', 'Old', 'USA-KS00000-X')", (sid,)).lastrowid
+        c.execute("UPDATE channels SET guide_channel_id = ?, guide_link_by = 'user' "
+                  "WHERE vcn = '7.1'", (gid,))
+    assert _run(sid)[0]
+    assert db.one("SELECT 1 FROM guide_channels WHERE id = ?", (gid,)) is None
+    ch = db.one("SELECT guide_channel_id g, guide_link_by b FROM channels WHERE vcn = '7.1'")
+    assert ch["g"] is None and ch["b"] is None
+
+
+def test_one_bad_lineup_map_skips_that_lineup_only(srv):
+    sid = _source(srv, lineups=("USA-KS12345-X", "USA-KS55555-X"))
+    _tuner()
+    srv.fail(2101, on="/lineups/USA-KS55555-X")
+    ok, detail = _run(sid)
+    assert ok, detail
+    assert db.one("SELECT COUNT(*) n FROM guide_channels WHERE source_id = ?", (sid,))["n"] == 1
+
+
+def test_the_username_is_masked_in_sd_messages():
+    c = sd_client.SdClient("someone", sd_client.sha1_of("x"), "http://127.0.0.1:9")
+    assert "someone" not in c._mask("Account someone is locked")
