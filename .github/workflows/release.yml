@@ -114,7 +114,10 @@ jobs:
               gh release edit --repo "$GITHUB_REPOSITORY" --notes "$body"$'\n\n'"$note" -- "$TAG"
             fi
           else
-            args=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --generate-notes)
+            # The tag already exists, so name it and give no target commit. The
+          # workflow token may not create a release on a commit that is no
+          # longer the branch head, and main moves on while installers build.
+          args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes)
             [ -z "$DRAFT" ] || args+=("$DRAFT")
             [ "$SIGNED" = true ] || args+=(--notes "$note")
             gh release create "${args[@]}" -- "$TAG" assets/*
