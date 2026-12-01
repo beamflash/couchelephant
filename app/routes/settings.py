@@ -516,13 +516,16 @@ def sd_sign_in_again(request: Request, username: str = Form(""), password: str =
         return _no("Enter your Schedules Direct username and password.")
     old = sd._client(sd._settings(row))
     new = sd_client.SdClient(username, sha1, sd.SD_BASE)
-    for k in ("sd_stop_for", "sd_backoff_for"):
-        if db.get_setting(k, "") in (old._fingerprint(), new._fingerprint()):
-            db.set_setting(k, "")
+    # The new login is tried first; the old stop lifts only once it works.
+    if db.get_setting("sd_stop_for", "") == new._fingerprint():
+        db.set_setting("sd_stop_for", "")
     try:
         new.token()
     except sd_client.SdError as e:
         return _no(e.message or "Schedules Direct did not accept that login.")
+    for k in ("sd_stop_for", "sd_backoff_for"):
+        if db.get_setting(k, "") == old._fingerprint():
+            db.set_setting(k, "")
     sd._save(row["id"], username=username, sha1=sha1)
     with db.tx() as c:
         c.execute("UPDATE guide_sources SET enabled = 1, next_run_at = 0, last_error = NULL "

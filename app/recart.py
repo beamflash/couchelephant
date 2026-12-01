@@ -106,7 +106,10 @@ def migrate(conn) -> None:
 def refresh_from_guide() -> None:
     with db.tx() as c:
         migrate(c)
-    keep_sd_pictures()
+    try:
+        keep_sd_pictures()
+    except Exception:
+        log.exception("could not keep guide pictures for recordings")
 
 
 # ---------- a Schedules Direct picture, kept with the recording ----------

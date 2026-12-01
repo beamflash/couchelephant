@@ -19,7 +19,7 @@ import threading
 import time
 
 from . import db, expectations, health, language, recorder, smartfilter, teamcat
-from .guides import MOVED_PLEX, plex_set_up
+from .guides import HIDDEN_OFF, MOVED_PLEX, plex_set_up
 from .guides.keys import guid_source
 from .plex import Plex, PlexError
 
@@ -43,8 +43,7 @@ _AIRING_SQL = """SELECT a.*, p.title, p.grandparent_title, p.rating_key, p.teams
            JOIN programs p ON p.guid = a.program_guid
            LEFT JOIN channels c ON c.vcn = a.channel_vcn
            WHERE a.begins_at BETWEEN ? AND ?
-             AND (p.source_id IS NULL OR p.source_id NOT IN
-                  (SELECT id FROM guide_sources WHERE enabled = 0))
+             AND """ + HIDDEN_OFF + """
              AND """ + MOVED_PLEX
 
 
