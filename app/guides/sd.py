@@ -1,5 +1,5 @@
 """Schedules Direct, the guide source. This file holds the constants and the
-off switch; the source itself comes in the next tasks."""
+off switch; the source itself is not here yet."""
 from . import register
 
 # The one switch. If SD refuses us, set this False and the release ships
