@@ -66,6 +66,13 @@ def make_scrubber() -> Scrubber:
     # So is a playlist's location and every stream link in it.
     for r in db.query("SELECT location, headers FROM playlists"):
         secrets_ += [r["location"] or "", r["headers"] or ""]
+        # Each header's value on its own: a bare token shows up outside the JSON.
+        try:
+            hdrs = json.loads(r["headers"] or "{}")
+        except ValueError:
+            hdrs = {}
+        if isinstance(hdrs, dict):
+            secrets_ += [str(v) for v in hdrs.values()]
     for r in db.query("SELECT url FROM playlist_channels"):
         secrets_.append(r["url"] or "")
     hosts = [s.get(k) or "" for k in HOST_SETTINGS]

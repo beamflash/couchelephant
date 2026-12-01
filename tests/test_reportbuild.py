@@ -260,3 +260,12 @@ def test_the_word_playlist_survives_a_report(client):
     playlist._sync_box(pid)
     said = "Every stream of this playlist is in use."
     assert make_scrubber().text(said) == said
+
+
+def test_a_playlist_header_value_is_scrubbed_on_its_own(client):
+    with db.tx() as c:
+        c.execute("INSERT INTO playlists (name, location, headers, enabled) VALUES (?,?,?,1)",
+                  ("Mine", "http://h.example/l.m3u",
+                   json.dumps({"X-Login": "zebraquartz"})))
+    out = reportbuild.make_scrubber().text("sent zebraquartz to the host")
+    assert "zebraquartz" not in out
