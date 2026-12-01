@@ -246,7 +246,7 @@ def test_a_manual_recording_works_in_a_plex_house_for_a_playlist_channel(
         c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url, vcn, "
                   "enabled) VALUES (1, 'k', 'P1', 'http://x.example/1', '1000', 1)")
     from app import tuner as tn
-    monkeypatch.setattr(tn, "check", lambda vcn: None)
+    monkeypatch.setattr(tn, "check", lambda vcn, later=False: None)
     r = _manual(client, vcn="1000")
     assert r.status_code == 200, r.text
 
@@ -523,8 +523,7 @@ def test_manual_times_are_checked_strictly(client, no_plex, tuner):
     ok = client.post("/api/record/manual", data={
         "vcn": "5.1", "starts_at": soon + "+00:00", "stops_at": later + "+00:00"})
     assert ok.status_code == 200, ok.text
-    for bad in ({"starts_at": soon + "+05:00", "stops_at": later + "+05:00"},
-                {"starts_at": "9" * 400, "stops_at": "9" * 401},
+    for bad in ({"starts_at": "9" * 400, "stops_at": "9" * 401},
                 {"starts_at": "99999999999999", "stops_at": "99999999999999999"},
                 {"starts_at": str(NOW + 31 * 86400), "stops_at": str(NOW + 31 * 86400 + H)},
                 {"starts_at": "0001-01-01T00:00", "stops_at": "9999-12-31T23:59"}):
@@ -796,3 +795,68 @@ def test_plex_first_reads_the_shared_guid_helper():
     import inspect
     assert "guid_source(" in inspect.getsource(passes._plex_first)
     assert 'startswith("plex://")' not in inspect.getsource(passes._plex_first)
+
+
+# ---- phase 3 fixes: bookings, times ----
+
+def _busy_playlist(vcn="1000"):
+    from app import playlist, tuner
+    with db.tx() as c:
+        pid = c.execute("INSERT INTO playlists (name, location, max_streams, enabled) "
+                        "VALUES ('P', 'x', 1, 1)").lastrowid
+        c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url, number, "
+                  "vcn, enabled) VALUES (?, 'k', 'P1', 'http://x.example/1', ?, ?, 1)",
+                  (pid, vcn, vcn))
+    playlist._sync_box(pid)
+    _bare_channel(vcn, "m3u")
+    box = db.one("SELECT * FROM tuner_boxes WHERE address = ?", (f"playlist:{pid}",))
+    tuner.hold(4242, box["id"], vcn)
+    return tuner
+
+
+def test_a_booking_for_later_is_taken_while_every_playlist_stream_is_busy(
+        client, no_plex):
+    tn = _busy_playlist()
+    try:
+        r = _manual(client, vcn="1000")
+        assert r.status_code == 200 and r.json()["ok"] is True, r.text
+    finally:
+        tn.release(4242)
+
+
+def test_watching_now_still_refuses_while_every_playlist_stream_is_busy(no_plex):
+    import pytest
+
+    from app import tuner as tn
+    tuner = _busy_playlist()
+    try:
+        with pytest.raises(tn.NoTunerFree):
+            tn.check("1000")
+        tn.check("1000", later=True)
+    finally:
+        tuner.release(4242)
+
+
+def test_a_manual_time_with_the_browsers_offset_is_that_moment(client, no_plex, tuner):
+    _bare_channel()
+    db.set_setting("timezone", "UTC")
+    s = time.strftime("%Y-%m-%dT%H:%M", time.gmtime(NOW + H))
+    e = time.strftime("%Y-%m-%dT%H:%M", time.gmtime(NOW + 2 * H))
+    # The same two moments, said in a zone five hours east of the house.
+    east = lambda t: time.strftime("%Y-%m-%dT%H:%M", time.gmtime(t + 5 * 3600)) + "+05:00"  # noqa: E731
+    r = client.post("/api/record/manual", data={
+        "vcn": "5.1", "starts_at": east(NOW + H), "stops_at": east(NOW + 2 * H)})
+    assert r.status_code == 200, r.text
+    rec = db.one("SELECT starts_at, stops_at FROM recordings WHERE kind = 'recording'")
+    assert (rec["starts_at"], rec["stops_at"]) == (
+        int(time.mktime(time.strptime(s, "%Y-%m-%dT%H:%M")) - time.timezone),
+        int(time.mktime(time.strptime(e, "%Y-%m-%dT%H:%M")) - time.timezone))
+
+
+def test_the_same_manual_booking_twice_is_refused(client, no_plex, tuner):
+    _bare_channel()
+    assert _manual(client).status_code == 200
+    again = _manual(client)
+    assert again.status_code == 409 and again.json()["ok"] is False
+    assert db.one("SELECT COUNT(*) c FROM recordings")["c"] == 1
+    assert _manual(client, start=NOW + 3 * H).status_code == 200

@@ -429,15 +429,27 @@ def _capture_ffmpeg() -> str:
     return os.environ.get("COUCHELEPHANT_CAPTURE_FFMPEG") or FFMPEG
 
 
-def _capture_argv(url: str, user_agent: str, headers: dict, aac: bool) -> list[str]:
+_SCHEME_LIKE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
+
+
+def _capture_argv(url: str, user_agent: str, headers: dict, aac: bool,
+                  location: str = "") -> list[str]:
     """ffmpeg reading one stream into MPEG-TS on stdout. The address is the one
     secret in it: the command line is never logged."""
     # "info" because its "Input #0" line is how we know the stream opened; the
     # rest of what ffmpeg says is read and thrown away.
     args = [_capture_ffmpeg(), "-hide_banner", "-loglevel", "info", "-nostats", "-nostdin"]
+    # Only network protocols, and "file" for a plain path in a file on disk.
+    allowed = "http,https,tcp,tls,crypto,hls,rtmp,rtmps,rtsp,udp,rtp"
+    if not _SCHEME_LIKE.match(url.strip()):
+        allowed += ",file"
+    args += ["-protocol_whitelist", allowed]
     if url.lower().startswith(("http://", "https://")):
         args += ["-user_agent", user_agent]
-        extra = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+        # Login headers go only to the host the playlist came from.
+        from . import playlist
+        extra = "".join(f"{k}: {v}\r\n" for k, v in headers.items()) \
+            if playlist.is_web(location) and playlist._same_host(location, url) else ""
         if extra:
             args += ["-headers", extra]
     args += ["-i", url]
@@ -445,12 +457,12 @@ def _capture_argv(url: str, user_agent: str, headers: dict, aac: bool) -> list[s
     return args + ["-f", "mpegts", "pipe:1"]
 
 
-def _playlist_words(box) -> tuple[str, str, dict]:
-    """(name, user agent, extra headers) of a playlist's box."""
-    row = db.one("SELECT name, user_agent, headers FROM playlists WHERE id = ?",
+def _playlist_words(box) -> tuple[str, str, dict, str]:
+    """(name, user agent, extra headers, location) of a playlist's box."""
+    row = db.one("SELECT name, user_agent, headers, location FROM playlists WHERE id = ?",
                  (tunerbox._playlist_id(box),))
     if not row:
-        return "playlist", "CouchElephant", {}
+        return "playlist", "CouchElephant", {}, ""
     try:
         extra = json.loads(row["headers"] or "{}")
     except ValueError:
@@ -458,7 +470,7 @@ def _playlist_words(box) -> tuple[str, str, dict]:
     # A header value with a line break could smuggle in another header.
     clean = {re.sub(r"[\r\n]", "", str(k)): re.sub(r"[\r\n]", "", str(v))
              for k, v in (extra if isinstance(extra, dict) else {}).items()}
-    return row["name"], row["user_agent"] or "CouchElephant", clean
+    return row["name"], row["user_agent"] or "CouchElephant", clean, row["location"] or ""
 
 
 def _busy_words(vcn: str) -> str:
@@ -520,7 +532,7 @@ class Capture(threading.Thread):
         except OSError:
             pass
         self._fresh = False         # a new connection, no byte read from it yet
-        self._kind: tuple[bool, ...] = ()   # (is a playlist,) once a box has carried it
+        self._kind: tuple[bool, ...] = ()   # (is a playlist,) once bytes flowed
         self._delay = 3             # seconds to wait after a failed playlist round
         self._slow = False          # the last failure was a playlist's
         self._aac: set[int] = set() # playlists whose stream needed its sound re-encoded
@@ -549,9 +561,9 @@ class Capture(threading.Thread):
                     failed.add(box["id"])       # another job took the last stream
                     self.error = "Every stream of this playlist is in use."
                     continue
-                if not self._kind:
-                    self._kind = (tunerbox.is_m3u(box),)
                 if self._stream(box, url):
+                    if not self._kind:
+                        self._kind = (tunerbox.is_m3u(box),)
                     self._delay, self._slow = 3, False
                     failed.clear()
                 elif tunerbox.is_m3u(box):
@@ -576,7 +588,11 @@ class Capture(threading.Thread):
     def _stream_ffmpeg(self, box, url) -> bool:
         """Read a playlist's stream through ffmpeg until it stops. True if it
         sent anything. The stream goes back on any exit (see _stream)."""
-        name, agent, headers = _playlist_words(box)
+        name, agent, headers, location = _playlist_words(box)
+        from . import playlist
+        if not playlist.safe_stream(url, playlist.is_web(location)):
+            self.error = f"Could not read the playlist stream {name}."
+            return False
         try:
             # First a plain copy; a stream that cannot be copied into MPEG-TS
             # gets its sound re-encoded, once. What worked is remembered.
@@ -584,7 +600,7 @@ class Capture(threading.Thread):
                 if self._halt.is_set():
                     return False
                 got, opened = self._run_ffmpeg(
-                    box, _capture_argv(url, agent, headers, aac), name)
+                    box, _capture_argv(url, agent, headers, aac, location), name)
                 if got:
                     if aac:
                         self._aac.add(box["id"])

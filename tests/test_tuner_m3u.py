@@ -234,3 +234,21 @@ def test_the_recorder_status_tuner_url_is_never_a_playlist(client):
     _pw_playlist()
     got = client.get("/api/recorder/status").json()
     assert not got["tuner"]["url"].startswith("playlist:")
+
+
+def test_hdhr_only_leaves_playlist_streams_out():
+    _playlist(max_streams=3)
+    assert tuner.free() == 3
+    with pytest.raises(tuner.TunerError):
+        tuner.free(hdhr_only=True)         # no HDHomeRun box at all
+
+
+def test_check_for_a_booking_is_not_refused_by_a_busy_playlist():
+    pid = _playlist(max_streams=1)
+    tuner.hold(1, _box(pid)["id"], "2001")
+    try:
+        with pytest.raises(tuner.NoTunerFree):
+            tuner.check("2001")
+        tuner.check("2001", later=True)
+    finally:
+        tuner.release(1)

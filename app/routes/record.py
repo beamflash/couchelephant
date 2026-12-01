@@ -380,7 +380,7 @@ def _record_ourselves(row, prefs):
     try:
         # Asked now, so an ATSC 3.0 or encrypted channel is refused at the
         # booking and not at kickoff.
-        tuner.check(row["channel_vcn"])
+        tuner.check(row["channel_vcn"], later=True)
     except tuner.TunerError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     held = passes.already_handled(row["program_guid"])
@@ -480,8 +480,8 @@ _EPOCH_CAP = 4102444800     # 2100: past it a number is a typo
 
 def _when(text: str) -> int:
     """Epoch seconds, or a browser's date-and-time box ("2026-12-01T20:00") in
-    the house's own zone. A time that names another offset is refused, never
-    quietly moved. Raises ValueError with the words for the person."""
+    the house's own zone. A time that names an offset (the browser's own) is
+    taken as that moment. Raises ValueError with the words for the person."""
     text = (text or "").strip()
     if text.isascii() and text.isdigit():
         if len(text) > 11 or int(text) > _EPOCH_CAP:
@@ -489,18 +489,12 @@ def _when(text: str) -> int:
         return int(text)
     try:
         when = datetime.datetime.fromisoformat(text)
-        zone = tz()
         if when.tzinfo is not None:
-            here = when.astimezone(zone)
-            if here.utcoffset() != when.utcoffset():
-                raise ValueError("That time is in a different time zone than this house.")
             return int(when.timestamp())
-        return int(when.replace(tzinfo=zone).timestamp())
+        return int(when.replace(tzinfo=tz()).timestamp())
     except (OverflowError, OSError):
         raise ValueError("That time is out of range.") from None
-    except ValueError as e:
-        if "time zone" in str(e):
-            raise
+    except ValueError:
         raise ValueError("Give the start and the end as a date and time.") from None
 
 
@@ -538,9 +532,13 @@ async def api_record_manual(vcn: str = Form(...), starts_at: str = Form(...),
     if recorder_off():
         return recorder_off()
     try:
-        tuner.check(ch["vcn"])
+        await asyncio.to_thread(tuner.check, ch["vcn"], True)
     except tuner.TunerError as e:
         return _bad(str(e))
+    if db.one("SELECT 1 FROM recordings WHERE kind = 'recording' AND source = 'manual' "
+              "AND channel_vcn = ? AND starts_at = ? AND stops_at = ? "
+              "AND state IN ('scheduled', 'recording')", (str(ch["vcn"]), start, stop)):
+        return JSONResponse({"ok": False, "error": "That is already booked."}, status_code=409)
     name = (title or "").strip()[:120] or f"Channel {ch['vcn']}"
     rec_id = await asyncio.to_thread(
         recorder.book_by_time, ch["vcn"], start, stop,

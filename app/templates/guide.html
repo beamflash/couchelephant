@@ -452,12 +452,19 @@
     f.addEventListener('submit', function (e) {
       e.preventDefault();
       var msg = f.querySelector('.gng-msg');
+      var go = f.querySelector('button[type=submit]');
+      if (go.disabled) return;
+      // The boxes hold the browser's own clock; the server wants a moment.
+      var from = Math.floor(new Date(f.starts_at.value).getTime() / 1000);
+      var to = Math.floor(new Date(f.stops_at.value).getTime() / 1000);
       var body = new URLSearchParams({vcn: c.vcn, title: f.title.value,
-                                      starts_at: f.starts_at.value, stops_at: f.stops_at.value});
+                                      starts_at: String(from), stops_at: String(to)});
+      go.disabled = true;
       fetch('/api/record/manual', {method: 'POST', body: body})
         .then(function (r) { return r.json(); })
         .then(function (d) { msg.textContent = d.ok ? 'Booked.' : (d.error || 'Could not book that.'); })
-        .catch(function () { msg.textContent = 'Could not book that.'; });
+        .catch(function () { msg.textContent = 'Could not book that.'; })
+        .then(function () { go.disabled = false; });
     });
     box.appendChild(t); box.appendChild(btn); box.appendChild(f);
     lane.appendChild(box);

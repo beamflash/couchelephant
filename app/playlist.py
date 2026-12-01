@@ -50,10 +50,28 @@ def _split(line):
     return attrs, (body[comma + 1:].strip() if comma >= 0 else "")
 
 
-def parse(source, stats=None):
+# What ffmpeg may be told to open for a playlist entry.
+STREAM_SCHEMES = ("http", "https", "rtmp", "rtmps", "rtsp", "udp", "rtp")
+_SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.\-]*):")
+
+
+def is_web(location) -> bool:
+    return bool(re.match(r"^https?://", (location or "").strip(), re.I))
+
+
+def safe_stream(url, web) -> bool:
+    """A web playlist may only name network streams. A file on disk may name
+    a plain path as well. file:, concat:, subfile: and the like never."""
+    m = _SCHEME.match((url or "").strip())
+    if m:
+        return m.group(1).lower() in STREAM_SCHEMES
+    return not web
+
+
+def parse(source, stats=None, web=None):
     """Yield one dict per usable entry from an open file or any iterable of
-    lines. An entry with no stream line is skipped and counted in
-    stats['skipped']."""
+    lines. An entry with no stream line, or a stream link ffmpeg should not
+    open (when web is given), is skipped and counted in stats['skipped']."""
     stats = stats if stats is not None else {}
     stats.setdefault("skipped", 0)
     seen: dict[str, int] = {}
@@ -73,6 +91,9 @@ def parse(source, stats=None):
             group = line.split(":", 1)[1].strip() or None
         elif line.startswith("#"):
             continue
+        elif pending is not None and web is not None and not safe_stream(line, web):
+            stats["skipped"] += 1
+            pending = None
         elif pending is not None:
             a = pending["attrs"]
             name = pending["name"] or a.get("tvg-name") or ""
@@ -336,7 +357,7 @@ def refresh(playlist_id: int) -> dict:
         if not any(ln.strip().upper().startswith("#EXTM3U") for ln in lines[:5]):
             raise Failed("that is not an M3U playlist")
         stats: dict = {}
-        entries = list(parse(lines, stats))
+        entries = list(parse(lines, stats, web=is_web(pl["location"])))
         if not entries and db.one("SELECT 1 FROM playlist_channels WHERE playlist_id = ?",
                                   (playlist_id,)):
             raise Failed("The playlist came back empty")

@@ -258,3 +258,14 @@ def test_a_broken_answer_is_caught_and_changes_nothing(board, monkeypatch):
     monkeypatch.setattr(overtime, "_get", lambda *a: [{"no": "id"}, None])
     overtime.tick(rec["ends_at"] - 3600)
     assert recorder.get(rec["id"])["stops_at"] == rec["stops_at"]
+
+
+def test_a_free_playlist_stream_is_not_a_tuner_plex_can_use(monkeypatch):
+    # Only a busy playlist is on this house; Plex starts a recording. Streams
+    # of a playlist are ours, so they are not counted at all.
+    from app import tuner
+    seen = []
+    monkeypatch.setattr(overtime, "_plex_starting", lambda now: True)
+    monkeypatch.setattr(tuner, "free", lambda vcn=None, hdhr_only=False: seen.append(hdhr_only) or 0)
+    assert overtime._tuner_wanted({"id": 0}, int(time.time())) is True
+    assert seen == [True]

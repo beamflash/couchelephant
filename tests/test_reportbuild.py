@@ -250,3 +250,13 @@ def test_guide_source_location_never_in_a_report(client):
         assert bit not in out, bit
     assert part["guide_sources"]["by_kind"]["xmltv"] == 2
     assert {"ok", "error"} <= set(part["guide_sources"]["last_codes"])
+
+
+def test_the_word_playlist_survives_a_report(client):
+    from app import playlist
+    with db.tx() as c:
+        pid = c.execute("INSERT INTO playlists (name, location, max_streams, enabled) "
+                        "VALUES ('Mine', 'x', 1, 1)").lastrowid
+    playlist._sync_box(pid)
+    said = "Every stream of this playlist is in use."
+    assert make_scrubber().text(said) == said

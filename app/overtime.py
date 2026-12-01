@@ -325,7 +325,7 @@ def _tuner_wanted(rec, now) -> bool:
         # channel, so each channel is asked about.
         if waiting:
             return any(_none_free(r["channel_vcn"]) for r in waiting)
-        return tuner.free() == 0
+        return tuner.free(hdhr_only=True) == 0
     except tuner.TunerError:
         return False
 

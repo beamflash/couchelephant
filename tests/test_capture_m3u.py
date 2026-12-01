@@ -49,8 +49,9 @@ def iptv(monkeypatch):
         with db.tx() as c:
             pid = c.execute(
                 "INSERT INTO playlists (name, location, max_streams, user_agent, headers, "
-                "enabled) VALUES (?, 'x', ?, ?, ?, 1)",
-                (name, max_streams, user_agent, json.dumps(headers or {}))).lastrowid
+                "enabled) VALUES (?, ?, ?, ?, ?, 1)",
+                (name, base + "/list.m3u", max_streams, user_agent,
+                 json.dumps(headers or {}))).lastrowid
             c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url, number, "
                       "vcn, enabled) VALUES (?, 'k1', 'Game One', ?, ?, ?, 1)",
                       (pid, base.replace("http://", f"http://{secret}") + path, vcn, vcn))
@@ -240,7 +241,7 @@ def test_a_missing_capture_ffmpeg_leaks_no_url(iptv, monkeypatch, caplog):
         assert secret not in caplog.text + str(dict(rec))
 
 
-def test_the_kind_is_fixed_when_the_first_box_is_chosen(monkeypatch, tmp_path):
+def test_the_kind_is_fixed_when_bytes_flowed(monkeypatch, tmp_path):
     hd = {"id": 1, "kind": "hdhr"}
     pl = {"id": 2, "kind": "m3u"}
     cap = recorder.Capture(lambda: [(hd, "u1"), (pl, "u2")], str(tmp_path / "f.ts"), 1)
@@ -250,8 +251,59 @@ def test_the_kind_is_fixed_when_the_first_box_is_chosen(monkeypatch, tmp_path):
         seen.append(box["id"])
         if len(seen) >= 3:
             cap._halt.set()
-        return False                      # the first box never sends a byte
+        return box["id"] == 1             # the first box sends, and the kind is fixed
     monkeypatch.setattr(cap, "_stream", stream)
     monkeypatch.setattr(cap._halt, "wait", lambda t: None)
     cap.run()
     assert 2 not in seen
+
+
+def test_a_box_that_never_sent_a_byte_does_not_fix_the_kind(monkeypatch, tmp_path):
+    hd = {"id": 1, "kind": "hdhr"}
+    pl = {"id": 2, "kind": "m3u"}
+    cap = recorder.Capture(lambda: [(hd, "u1"), (pl, "u2")], str(tmp_path / "f.ts"), 1)
+    seen = []
+
+    def stream(box, url):
+        seen.append(box["id"])
+        if box["id"] == 2:
+            cap._halt.set()
+        return box["id"] == 2
+    monkeypatch.setattr(recorder.tuner, "reserve", lambda *a: True)
+    monkeypatch.setattr(cap, "_vcn", lambda: "")
+    monkeypatch.setattr(cap, "_stream", stream)
+    monkeypatch.setattr(cap._halt, "wait", lambda t: None)
+    cap.run()
+    assert seen == [1, 2] and cap._kind == (True,)
+
+
+def test_capture_argv_whitelists_protocols_and_file_only_for_plain_paths():
+    web = recorder._capture_argv("http://h.example/a.ts", "UA", {}, False, "http://h.example/l.m3u")
+    got = web[web.index("-protocol_whitelist") + 1].split(",")
+    assert "http" in got and "file" not in got and "concat" not in got
+    plain = recorder._capture_argv("/media/a.ts", "UA", {}, False, "/lists/l.m3u")
+    assert "file" in plain[plain.index("-protocol_whitelist") + 1].split(",")
+
+
+def test_login_headers_go_only_to_the_playlists_own_host():
+    h = {"X-Token": "abc"}
+    same = recorder._capture_argv("http://h.example/a.ts", "UA", h, False, "http://h.example/l.m3u")
+    assert "-headers" in same
+    other = recorder._capture_argv("http://cdn.example/a.ts", "UA", h, False,
+                                   "http://h.example/l.m3u")
+    assert "-headers" not in other and other[other.index("-user_agent") + 1] == "UA"
+    local = recorder._capture_argv("http://cdn.example/a.ts", "UA", h, False, "/lists/l.m3u")
+    assert "-headers" not in local
+
+
+def test_a_stream_link_ffmpeg_should_not_open_is_never_run(monkeypatch, tmp_path):
+    with db.tx() as c:
+        pid = c.execute("INSERT INTO playlists (name, location, enabled) "
+                        "VALUES ('Mine', 'http://h.example/l.m3u', 1)").lastrowid
+    box = {"id": 1, "kind": "m3u", "address": f"playlist:{pid}"}
+    cap = recorder.Capture(lambda: [], str(tmp_path / "f.ts"), 1)
+    ran = []
+    monkeypatch.setattr(cap, "_run_ffmpeg", lambda *a, **k: ran.append(a) or (True, True))
+    assert cap._stream_ffmpeg(box, "file:///etc/passwd") is False
+    assert cap._stream_ffmpeg(box, "concat:/etc/passwd|x") is False
+    assert ran == []

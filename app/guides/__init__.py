@@ -24,8 +24,6 @@ RUN_LOCK = threading.Lock()
 # booked. Add to a query that joins programs as p.
 HIDDEN_OFF = ("(p.source_id IS NULL OR p.source_id NOT IN "
               "(SELECT id FROM guide_sources WHERE enabled = 0))")
-# A hidden channel is left out of every listing and new booking. Passes that
-# already exist keep recording on it, so the pass queries use HIDDEN_OFF only.
 def dead_ch(alias: str = "") -> str:
     """A playlist channel whose playlist or entry is off. It is left out of
     listings by this test, never by changing the row: `hidden` is only ever the
@@ -40,6 +38,8 @@ def shown_ch(alias: str = "") -> str:
     return f"COALESCE({alias}hidden, 0) = 0 AND NOT {dead_ch(alias)}"
 
 
+# A hidden channel is left out of every listing and new booking. Passes that
+# already exist keep recording on it, so the pass queries use HIDDEN_OFF only.
 HIDDEN_CH = ("(a.channel_vcn IS NULL OR a.channel_vcn NOT IN "
              "(SELECT channels.vcn FROM channels WHERE COALESCE(channels.hidden, 0) = 1 OR "
              + dead_ch("channels.") + "))")

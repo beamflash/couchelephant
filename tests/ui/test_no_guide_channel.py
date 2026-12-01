@@ -48,3 +48,15 @@ def test_record_a_no_guide_channel_by_time(page, tuner):
     rec = db.one("SELECT * FROM recordings WHERE kind = 'recording'")
     assert (rec["channel_vcn"], rec["title"], rec["state"]) == ("5.1", "Late show", "scheduled")
     assert page.csp_violations == []
+
+
+def test_a_double_click_on_record_books_once(page, tuner):
+    _bare(tuner)
+    page.goto("/guide")
+    page.wait_for_selector(".growr .gnoguide")
+    page.click(".gng-rec")
+    page.eval_on_selector(".gng-form button[type=submit]", "b => { b.click(); b.click(); }")
+    page.wait_for_function(
+        "() => document.querySelector('.gng-msg').textContent !== ''")
+    assert db.one("SELECT COUNT(*) c FROM recordings WHERE kind = 'recording'")["c"] == 1
+    assert page.csp_violations == []

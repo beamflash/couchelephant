@@ -208,14 +208,22 @@ def carrying(vcn: str) -> set[int]:
     return {b["id"] for b, _, _ in _carry(boxes, vcn)[0]} if boxes else set()
 
 
-def check(vcn: str) -> None:
-    """Raises if the channel cannot be recorded or watched, in words."""
-    pick(vcn)
+def check(vcn: str, later: bool = False) -> None:
+    """Raises if the channel cannot be recorded or watched, in words. A booking
+    is about later (later=True): every tuner busy now does not refuse it."""
+    try:
+        pick(vcn)
+    except NoTunerFree:
+        if not later:
+            raise
 
 
-def free(vcn: str | None = None) -> int:
-    """Free tuners across every box, or across the boxes that carry a channel."""
+def free(vcn: str | None = None, hdhr_only: bool = False) -> int:
+    """Free tuners across every box, or across the boxes that carry a channel.
+    hdhr_only leaves out playlists: their streams are ours, not Plex's."""
     boxes = allowed_boxes()
+    if hdhr_only:
+        boxes = [b for b in boxes if not tunerbox.is_m3u(b)]
     if not boxes:
         raise TunerError(NO_ADDRESS)
     if vcn is not None:

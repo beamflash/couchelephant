@@ -463,3 +463,24 @@ def test_a_kept_customised_row_is_never_handed_to_another_entry(no_plex):
         c.execute("UPDATE playlist_channels SET enabled = 1 WHERE ext_key = 'a'")
     playlist.assign_numbers(pid)
     assert _entries(pid)["A"]["vcn"] == a_vcn
+
+
+def test_a_web_playlist_only_names_network_streams():
+    lines = ["#EXTM3U"]
+    for i, u in enumerate(["http://a.example/1", "https://a.example/2", "rtmp://a.example/3",
+                           "udp://@1.2.3.4:5", "file:///etc/passwd", "concat:/etc/passwd|x",
+                           "subfile,,start,0:/etc/passwd", "tcp://127.0.0.1:22",
+                           "/etc/passwd", "pipe:0"]):
+        lines += [f"#EXTINF:-1,Ch{i}", u]
+    stats = {}
+    got = [e["url"] for e in playlist.parse(lines, stats, web=True)]
+    assert got == ["http://a.example/1", "https://a.example/2", "rtmp://a.example/3",
+                   "udp://@1.2.3.4:5"]
+    assert stats["skipped"] == 6
+
+
+def test_a_file_playlist_may_also_name_plain_paths():
+    lines = ["#EXTM3U", "#EXTINF:-1,A", "/media/a.ts", "#EXTINF:-1,B", "file:///etc/passwd",
+             "#EXTINF:-1,C", "http://a.example/c"]
+    got = [e["url"] for e in playlist.parse(lines, {}, web=False)]
+    assert got == ["/media/a.ts", "http://a.example/c"]
