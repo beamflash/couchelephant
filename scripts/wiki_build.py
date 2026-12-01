@@ -117,6 +117,55 @@ def _split_code(text: str):
     return out
 
 
+LIST_ITEM = re.compile(r"^( *)([-*+]|\d+[.)])( +|$)")
+
+
+def nest_lists(text: str) -> str:
+    """Re-indent nested lists to 4 spaces a level.
+
+    GitHub nests a list item at 2 spaces (or under a "1. " item's text, 3).
+    Python-Markdown needs 4, and renders anything less as one flat list.
+    Text and code inside an item move with the item."""
+    out = []
+    stack: list[tuple[int, int]] = []   # (source indent, shift) per open level
+    fence_shift = None                  # inside a fence: the shift it started with
+    for line in text.splitlines(keepends=True):
+        indent = len(line) - len(line.lstrip(" "))
+        if fence_shift is not None:
+            if FENCE.match(line):
+                shift, fence_shift = fence_shift, None
+            else:
+                shift = fence_shift
+            out.append(" " * max(0, indent + shift) + line[indent:] if line.strip() else line)
+            continue
+        if not line.strip():
+            out.append(line)
+            continue
+        m = LIST_ITEM.match(line)
+        if m:
+            while stack and indent < stack[-1][0]:
+                stack.pop()
+            if stack and indent == stack[-1][0]:
+                shift = stack[-1][1]
+            else:
+                level = len(stack)
+                shift = 4 * level - indent if level else 0
+                stack.append((indent, shift))
+            out.append(" " * (indent + shift) + line[indent:])
+            continue
+        if indent == 0:
+            stack = []
+            shift = 0
+        else:
+            # Belongs to the deepest open item it sits inside.
+            owners = [s for i, s in stack if i < indent]
+            shift = owners[-1] if owners else 0
+        if FENCE.match(line):
+            fence_shift = shift
+        out.append(" " * (indent + shift) + line[indent:])
+    return "".join(out)
+
+
 def convert_links(text: str, pages: list[Page], warnings: list[str] | None = None,
                   where: str = "") -> str:
     """Rewrite wiki links in `text` as links to the site's own files."""
@@ -344,7 +393,7 @@ def prepare(wiki: Path, work: Path, logo: Path | None = None):
 
     for p in pages:
         text = strip_front_matter(p.path.read_text(encoding="utf-8"))
-        body = convert_links(text, pages, warnings, p.path.name)
+        body = nest_lists(convert_links(text, pages, warnings, p.path.name))
         if footer.strip():
             body = body.rstrip() + "\n\n---\n\n" + footer.strip() + "\n"
         (docs / p.out).write_text(_front_matter(p) + body, encoding="utf-8")

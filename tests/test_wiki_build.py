@@ -213,3 +213,40 @@ def test_odd_names_stay_safe(tmp_path, name):
     text = (tmp_path / "work" / "docs" / page.out).read_text()
     assert text.split("\n")[1] == "edit_url: " + json.dumps(url)
     assert f"{json.dumps(name)}: {page.out}" in (tmp_path / "work" / "mkdocs.yml").read_text()
+
+
+# GitHub nests a list at 2 spaces; MkDocs (Python-Markdown) needs 4, or the
+# items come out flat. The builder must turn one into the other.
+def test_two_space_nested_list_becomes_four():
+    src = "- **A tuner.** One of these:\n  - HDHomeRun.\n  - M3U.\n- **A guide.**\n"
+    assert wb.nest_lists(src) == ("- **A tuner.** One of these:\n    - HDHomeRun.\n"
+                                  "    - M3U.\n- **A guide.**\n")
+
+
+def test_three_levels_and_numbered_parents():
+    src = "1. One\n   - a\n     - deep\n2. Two\n"
+    assert wb.nest_lists(src) == "1. One\n    - a\n        - deep\n2. Two\n"
+
+
+def test_four_space_nesting_is_left_as_it_is():
+    src = "- top\n    - nested\n- top\n"
+    assert wb.nest_lists(src) == src
+
+
+def test_continuation_and_code_inside_a_nested_item_move_with_it():
+    src = "- top\n  - item\n\n    more about item\n\n    ```bash\n    x\n    ```\n"
+    assert wb.nest_lists(src) == ("- top\n    - item\n\n      more about item\n\n"
+                                  "      ```bash\n      x\n      ```\n")
+
+
+def test_lists_end_at_ordinary_text_and_code_is_untouched():
+    src = "- a\n  - b\n\nText.\n\n```\n  - not a list\n```\n"
+    assert wb.nest_lists(src) == "- a\n    - b\n\nText.\n\n```\n  - not a list\n```\n"
+
+
+def test_prepare_nests_lists(tmp_path):
+    wiki = tmp_path / "wiki"
+    wiki.mkdir()
+    make_wiki(wiki, {"Home.md": "- a\n  - b\n"})
+    wb.prepare(wiki, tmp_path / "work")
+    assert "\n    - b\n" in (tmp_path / "work" / "docs" / "index.md").read_text()
