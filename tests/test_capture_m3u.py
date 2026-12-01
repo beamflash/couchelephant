@@ -278,22 +278,71 @@ def test_a_box_that_never_sent_a_byte_does_not_fix_the_kind(monkeypatch, tmp_pat
 
 
 def test_capture_argv_whitelists_protocols_and_file_only_for_plain_paths():
-    web = recorder._capture_argv("http://h.example/a.ts", "UA", {}, False, "http://h.example/l.m3u")
-    got = web[web.index("-protocol_whitelist") + 1].split(",")
-    assert "http" in got and "file" not in got and "concat" not in got
-    plain = recorder._capture_argv("/media/a.ts", "UA", {}, False, "/lists/l.m3u")
+    web = recorder._capture_argv("http://h.example/a.ts", False)
+    assert web[web.index("-protocol_whitelist") + 1] == "pipe"      # ffmpeg reads stdin only
+    rtmp = recorder._capture_argv("rtmp://h.example/live", False)
+    got = rtmp[rtmp.index("-protocol_whitelist") + 1].split(",")
+    assert "rtmp" in got and "file" not in got and "concat" not in got and "http" not in got
+    plain = recorder._capture_argv("/media/a.ts", False)
     assert "file" in plain[plain.index("-protocol_whitelist") + 1].split(",")
 
 
+def test_a_web_streams_address_and_login_are_not_in_ffmpegs_argv():
+    argv = recorder._capture_argv("http://bob:hunter2@h.example/a.ts?token=T0K", True)
+    assert not any(x in " ".join(argv) for x in ("hunter2", "T0K", "h.example"))
+    assert argv[argv.index("-i") + 1] == "pipe:0"
+
+
+def test_the_real_process_never_sees_the_login(iptv, monkeypatch):
+    """Every Popen the recorder makes, argv inspected, while a recording
+    works end to end against a provider that wants the headers."""
+    seen = []
+    real = recorder.subprocess.Popen
+
+    def spy(args, *a, **k):
+        seen.append(list(args))
+        return real(args, *a, **k)
+    monkeypatch.setattr(recorder.subprocess, "Popen", spy)
+    iptv(secret="bob:hunter2@", headers={"X-Token": "HDRTOK99"})
+    rec_id = _go()
+    _until(lambda: os.path.getsize(_broadcast(rec_id)) > 20000)
+    ours = [a for a in seen if "pipe:0" in a and "mpegts" in a]
+    assert ours
+    flat = " ".join(" ".join(a) for a in seen)
+    for secret in ("hunter2", "HDRTOK99", "127.0.0.1", "live.ts"):
+        assert secret not in flat
+    low = {k.lower(): v for k, v in iptv.state.requests[0][1].items()}
+    assert low["x-token"] == "HDRTOK99" and low["authorization"].startswith("Basic ")
+
+
 def test_login_headers_go_only_to_the_playlists_own_host():
-    h = {"X-Token": "abc"}
-    same = recorder._capture_argv("http://h.example/a.ts", "UA", h, False, "http://h.example/l.m3u")
-    assert "-headers" in same
-    other = recorder._capture_argv("http://cdn.example/a.ts", "UA", h, False,
-                                   "http://h.example/l.m3u")
-    assert "-headers" not in other and other[other.index("-user_agent") + 1] == "UA"
-    local = recorder._capture_argv("http://cdn.example/a.ts", "UA", h, False, "/lists/l.m3u")
-    assert "-headers" not in local
+    import threading
+
+    from app import streamfeed
+    f = streamfeed.Feeder("http://h.example/a.ts", "UA", {"X-Token": "abc"},
+                          "http://h.example/l.m3u", threading.Event())
+    assert f._headers_for("http://h.example/a.ts")["X-Token"] == "abc"
+    other = f._headers_for("http://cdn.example/a.ts")
+    assert "X-Token" not in other and other["User-Agent"] == "UA"
+    local = streamfeed.Feeder("http://cdn.example/a.ts", "UA", {"X-Token": "abc"},
+                              "/lists/l.m3u", threading.Event())
+    assert "X-Token" not in local._headers_for("http://cdn.example/a.ts")
+
+
+def test_a_non_web_link_with_a_login_is_refused_plainly(monkeypatch, tmp_path):
+    with db.tx() as c:
+        pid = c.execute("INSERT INTO playlists (name, location, enabled) "
+                        "VALUES ('Mine', 'http://h.example/l.m3u', 1)").lastrowid
+    box = {"id": 1, "kind": "m3u", "address": f"playlist:{pid}"}
+    cap = recorder.Capture(lambda: [], str(tmp_path / "f.ts"), 1)
+    ran = []
+    monkeypatch.setattr(cap, "_run_ffmpeg", lambda *a, **k: ran.append(a) or (True, True))
+    for url in ("rtmp://u:p@h.example/live", "rtsp://h.example/s?token=abc"):
+        assert cap._stream_ffmpeg(box, url) is False
+        assert cap.error == ("This stream's link carries a login, which CouchElephant "
+                             "only accepts over http or https.")
+    assert ran == []
+    assert cap._stream_ffmpeg(box, "rtmp://h.example/live") is True
 
 
 def test_a_stream_link_ffmpeg_should_not_open_is_never_run(monkeypatch, tmp_path):

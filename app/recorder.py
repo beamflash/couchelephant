@@ -21,10 +21,11 @@ import subprocess
 import threading
 import time
 import uuid
+from urllib.parse import urlsplit
 
 import httpx
 
-from . import db, paths, recart, tsstart, tuner, tunerbox
+from . import db, paths, recart, streamfeed, tsstart, tuner, tunerbox
 from .guides import plex_set_up
 
 log = logging.getLogger("couchelephant.recorder")
@@ -432,29 +433,38 @@ def _capture_ffmpeg() -> str:
 _SCHEME_LIKE = re.compile(r"^[A-Za-z][A-Za-z0-9+.\-]*:")
 
 
-def _capture_argv(url: str, user_agent: str, headers: dict, aac: bool,
-                  location: str = "") -> list[str]:
-    """ffmpeg reading one stream into MPEG-TS on stdout. The address is the one
-    secret in it: the command line is never logged."""
+def _capture_argv(url: str, aac: bool) -> list[str]:
+    """ffmpeg reading one stream into MPEG-TS on stdout. An http(s) stream is
+    read by us and arrives on stdin, so no address or login is on the command
+    line (others on the machine can read it). Anything else is opened by
+    ffmpeg, and then the address holds no login (see _carries_login)."""
     # "info" because its "Input #0" line is how we know the stream opened; the
     # rest of what ffmpeg says is read and thrown away.
     args = [_capture_ffmpeg(), "-hide_banner", "-loglevel", "info", "-nostats", "-nostdin"]
-    # Only network protocols, and "file" for a plain path in a file on disk.
-    allowed = "http,https,tcp,tls,crypto,hls,rtmp,rtmps,rtsp,udp,rtp"
-    if not _SCHEME_LIKE.match(url.strip()):
-        allowed += ",file"
-    args += ["-protocol_whitelist", allowed]
-    if url.lower().startswith(("http://", "https://")):
-        args += ["-user_agent", user_agent]
-        # Login headers go only to the host the playlist came from.
-        from . import playlist
-        extra = "".join(f"{k}: {v}\r\n" for k, v in headers.items()) \
-            if playlist.is_web(location) and playlist._same_host(location, url) else ""
-        if extra:
-            args += ["-headers", extra]
-    args += ["-i", url]
+    if _is_web(url):
+        args += ["-protocol_whitelist", "pipe", "-i", "pipe:0"]
+    else:
+        # Only network protocols, and "file" for a plain path in a file on disk.
+        allowed = "tcp,tls,crypto,rtmp,rtmps,rtsp,udp,rtp"
+        if not _SCHEME_LIKE.match(url.strip()):
+            allowed += ",file"
+        args += ["-protocol_whitelist", allowed, "-i", url]
     args += ["-c:v", "copy", "-c:a", "aac"] if aac else ["-c", "copy"]
     return args + ["-f", "mpegts", "pipe:1"]
+
+
+def _is_web(url: str) -> bool:
+    return url.strip().lower().startswith(("http://", "https://"))
+
+
+def _carries_login(url: str) -> bool:
+    """A user:pass@ part or a query: either can hold a login, and ffmpeg
+    would show it on its command line."""
+    try:
+        p = urlsplit(url.strip())
+        return bool(p.username or p.password or p.query)
+    except ValueError:
+        return True
 
 
 def _playlist_words(box) -> tuple[str, str, dict, str]:
@@ -593,6 +603,10 @@ class Capture(threading.Thread):
         if not playlist.safe_stream(url, playlist.is_web(location)):
             self.error = f"Could not read the playlist stream {name}."
             return False
+        if not _is_web(url) and _SCHEME_LIKE.match(url.strip()) and _carries_login(url):
+            self.error = ("This stream's link carries a login, which CouchElephant "
+                          "only accepts over http or https.")
+            return False
         try:
             # First a plain copy; a stream that cannot be copied into MPEG-TS
             # gets its sound re-encoded, once. What worked is remembered.
@@ -600,7 +614,8 @@ class Capture(threading.Thread):
                 if self._halt.is_set():
                     return False
                 got, opened = self._run_ffmpeg(
-                    box, _capture_argv(url, agent, headers, aac, location), name)
+                    box, _capture_argv(url, aac), name,
+                    (url, agent, headers, location) if _is_web(url) else None)
                 if got:
                     if aac:
                         self._aac.add(box["id"])
@@ -616,14 +631,34 @@ class Capture(threading.Thread):
             self.error = f"Could not read the playlist stream {name}."
         return False
 
-    def _run_ffmpeg(self, box, argv, name) -> tuple[bool, bool]:
-        """(sent anything, the input opened)."""
-        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE)
+    def _run_ffmpeg(self, box, argv, name, feed=None) -> tuple[bool, bool]:
+        """(sent anything, the input opened). feed is (url, agent, headers,
+        location) of an http(s) stream we read and pipe into ffmpeg."""
+        proc = subprocess.Popen(argv, stdin=subprocess.PIPE if feed else subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self._resp = _Proc(proc)
         last = [time.monotonic()]
         opened = [False]
         done = threading.Event()
+        if feed:
+            feeder = streamfeed.Feeder(*feed, stop=done, read_timeout=NO_DATA_SECONDS)
+
+            def pump():
+                def sink(chunk):
+                    proc.stdin.write(chunk)
+                    proc.stdin.flush()
+                try:
+                    feeder.run(sink)
+                except Exception as e:
+                    # Never the address: _why names the kind of failure only.
+                    if not (done.is_set() or self._halt.is_set() or isinstance(e, OSError)):
+                        log.warning("playlist %s: stream stopped: %s", name, _why(e))
+                finally:
+                    try:
+                        proc.stdin.close()
+                    except OSError:
+                        pass
+            threading.Thread(target=pump, daemon=True, name="ce-capture-feed").start()
 
         def read_stderr():
             # Only to learn the input opened. What it says can carry the
