@@ -134,7 +134,7 @@ async def report_send(request: Request):
 
     scrub = reportbuild.make_scrubber()
     # Scrub first, then cap: a cut first would leave half a secret that no
-    # rule can recognise.
+    # rule can recognize.
     for k in ("error", "screen"):
         if k in trigger:
             trigger[k] = scrub.text(trigger[k])[:LINE_KEEP]

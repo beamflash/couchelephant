@@ -52,7 +52,7 @@ tuner is doing.
 - A recording fails because one box is off or slow, while another box that
   carries the channel is free.
 - CouchElephant takes a tuner Plex is using.
-- An existing one-box install changes behaviour or needs a new setting after
+- An existing one-box install changes behavior or needs a new setting after
   the upgrade.
 - A typed address is lost or overwritten by discovery.
 

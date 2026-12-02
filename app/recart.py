@@ -1,9 +1,9 @@
 """What a recording needs to be shown, kept on the recording.
 
-The guide is a cache. It forgets a programme once it has aired, so a recording
+The guide is a cache. It forgets a program once it has aired, so a recording
 that read its picture, description or teams from the guide went blank a few
 days after it was made. Each recording now carries its own copy: filled when it
-is booked, refreshed while the guide still has the programme, fetched again
+is booked, refreshed while the guide still has the program, fetched again
 from Plex when the guide is gone, and, when no picture exists anywhere, drawn
 as a title card so no tile is ever empty.
 """
@@ -127,8 +127,8 @@ def kept_file(uid):
 
 
 def keep_sd_pictures() -> None:
-    """A recording made from an SD programme keeps its own copy of the picture:
-    the guide's file is tidied away once the programme has aired. Also drops
+    """A recording made from an SD program keeps its own copy of the picture:
+    the guide's file is tidied away once the program has aired. Also drops
     copies whose recording is gone."""
     from .routes import _sdpic
     rows = db.query("SELECT uid, program_guid FROM recordings WHERE kind = 'recording' "
@@ -236,7 +236,7 @@ def fetch_art(rec, plex) -> bool:
             got = discover(guid, token)
             art, thumb = _found(got.get("art"), got.get("thumb"))
         except Exception as e:
-            log.info("no picture from Plex's catalogue for %s: %s", guid, e)
+            log.info("no picture from Plex's catalog for %s: %s", guid, e)
     if not (art or thumb) and plex is not None and rec["plex_rating_key"]:
         try:
             m = plex.metadata("library", rec["plex_rating_key"]) or {}
@@ -454,7 +454,7 @@ def _flat_png(w=16, h=9, rgb=(20, 23, 28)) -> bytes:
 
 @functools.lru_cache(maxsize=256)
 def render(title: str, subtitle: str = "") -> bytes:
-    """The programme's name on the CouchElephant background, 16:9."""
+    """The program's name on the CouchElephant background, 16:9."""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:

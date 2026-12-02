@@ -109,7 +109,7 @@ E. **Settings (decided 2026-11-17).** Two switches, both on by default, in `app/
   - Hard cap: never more than `ends_at + overtime_cap` (default 3 hours, a setting).
 - **Fallback:** if matching fails or the scoreboard does not answer, keep today's padding (`SPORTS_PADDING`, 1 min before, 30 min after, `app/routes/record.py:73`). Overtime can only make a recording longer, never shorter.
 - **Tuners:** an extended job holds its tuner past its booking. Before extending, check the next bookings. If no tuner would be free, the next booking wins and the overtime ends, with a notice saying so. Consider a setting to keep one tuner free during sports.
-- Live captions and the "what is on" header (`/now`) should keep naming the game during overtime, not the next guide programme.
+- Live captions and the "what is on" header (`/now`) should keep naming the game during overtime, not the next guide program.
 
 ### Not doing
 
@@ -125,7 +125,7 @@ E. **Settings (decided 2026-11-17).** Two switches, both on by default, in `app/
 
 On every screen (web, Apple TV, iPhone) and in every message the server sends:
 
-- The TV category is "TV", never "Shows". One programme is a "series". The movie category is "Movies", never "Films".
+- The TV category is "TV", never "Shows". One program is a "series". The movie category is "Movies", never "Films".
 - Code names (`shows`, `recorder_shows_folder`, section types) stay as they are. Only text people read changes.
 
 Found on 2026-11-17 (search again before the change, the list may be short):

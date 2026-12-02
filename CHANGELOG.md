@@ -196,10 +196,10 @@ approves CouchElephant.
 
 - **Recordings no longer lose their pictures, and no tile is ever blank.** The
   Top Shelf on Apple TV, the Home page and the Recorded lists read a
-  recording's picture from the guide, and the guide forgets a programme once
+  recording's picture from the guide, and the guide forgets a program once
   it has aired, so older recordings showed empty tiles. A recording now keeps
   its own copy of its picture, description, rating and teams, filled when it
-  is booked and refreshed while the guide still has the programme.
+  is booked and refreshed while the guide still has the program.
 - Recordings made before this are filled in once at start from whatever the
   guide still has. For the rest, CouchElephant asks Plex in the background for
   the public picture address, a couple a minute at most, and remembers a miss
@@ -221,7 +221,7 @@ approves CouchElephant.
   that fails. A missing picture is never a fault: the title card stands in.
 - The teams of a recording or a Plex booking, and the show name on a pass's
   history lines, are kept with them, so passes, overtime and the schedule's
-  failed bookings no longer depend on the guide still listing the programme.
+  failed bookings no longer depend on the guide still listing the program.
   A pass that was deleted still lists its show and sport, from what its
   bookings kept. A channel the lineup no longer has keeps the name its recordings carry.
 
@@ -277,7 +277,7 @@ approves CouchElephant.
 - **A booking Plex lost no longer makes a pass book and cancel in a loop.** When
   the first channel of a game had started but Plex had dropped its recording,
   the pass booked the other channel, the next cleanup kept the dead booking and
-  cancelled the good one, and the pass booked it again, on every run. A started
+  canceled the good one, and the pass booked it again, on every run. A started
   booking now counts only while Plex still holds it.
 - **The Upcoming list on a pass matches what the pass does.** While one channel
   of a game was recording, Upcoming still showed the other channel as "will
@@ -334,7 +334,7 @@ approves CouchElephant.
 ### Fixed
 
 - **A pass books one airing per game, across channels.** When two networks
-  listed one game under two programmes (Chiefs at Bills on NBC and again on
+  listed one game under two programs (Chiefs at Bills on NBC and again on
   Telemundo, five minutes apart), a pass booked both and used a second tuner.
   A game is now the same two teams with kickoffs within 90 minutes, whatever
   the title or channel, and the pass books one airing of it, chosen the usual
@@ -384,13 +384,13 @@ approves CouchElephant.
   season pass?" offers "Also cancel the 36 upcoming recordings" (the first
   choice), "Keep them" or "Never mind", on the web, iPhone, iPad and Apple TV. With
   none ahead there is no question. Only recordings that have not started are
-  cancelled, with the recorder that holds them. A Plex booking with no stored
+  canceled, with the recorder that holds them. A Plex booking with no stored
   key is left alone and the message says to remove it in Plex.
 - **A pass deleted earlier can be managed.** Recordings left booked by a pass
   that is gone show in the Season pass or Sports pass tab as one row,
   "Title (pass deleted)", with how many are set. "Cancel all" cancels them.
   "Follow again" makes the series pass again with default settings and gives
-  it those recordings. A lost team pass can only be cancelled.
+  it those recordings. A lost team pass can only be canceled.
 - API: `cancel_upcoming` on both delete routes, `upcoming` on every pass, and
   `/api/tv/passes/lost` with its cancel and follow actions.
 
@@ -614,7 +614,7 @@ approves CouchElephant.
   times stays at the top while the guide scrolls either way, in the Guide
   tab and over live TV. The web guide already did this.
 - **The guide over live TV is about half see-through**, in the apps and on
-  the web, so the programme stays easy to follow while you browse.
+  the web, so the program stays easy to follow while you browse.
 - **One layout for every season pass prompt.** Recorded by comes first.
   Plex settings, Filter networks and Filter channels follow, each closed
   until opened. This is the same on the web, the Apple TV, the iPhone and
@@ -622,7 +622,7 @@ approves CouchElephant.
 - **A new season or sports pass from the + button asks how first.** In the
   apps, picking a series, a movie or a team opens those options before the
   pass is made, as Record every episode does.
-- **The programme with focus in the Apple TV guide is easy to read.** Its
+- **The program with focus in the Apple TV guide is easy to read.** Its
   box stays dark with an amber edge, so white channel logos no longer
   disappear into it.
 
@@ -635,7 +635,7 @@ approves CouchElephant.
   screen (Recording now, Recent recordings) never appeared: the extension
   was built as an old kind of tvOS extension that stopped as it started.
   It also no longer needs a sign-in key on a server with sign-in off.
-- **A programme the remote moves to is never left under the channel
+- **A program the remote moves to is never left under the channel
   column** in the Apple TV guide.
 
 
@@ -670,7 +670,7 @@ approves CouchElephant.
 - **Background play on the iPhone and iPad.** Leaving the app while
   something plays no longer stops it. Swipe Home or change app and the video
   floats in Picture in Picture; lock the screen and the sound goes on, with
-  the title, the programme, its picture and play, pause and skip buttons on
+  the title, the program, its picture and play, pause and skip buttons on
   the lock screen and in Control Center. Live TV keeps its tuner while it
   plays this way. A live channel you paused is still held for the pause limit,
   as before. Settings has a new Background play switch, on by default, for
@@ -756,7 +756,7 @@ approves CouchElephant.
 
 ### Fixed
 
-- A programme with no ads counted as a failed ad scan and was scanned three
+- A program with no ads counted as a failed ad scan and was scanned three
   more times. comskip exits with 1 when it finds no ads; that is now an answer.
 - A live ad scan started again (after a tuner dropped, or a restart) hid the
   breaks it had already shown until it caught up. They now stay. It also
@@ -847,11 +847,11 @@ approves CouchElephant.
   playlist that names the captions (CC1), which is what Apple's player needs
   before it offers them.
 - **What is on, in the player.** The Apple TV player shows the channel's logo,
-  its number and the programme on screen whenever its bar is up. An **Info**
+  its number and the program on screen whenever its bar is up. An **Info**
   button opens the guide's description. A live channel follows the guide into
-  the next programme while it plays. The web and iPhone players have the same
+  the next program while it plays. The web and iPhone players have the same
   "i". A recording keeps its description from the moment it was booked, since
-  the guide forgets a programme once it has aired.
+  the guide forgets a program once it has aired.
 
 - **Apple TV Top Shelf.** With CouchElephant in the top row of the Apple TV
   home screen, the area above it shows **Recording now** and **Recent
@@ -924,7 +924,7 @@ approves CouchElephant.
   opens on the guide, as before.
 - **"Schedule" is now "Recordings"**, and its lists carry the names the apps
   use: **Scheduled**, **Sports pass**, **Season pass**, and **Recorded**.
-  Recorded is everything CouchElephant DVR has, by programme from A to Z, with
+  Recorded is everything CouchElephant DVR has, by program from A to Z, with
   All, Sports, TV and Movies, and it plays there.
 - The guide has its own address, `/guide`. Old links still work: `/recordings`
   never moved, `/live` goes to Home, and a guide link with a search or a day
@@ -965,7 +965,7 @@ approves CouchElephant.
   Seen on 2026-11-15: a team pass switched to CouchElephant from the Apple TV
   kept its three booked games in Plex.
 
-  Each future booking is now cancelled with the old recorder and made again
+  Each future booking is now canceled with the old recorder and made again
   with the new one, by the pass's own rules. A recording that has started
   stays where it is. The reply says how many moved.
 
@@ -1020,14 +1020,14 @@ approves CouchElephant.
 
 - **The Apple TV app has three tabs: Home, Guide and Recordings.**
   - **Guide** is a grid of every channel for the next day. The channel is the
-    first thing in each row, to the left of what is on now. Press a programme
+    first thing in each row, to the left of what is on now. Press a program
     for its details, and a channel to watch it.
   - **Recordings** lists what is set to record, each with what booked it (one
     recording, or the pass by name) and who records it. Below that is
-    everything recorded, by programme from A to Z, with All, Sports, TV and
+    everything recorded, by program from A to Z, with All, Sports, TV and
     Movies to narrow it.
   - **A long press opens a menu for the thing under it, everywhere.** A
-    programme: watch live, record, cancel, details. A channel: watch live,
+    program: watch live, record, cancel, details. A channel: watch live,
     details. A recording: start from the beginning, resume, join live, delete.
 - **Recording from the television.** One broadcast, every episode of a series,
   or every game a team plays. It is always recorded by CouchElephant, because
@@ -1109,7 +1109,7 @@ approves CouchElephant.
 ### Fixed
 
 - **A game the guide lists as a bare "NFL Football" is now recorded.** A team
-  pass matched games only by the teams a programme carries. Gracenote lists a
+  pass matched games only by the teams a program carries. Gracenote lists a
   regional game with no teams until the broadcaster assigns it, so nothing
   matched and nothing was booked. A game that stayed generic until kickoff
   would never have recorded.
@@ -1167,7 +1167,7 @@ approves CouchElephant.
   Telling that apart from a studio show is the whole difficulty, because most
   of a sports section is untagged and always will be: a shop, a phone-in, a
   pre-match, a countdown. A slot now counts as a pending matchup when its title
-  says TBA as a word, or when its league has other programmes that do carry
+  says TBA as a word, or when its league has other programs that do carry
   teams.
 
   The second test calibrates itself off the guide in front of it. A league that
@@ -1234,7 +1234,7 @@ The second cleanup review, over the routes, the alerts and the rest of the app.
 - **Alert times ignored the timezone setting.** Every "a pass booked a
   recording at ..." line was formatted with the container's clock rather than
   the zone the app is set to. It is the one time the product quotes outside its
-  own pages, and it was the one time that did not honour the setting.
+  own pages, and it was the one time that did not honor the setting.
 
 - **The useful error message was on the path nobody takes.** Sending and the
   Test button each carried their own list of what a destination needs, worded
@@ -1259,7 +1259,7 @@ The second cleanup review, over the routes, the alerts and the rest of the app.
 
 ### Performance
 
-Measured against the live scale: 16,700 programmes, 22,800 airings, and a
+Measured against the live scale: 16,700 programs, 22,800 airings, and a
 60-day history.
 
 - **The schedule is about four times faster.** It ran the most expensive query
@@ -1267,11 +1267,11 @@ Measured against the live scale: 16,700 programmes, 22,800 airings, and a
   One row more than asked for answers the same question. The failure half also
   sorted the whole history to answer a question about broadcasts that have not
   aired yet.
-- The filter panel counted genres and teams by parsing every programme's JSON
+- The filter panel counted genres and teams by parsing every program's JSON
   in Python. SQLite reads it directly, guarded so one malformed row cannot take
-  the panel down, which is the behaviour the Python version had.
+  the panel down, which is the behavior the Python version had.
 - Guide search folded each title once per broadcast rather than once per
-  programme.
+  program.
 
 ### Removed
 
@@ -1312,14 +1312,14 @@ that shipped this week, two silences, and two bugs nobody had reached yet.
   had to be taught to resolve a retired one, and four of them were taught one at
   a time, each after failing in front of somebody.
 
-  An id is now the programme, the channel and the start time. A renumber
+  An id is now the program, the channel and the start time. A renumber
   produces the same id. A re-time still changes it, which is correct: that is a
   different broadcast and the app has to notice. Bookings made before this are
   re-keyed when the app starts.
 
   Two more places had the same fault and nobody had reached them. The guide's
   "Being recorded" filter stopped matching a booked game after a refresh, and
-  cancelling a recording by hand answered "CouchElephant did not schedule this"
+  canceling a recording by hand answered "CouchElephant did not schedule this"
   for a recording CouchElephant had scheduled.
 
 - **A re-point that Plex refused was counted and never mentioned.** It
@@ -1347,17 +1347,17 @@ that shipped this week, two silences, and two bugs nobody had reached yet.
 
 ### Performance
 
-Measured against the live install: about 16,700 programmes and 22,800 airings
+Measured against the live install: about 16,700 programs and 22,800 airings
 per sync, hourly.
 
 - A channel is written once per sync instead of once per broadcast: about
   22,700 redundant writes and the same number of redundant title parses, gone.
 - Two indexes on `plex_grabs`, which holds the whole DVR schedule and was
   scanned in full by three hot questions, one of them once per airing of a
-  programme.
+  program.
 - Asking whether a team pass matches anything now stops at the first match
   instead of hydrating every match in the window.
-- Re-pointing a booking asks for one programme in SQL rather than the pass's
+- Re-pointing a booking asks for one program in SQL rather than the pass's
   whole thirty-day window, and reads the pass rows once per check rather than
   once per booking.
 - A pass run reads the last sync time once rather than once per game.
@@ -1430,7 +1430,7 @@ per sync, hourly.
 
   The booking check now runs when a pass is saved as well as on every sync. It
   refreshes the copy of Plex's schedule first, so a recording booked minutes
-  ago is not read as one Plex has scheduled nothing for and cancelled. The
+  ago is not read as one Plex has scheduled nothing for and canceled. The
   reply says how many existing recordings were updated, and how many were left
   alone for being too close to their broadcast.
 
@@ -1476,7 +1476,7 @@ per sync, hourly.
 
 ### Fixed
 
-- **A subscription this app had just cancelled survived in its copy of Plex's
+- **A subscription this app had just canceled survived in its copy of Plex's
   schedule.** Our copy was pruned by timestamp, so two pulls inside one second
   kept every row the first one wrote. A stale row then read as a live booking,
   and a pass would skip a game nothing was recording. Both the subscription and
@@ -1494,7 +1494,7 @@ per sync, hourly.
   recorded, directly above the booking that was recording it, until kickoff.
 
   A failure row now clears when the **game** is covered, whoever booked it and
-  whatever time it moved to. A programme names one episode and so one game, so
+  whatever time it moved to. A program names one episode and so one game, so
   this is the honest question to ask. A failure with nothing recording the game
   still shows, with its attempt count, which is what the row exists for.
 
@@ -1508,17 +1508,17 @@ per sync, hourly.
   it alone. Plex still holding a recording for it means nothing is touched, so
   a guide that has merely shrunk can never read as permission to cancel.
   Another booking of ours already covering the game makes this one a duplicate,
-  so it is cancelled and not replaced. The guide still carrying the game moves
+  so it is canceled and not replaced. The guide still carrying the game moves
   the booking onto the broadcast the pass would choose today, by the pass's own
-  rules. The guide having dropped the programme, with nothing scheduled against
+  rules. The guide having dropped the program, with nothing scheduled against
   the subscription, cancels it. All four are written into the pass history, and
   a move obeys the same timing guard as any other repair.
 
 - **A pass would not book a game it had once booked, even after the recording
-  was gone.** The check asked the log rather than the server: any programme
+  was gone.** The check asked the log rather than the server: any program
   ever written down as scheduled was treated as handled for the life of the
   install. A recording lost afterwards, because Plex dropped the subscription,
-  because you cancelled it, or because the guide moved the broadcast, was never
+  because you canceled it, or because the guide moved the broadcast, was never
   replaced, and nothing said so.
 
   It now asks the live state. A booking counts when Plex still holds the
@@ -1557,11 +1557,11 @@ per sync, hourly.
 - **A team pass matched teams that were not its own.** A Kansas City Chiefs pass
   was trying to record a Bundesliga match, two college games and a Bears game.
 
-  A pass holds an id from Plex's section-level team list. A programme holds its
-  own team array, numbered per programme. They are different numberings, so
+  A pass holds an id from Plex's section-level team list. A program holds its
+  own team array, numbered per program. They are different numberings, so
   comparing them is a category error rather than a stale lookup. Measured on a
   live guide: of the 89 ids that appear in both, 71 name a different team in
-  each. The section list calls 253 "Nevada" while a programme calls it
+  each. The section list calls 253 "Nevada" while a program calls it
   "Sporting Kansas City".
 
   A pass now matches on the team's name, which is what survives a renumbering.
@@ -1598,7 +1598,7 @@ per sync, hourly.
 ### Added
 
 - **A refused booking is now shown, loudly, in both views.** It used to be
-  shown nowhere. The programme left "Waiting for the Plex guide data" as soon
+  shown nowhere. The program left "Waiting for the Plex guide data" as soon
   as the guide carried it, and no row took its place, so a wall of failures
   looked exactly like a quiet week.
 
@@ -1746,7 +1746,7 @@ per sync, hourly.
   It keeps the same three disciplines as the sports fill: ask at most once a
   day, because TVmaze allows about 20 calls per 10 seconds; date the attempt
   before the call, or a show with no dated episodes is re-asked for ever; and
-  refuse an uncertain identity rather than fill a pass with another programme's
+  refuse an uncertain identity rather than fill a pass with another program's
   episodes. A pass made through the announced search already stored its show id
   and needs no lookup at all.
 
@@ -1773,10 +1773,10 @@ per sync, hourly.
 - **The calendar draws what you are waiting for, not just what is booked.** A
   month holding three announced games and no bookings used to render as an empty
   month, which is the opposite of what the "Waiting for the guide" card was
-  saying one pane up. Expectations now appear on the grid in their own colour,
+  saying one pane up. Expectations now appear on the grid in their own color,
   dashed, with a third legend entry. Dashed is the same "a plan, not a booking"
-  language the card already uses, so the difference survives a colour-blind
-  reader and a greyscale print.
+  language the card already uses, so the difference survives a color-blind
+  reader and a grayscale print.
 
 - **Where one goes is decided by its precision, and that is the honest part.** A
   league gives a kickoff and an announcement often gives only a month. A calendar
@@ -1881,7 +1881,7 @@ per sync, hourly.
   it looks healthy from every angle except the one that matters, so that is
   checked on its own.
 
-  A real difference is repaired: cancelled and booked again from what the pass
+  A real difference is repaired: canceled and booked again from what the pass
   says now, with a `repaired` line in the pass history saying what changed.
 
   The hard half is refusing to invent a difference. Plex answers `oneShot` as
@@ -1892,7 +1892,7 @@ per sync, hourly.
   recorded as unchecked rather than as different. Plex being unreachable is
   unchecked too: only a definite 404 means a recording is gone.
 
-  Nothing is cancelled close to a broadcast. Repair needs more than two sync
+  Nothing is canceled close to a broadcast. Repair needs more than two sync
   intervals of room, and never less than half an hour, so a re-book that fails
   still has a later sync to put it right. Drift found closer than that raises a
   notice instead. Wrong padding on a game you are recording beats no recording
@@ -1966,7 +1966,7 @@ per sync, hourly.
 - **Plex renumbers its team ids, and a team pass did not survive it.** Measured
   on a live server: one guide refresh moved the Kansas City Chiefs from 236 to
   245 and the Seattle Seahawks from 132 to 244, on the same game with the same
-  programme guid. A pass followed the stored id, so from that moment it matched
+  program guid. A pass followed the stored id, so from that moment it matched
   nothing, and said nothing about it, because matching nothing is what a team
   with no games this week looks like. You would find out on a Sunday.
 
@@ -1975,22 +1975,22 @@ per sync, hourly.
   airing is matched on the id **or** the team's name.
 
   Both halves are needed. `programs.teams` is enriched once and then preserved,
-  so a cached programme keeps the old ids long after Plex has moved on:
+  so a cached program keeps the old ids long after Plex has moved on:
   verified live, a pass correctly repointed to 245 matched zero airings against
   a cache still holding 236. Correcting the id alone would have made it worse.
 
   Names are compared on spelling only: case, accents and punctuation folded,
-  every word kept. Not the catalogue's own folding, which also drops club words
+  every word kept. Not the catalog's own folding, which also drops club words
   and would make "Real Madrid" match Atletico Madrid, and Cincinnati match FC
   Cincinnati. Where a pass and the guide spell a team differently, that is now
   settled at the source: repointing a pass also adopts Plex's own spelling, so
-  a pass made from the shipped catalogue stops carrying a name the guide has
+  a pass made from the shipped catalog stops carrying a name the guide has
   never used.
 
 - **Team names outside Latin script folded to nothing, so they were all one
   team.** Both folds ended with `[^a-z0-9]`, which does not narrow a Cyrillic,
   Greek, Japanese, Hebrew or Arabic name so much as delete it. An empty string
-  is not a miss, it is a key. Three things followed. The catalogue answered VfB
+  is not a miss, it is a key. Three things followed. The catalog answered VfB
   Stuttgart for every such name, because the alias "VFB" also folds away and
   claimed that key. Every non-Latin team was tagged Bundesliga. And four
   distinct teams in one guide collapsed into a single entry, so a pass for
@@ -2011,7 +2011,7 @@ per sync, hourly.
   the renumbering hide. A team out of season trips it too, which is the point:
   being told a pass is idle is cheap, and finding out months late is not.
 
-- **A sports programme with no teams was re-fetched from Plex every hour.**
+- **A sports program with no teams was re-fetched from Plex every hour.**
   Enrichment asks Plex for the team tags a bulk listing does not carry, and
   skips any row that already has them. A row Plex has no teams for never gets
   any, so it qualified again on the next sync, and the one after that, for as
@@ -2037,7 +2037,7 @@ linux/amd64 and linux/arm64, and listed in Unraid Community Applications.
 
 Nothing in the app is tied to one country. Networks, genres, content ratings
 and channels are read from your own guide rather than from a list shipped
-here. The team catalogue covers 1,310 teams across 18 leagues, European
+here. The team catalog covers 1,310 teams across 18 leagues, European
 football included. Times, dates, day names and the first day of the week all
 follow the viewer's own locale, so the same install reads correctly in
 Seattle, London and Vancouver.
@@ -2144,7 +2144,7 @@ was built on the server in English.
 - Passes now carry a `uid`, and the recordings they book carry `pass_uid`, so a
   pass means the same thing on another machine.
 - **1,310 teams to follow, not 76.** Plex lists only the teams playing in the
-  next eleven days. CouchElephant now ships its own catalogue: every NFL, NBA,
+  next eleven days. CouchElephant now ships its own catalog: every NFL, NBA,
   MLB, NHL, WNBA, MLS and NWSL side, 929 NCAA schools, and the top two tiers of
   six football leagues. The picker filters by league and marks which teams are
   in the guide this week.
@@ -2153,7 +2153,7 @@ was built on the server in English.
 - Teams are no longer deleted when they stop playing, so the list grows over a
   season instead of shrinking to whoever is on this week.
 - **Smart passes.** The add panel now offers **Smart Pass** (a sports team, or a
-  smart filter) and **Programme or Series**.
+  smart filter) and **Program or Series**.
 - A smart filter is a nested tree of conditions. A group matches all, any or
   none of what it holds, and groups nest to any depth. It can ask about title,
   series, description, genre, content rating, year, kind, first shown, length,
@@ -2179,9 +2179,9 @@ was built on the server in English.
 
 - Scripts are asked for by build version. Without that a deploy never reached
   the browser, so a shipped fix could sit on the server unseen.
-- The Schedule legend named a colour per side, and the rows it described had
+- The Schedule legend named a color per side, and the rows it described had
   no marker on them.
-- Two colours in the verdict chip were written as hex instead of coming from
+- Two colors in the verdict chip were written as hex instead of coming from
   the token block. There is now an `--on-solid` token, and a test that fails if
   another one appears.
 
@@ -2194,13 +2194,13 @@ explains itself.
 
 - Chooses the airing itself, preferring the one the guide flags as live, and
   pins the recording to that channel and start time so Plex cannot re-choose.
-- Passes follow a team or a programme and keep matching new airings.
+- Passes follow a team or a program and keep matching new airings.
 - A rule can be limited to several networks or channels, which Plex cannot
   express. The limit is applied before the airing is chosen, not after.
 - The record panel shows Plex's own options, read from Plex rather than copied,
   beside CouchElephant's, and says which of the two will own the rule.
 - With no CouchElephant option set, it books a plain Plex rule instead.
-- Anything it booked can be cancelled from the same panel.
+- Anything it booked can be canceled from the same panel.
 - Every decision, including the ones it declined, is written down and shown.
 
 ### The guide
@@ -2215,7 +2215,7 @@ explains itself.
 
 - Schedule reads Plex's own grab list, so it is what will really record.
 - Agenda and calendar views over the same data.
-- Every entry says who booked it and why. Clicking one opens the programme
+- Every entry says who booked it and why. Clicking one opens the program
   panel with that reason.
 - Passes can be paused, edited and removed, and opening one shows what it will
   record next.

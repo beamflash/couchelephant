@@ -7,7 +7,7 @@ include and exclude, and exclude always wins.
 from . import db
 from .guides import HIDDEN_OFF, SHOWN, dead_ch, shown_ch
 
-# A programme counts only while some showing of it is on a channel not hidden.
+# A program counts only while some showing of it is on a channel not hidden.
 ON_SHOWN_CHANNEL = ("EXISTS (SELECT 1 FROM airings a WHERE a.program_guid = p.guid AND "
                     "(a.channel_vcn IS NULL OR a.channel_vcn NOT IN "
                     "(SELECT channels.vcn FROM channels WHERE COALESCE(channels.hidden, 0) = 1 OR "
@@ -108,13 +108,13 @@ def facets() -> list[dict]:
         c["name"] = f"{vcn} {c['name']}".strip()
 
     # Genres and teams live in JSON columns, and SQLite can read them. This was
-    # a pass over every programme parsing both blobs in Python, which is two
+    # a pass over every program parsing both blobs in Python, which is two
     # decodes per row for a pair of counters.
     #
     # `json_valid` is load-bearing rather than decoration. `json_each` raises on
     # a malformed blob and would take the whole filter panel down, where
     # `db.unjs` swallowed the bad row and carried on. The guard keeps that
-    # behaviour and costs nothing measurable.
+    # behavior and costs nothing measurable.
     gc = {r["v"]: r["n"] for r in db.query(
         "SELECT j.value AS v, COUNT(*) AS n FROM programs p, json_each(p.genres) j "
         "WHERE " + HIDDEN_OFF + " AND " + ON_SHOWN_CHANNEL + " AND json_valid(p.genres) AND j.value IS NOT NULL AND j.value != '' "

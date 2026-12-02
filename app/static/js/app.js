@@ -1,4 +1,4 @@
-// Shared page behaviour: theme switch, header, panels, sync button.
+// Shared page behavior: theme switch, header, panels, sync button.
 // Loaded by base.html after ce.js, sources.js and smartfilter.js.
 // Theme switch. The document already carries the right theme from the head
 // script; this only handles the click and remembers the answer.
@@ -115,10 +115,10 @@
   window.addEventListener('resize', function () { sit(active, false); });
 })();
 
-// The programme panel. It lives here rather than on the guide, because the
+// The program panel. It lives here rather than on the guide, because the
 // schedule and a pass both open the same thing.
-// ---- programme overlay ----
-// One place to see a programme and decide what to record. It lists every
+// ---- program overlay ----
+// One place to see a program and decide what to record. It lists every
 // airing, not just the one clicked, because choosing the live broadcast over a
 // rebroadcast is the entire point of this app.
 (function () {
@@ -162,7 +162,7 @@
     h += '</div><button class="ovlclose" id="ovlx" aria-label="Close">&times;</button></div>';
 
     // Why this is recording, before the list of airings, because it is the
-    // first thing anyone opening a scheduled programme wants to know.
+    // first thing anyone opening a scheduled program wants to know.
     if (d.why) {
       h += '<div class="optbar ' + (d.why.who === 'ce' ? 'ce' : 'plex') + '">' +
            '<i class="own ' + (d.why.who === 'ce' ? 'ce' : 'plex') + '"></i>' +
@@ -189,7 +189,7 @@
     });
     if (best && d.airings.length > 1) {
       h += '<div class="note" style="margin-top:10px">Highlighted is the live broadcast. ' +
-           'The others are repeats of the same programme.</div>';
+           'The others are repeats of the same program.</div>';
     }
     h += '</div>';
 
@@ -408,8 +408,8 @@
           say((res.j.message || 'Done.') + (res.j.warning ? ' ' + res.j.warning : ''),
               res.j.warning ? '' : 'ok');
           btn.textContent = 'Done';
-          // Show the programme again so the airing row reflects what just
-          // happened: a scheduled airing offers Cancel, a cancelled one Record.
+          // Show the program again so the airing row reflects what just
+          // happened: a scheduled airing offers Cancel, a canceled one Record.
           // Keep the grid behind the overlay honest too, rather than leaving a
           // block that still looks unscheduled until the next page load.
           var blk = document.querySelector('.gprog[data-aid="' +
@@ -437,7 +437,7 @@
 
   // ---- a booking Plex refused ----
   //
-  // Its own panel, because the programme panel answers "what is this and when
+  // Its own panel, because the program panel answers "what is this and when
   // is it on", and the only question here is why it did not record. Before
   // this existed a failure showed nowhere at all: the row simply never
   // appeared, and 364 refused bookings looked exactly like a quiet week.

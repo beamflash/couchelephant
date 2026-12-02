@@ -251,7 +251,7 @@ def dismiss(code: str) -> bool:
 def open_notices() -> list[dict]:
     """What is wrong right now, worst first. A dismissed tip is not shown.
 
-    The badge takes its colour from the first row, so a suggestion must never
+    The badge takes its color from the first row, so a suggestion must never
     sort above a fault and hide it.
     """
     rows = db.query(

@@ -211,11 +211,11 @@ box.
 
 It wears the same clothes as the web app: the night-blue ground and the amber
 from the logo, the elephant mark, the wordmark. Amber means CouchElephant and
-blue-grey means Plex, here as everywhere.
+blue-gray means Plex, here as everywhere.
 
 ### First screen
 
-**Live now.** Recordings in progress. Each card shows the programme, the
+**Live now.** Recordings in progress. Each card shows the program, the
 channel, and how much has been recorded. Selecting one offers "Start from
 beginning" and "Join live". A recording Plex is making shows a lock and "Cannot
 play while Plex is recording".
@@ -223,7 +223,7 @@ play while Plex is recording".
 **Recent recordings.** Newest first, with the "Moving to Plex" and "In Plex"
 badges. A recording stopped part way shows a resume bar.
 
-**On now.** Each channel with its current programme. Selecting one watches it
+**On now.** Each channel with its current program. Selecting one watches it
 live.
 
 ### In the player

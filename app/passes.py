@@ -58,7 +58,7 @@ def _future(extra="", args=(), horizon_days=30, limit=None, program_guid=None,
     # game whose first airing has started is still one game with the later one.
     cutoff = _now() - LEAD_SECONDS - lookback
     until = _now() + horizon_days * 86400
-    # Narrowing to one programme is done here rather than by the caller, so
+    # Narrowing to one program is done here rather than by the caller, so
     # `idx_airings_program` serves it instead of the whole window being
     # hydrated and then thrown away.
     if program_guid:
@@ -78,37 +78,37 @@ def candidate_airings(team_id: int | None, horizon_days: int = 30,
     Matched on the team's NAME. The id is a fallback and nothing more.
 
     A pass holds an id from the `teams` table, which is Plex's section-level
-    team list. A programme holds its own `teams` array, numbered per programme.
+    team list. A program holds its own `teams` array, numbered per program.
     THEY ARE DIFFERENT NUMBERINGS, and comparing one to the other is a category
     error rather than a stale lookup.
 
     Measured on the live guide on 2026-09-10: of the 89 ids that appear in both,
     71 name a different team in each. The section list calls 253 "Nevada" while
-    a programme calls it "Sporting Kansas City". Inside the programme arrays
+    a program calls it "Sporting Kansas City". Inside the program arrays
     alone, id 343 was Kansas City Chiefs, Borussia Dortmund, Los Angeles Rams
     and San Diego State.
 
     This used to match on the id OR the name, and the id half is what turned a
     Kansas City Chiefs pass into one that also tried to record Bundesliga
     football, two college games and a Bears game: 142 refused bookings. The old
-    reasoning was that a pass and a programme might sit either side of a
+    reasoning was that a pass and a program might sit either side of a
     renumbering, so both halves were needed. That is only sound if the two ids
     name the same thing, and they never did.
 
     The id moves as well: one refresh took the Chiefs from 236 to 245 on the
-    same game with the same programme guid. The name is what survives that,
+    same game with the same program guid. The name is what survives that,
     which is why it is the only thing consulted when a pass has one.
 
     The name is compared through `teamcat.ident`, which folds case, accents and
     punctuation and nothing else. Deliberately not `teamcat.norm`: that also
-    drops club words, which is right for *finding* a team in the catalogue and
+    drops club words, which is right for *finding* a team in the catalog and
     wrong for deciding what to record. It folds "Real Madrid" and "Atletico
     Madrid" both to "madrid", and does the same to Cincinnati and FC
-    Cincinnati, and to four more pairs in the shipped catalogue.
+    Cincinnati, and to four more pairs in the shipped catalog.
 
     Spelling is kept in step at the other end: `sync.resolve_team_passes` adopts
     Plex's own spelling for the team when it repoints a pass, so a pass made
-    from the catalogue stops carrying a name the guide has never used.
+    from the catalog stops carrying a name the guide has never used.
     """
     if not team_id and not team_name:
         return []
@@ -129,7 +129,7 @@ def candidate_airings(team_id: int | None, horizon_days: int = 30,
 
 def series_airings(series_guid: str, horizon_days: int = 30,
                    program_guid: str | None = None, lookback: int = 0) -> list:
-    """Future airings of one programme, wherever it turns up.
+    """Future airings of one program, wherever it turns up.
 
     Matched on the show rather than the episode, so a rule follows the series
     across every episode the guide holds.
@@ -157,7 +157,7 @@ def smart_airings(tree: dict, horizon_days: int = 30,
 def any_airing(horizon_days: int = 30) -> list:
     """One usable broadcast, whichever. A stand-in when nothing is chosen yet.
 
-    Plex's recording settings belong to Plex, not to the programme: every
+    Plex's recording settings belong to Plex, not to the program: every
     template offers the same ones. So a pass can be shown them before it knows
     what it follows, which is the difference between an options panel and an
     empty box that says come back later.
@@ -179,7 +179,7 @@ def _booked_from(rule) -> tuple[list[str], set[str]]:
 
 
 def _guide_of(guid: str) -> str:
-    """Which guide a programme came from: plex, sd, or xmltv:<source id>."""
+    """Which guide a program came from: plex, sd, or xmltv:<source id>."""
     kind = guid_source(guid)
     if kind == "xmltv":
         return "xmltv:" + guid.split(":", 2)[1]
@@ -234,9 +234,9 @@ def rule_airings(rule, horizon_days: int = 30, program_guid: str | None = None,
                  lookback: int = 0) -> list:
     """Everything a rule could record, before the source limit is applied.
 
-    `program_guid` narrows the answer to one programme, in SQL. A caller that
+    `program_guid` narrows the answer to one program, in SQL. A caller that
     wants one game was otherwise served the pass's whole thirty-day window and
-    threw all but one programme away, which is a full scan of the guide with a
+    threw all but one program away, which is a full scan of the guide with a
     `json_each` per row for a result an index can find.
     """
     if rule["kind"] == "smart":
@@ -245,7 +245,7 @@ def rule_airings(rule, horizon_days: int = 30, program_guid: str | None = None,
     if rule["kind"] == "series":
         return match_airings(rule, horizon_days, program_guid=program_guid,
                              lookback=lookback)
-    # The name goes with the id. A pass followed from the catalogue has only a
+    # The name goes with the id. A pass followed from the catalog has only a
     # name until the team first plays, and after Plex renumbers, the name is
     # the half that is still true.
     return candidate_airings(rule["team_id"], horizon_days,
@@ -370,7 +370,7 @@ LANGUAGE_WINDOW = 6 * 3600
 
 
 def _team_set(row) -> frozenset:
-    """The team ids a programme names, or an empty set when it names fewer than two."""
+    """The team ids a program names, or an empty set when it names fewer than two."""
     ids = set()
     for t in db.unjs(row["teams"], []) or []:
         if isinstance(t, dict) and t.get("id") is not None:
@@ -379,9 +379,9 @@ def _team_set(row) -> frozenset:
 
 
 def group_by_game(rows: list, mode: str | None = None) -> dict[str, list]:
-    """Airings grouped by game. The key is the game's first programme guid.
+    """Airings grouped by game. The key is the game's first program guid.
 
-    The ONE place that decides what a game is. One programme guid is one game.
+    The ONE place that decides what a game is. One program guid is one game.
     Two guids are also one game when they name the same teams and kick off
     within SAME_GAME_WINDOW, because two networks list one game under two
     guids. Never matched on title: "at" and "vs." differ by network. A row with
@@ -433,7 +433,7 @@ def group_by_game(rows: list, mode: str | None = None) -> dict[str, list]:
 
 
 def _guid_languages(airings: list, start: int) -> frozenset:
-    """The channel languages one programme airs in, counting only the airings
+    """The channel languages one program airs in, counting only the airings
     within LANGUAGE_WINDOW of its first one. None stands for unknown."""
     return frozenset(airing_language(a) for a in airings
                      if a["begins_at"] - start <= LANGUAGE_WINDOW)
@@ -455,7 +455,7 @@ def _delayed_broadcast(airings: list, start: int, game_langs) -> bool:
 
 
 def game_containing(rows: list, guid: str, anchor: int, mode: str | None = None) -> list:
-    """The game that holds this programme guid, seen the way a pass run sees it.
+    """The game that holds this program guid, seen the way a pass run sees it.
 
     `rows` is everything the pass could record. Every guid with an airing near
     `anchor` is taken with ALL of its airings, then grouped by `group_by_game`,
@@ -470,7 +470,7 @@ def game_containing(rows: list, guid: str, anchor: int, mode: str | None = None)
 
 
 def game_guids(airings: list) -> list[str]:
-    """Every programme guid one game is listed under."""
+    """Every program guid one game is listed under."""
     return sorted({a["program_guid"] for a in airings})
 
 
@@ -600,7 +600,7 @@ def already_handled(program_guid, read_at: int | None = None,
                     channel: str | None = None) -> str | None:
     """Why this game needs no booking, or None.
 
-    THE LIVE STATE, NEVER THE LOG. This used to answer yes to any programme
+    THE LIVE STATE, NEVER THE LOG. This used to answer yes to any program
     that had ever been written down as scheduled, which is a different
     question and the wrong one. A booking can be lost after it is made: Plex
     drops a subscription on its own, the user cancels one, or the guide
@@ -609,10 +609,10 @@ def already_handled(program_guid, read_at: int | None = None,
     game again and nothing recorded it. A stale record read as consent, which
     is the same shape as a failed lookup read as permission.
 
-    Matching Plex's grabs by title alone treated any programme that keeps its
-    title, a daily news or quiz show, as already covered for ever. A programme
+    Matching Plex's grabs by title alone treated any program that keeps its
+    title, a daily news or quiz show, as already covered for ever. A program
     guid names one episode and so one game, which is why it is what is asked
-    about here: the rebroadcast of a game shares its programme, and recording
+    about here: the rebroadcast of a game shares its program, and recording
     either of them is recording the game.
 
     `program_guid` may be a list: a game listed under several guids is handled
@@ -654,7 +654,7 @@ def already_handled(program_guid, read_at: int | None = None,
     if hit:
         return f"Plex already has it ({hit['status']})"
     # Another guide's listing of a slot Plex holds, or a Plex listing of a
-    # slot we hold, is the same broadcast under a different programme guid.
+    # slot we hold, is the same broadcast under a different program guid.
     # Plex's booking counts only while Plex still lists it (the same test as
     # above), never because we once wrote it down.
     ch = ((channel,) if channel else ())
@@ -730,7 +730,7 @@ def plex_can_record(row) -> bool:
 
 def ce_templates(row) -> list[dict]:
     """The choices CouchElephant offers when Plex has none to give: this
-    broadcast, or every airing of the programme. Same shape as Plex's own."""
+    broadcast, or every airing of the program. Same shape as Plex's own."""
     pads = [{"id": "startOffsetMinutes", "label": "Start early (minutes)",
              "type": "int", "value": "0"},
             {"id": "endOffsetMinutes", "label": "End late (minutes)",
@@ -743,9 +743,9 @@ def ce_templates(row) -> list[dict]:
 
 
 def templates(plex: Plex | None, row) -> list[dict]:
-    """Every recording option Plex offers for this programme, in its order.
+    """Every recording option Plex offers for this program, in its order.
 
-    A programme from another guide has no Plex key, so Plex is never asked.
+    A program from another guide has no Plex key, so Plex is never asked.
     """
     if plex is None or not plex_can_record(row):
         return ce_templates(row)
@@ -875,7 +875,7 @@ def pass_recorder(p) -> str:
 def padding(prefs: dict) -> tuple[int | None, int | None]:
     """Plex's two padding settings as (lead, trail) minutes, None where unset.
 
-    A pass keeps Plex's own settings. Our recorder honours the two that mean
+    A pass keeps Plex's own settings. Our recorder honors the two that mean
     the same thing to it, so "ten minutes after" is not lost by the choice of
     recorder.
     """
@@ -916,11 +916,11 @@ def rehome(p, plex) -> int:
 
     Changing who records a pass means the games it has already booked, not
     only the ones it books next. Each booking the other recorder holds, and
-    has not started, is cancelled there. Nothing is booked here: the caller
+    has not started, is canceled there. Nothing is booked here: the caller
     refreshes what Plex has and runs the passes, which book each game again
     with the right recorder, by the pass's own rules as they stand now.
 
-    Returns how many bookings were cancelled to be made again.
+    Returns how many bookings were canceled to be made again.
     """
     now, moved = _now(), 0
     if pass_recorder(p) == "couchelephant":
@@ -966,13 +966,13 @@ def keyless(pass_id: int) -> int:
 
 def count_upcoming(pass_id: int) -> int:
     """How many bookings of this pass a delete would cancel. Recording now,
-    finished and in Plex ones are never cancelled with a pass."""
+    finished and in Plex ones are never canceled with a pass."""
     recs, keyed, _ = _upcoming(pass_id)
     return len(recs) + len(keyed)
 
 
 class CancelFailed(Exception):
-    """Cancelling stopped part way. `done` is how many were cancelled, and
+    """Canceling stopped part way. `done` is how many were canceled, and
     `where` is "plex" or "recorder", whichever failed."""
     def __init__(self, message, done=0, where="plex"):
         super().__init__(message)
@@ -987,7 +987,7 @@ def cancel_upcoming(pass_id: int) -> int:
     nothing. If it fails part way, CancelFailed says how many had gone. A
     Plex booking with no stored key is left alone and linked: only Plex can
     drop it, and `keyless` says how many. Works after the pass is gone too,
-    which is what cancelling a lost pass's bookings is.
+    which is what canceling a lost pass's bookings is.
     """
     recs, grabs, _ = _upcoming(pass_id)
     return _cancel(recs, grabs)
@@ -1106,7 +1106,7 @@ def _keeper(bookings: list[dict], preferred: str | None = None) -> dict:
     saw first. Always the same answer for the same bookings.
 
     A booking that has started stays, whatever else is true: it cannot be
-    cancelled, and keeping another beside it would be two recordings."""
+    canceled, and keeping another beside it would be two recordings."""
     started = [b for b in bookings if b.get("started")]
     if started:
         bookings = started
@@ -1167,9 +1167,9 @@ def dedupe_games(dry: bool = False) -> list[dict]:
     the pass made itself are grouped as `group_by_game` groups them, and what
     goes depends on the pass's channels-per-game choice (`_extras`): one
     booking stays for "one", the ones outside the preferred language go for
-    "preferred", and nothing goes for "any". Cancelled the way a pass delete
+    "preferred", and nothing goes for "any". Canceled the way a pass delete
     cancels, in Plex too. Safe to run every time: with nothing extra it finds
-    nothing. A Plex booking with no stored key cannot be cancelled and stays.
+    nothing. A Plex booking with no stored key cannot be canceled and stays.
     """
     results = []
     preferred = preferred_language()
@@ -1254,7 +1254,7 @@ def change_recorder(pass_id: int) -> tuple[int, list[dict]]:
     """After a pass's recorder was changed: move its bookings and book again.
 
     Plex's schedule is read again between the two halves. Without that, the
-    games just cancelled in Plex still look booked there and are skipped.
+    games just canceled in Plex still look booked there and are skipped.
     """
     p = db.one("SELECT * FROM passes WHERE id = ?", (pass_id,))
     if not p:
@@ -1311,7 +1311,7 @@ def remember(row, source: str, subscription: str | None = None,
 
 
 def forget(airing_id) -> None:
-    """Drop our record of an airing, after the recording has been cancelled."""
+    """Drop our record of an airing, after the recording has been canceled."""
     with db.tx() as c:
         c.execute("DELETE FROM our_grabs WHERE airing_id = ?", (airing_id,))
 
@@ -1343,7 +1343,7 @@ def choose_stand_in(item, networks, channels) -> tuple[dict | None, str]:
 def stand_in_held(item, pick, read_at) -> str | None:
     """Why this stand-in needs no booking, or None.
 
-    Asked of the SLOT, never of the programme. A generic listing is not a
+    Asked of the SLOT, never of the program. A generic listing is not a
     name for a game, and a guide that reused one guid for every bare "NFL
     Football" would otherwise read one booked slot as all of them booked.
     """

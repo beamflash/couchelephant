@@ -52,7 +52,7 @@ is the point of verifying rather than reading.
 
 An email Cloudflare has authenticated but that has no local account gets one on
 first sight. Cloudflare has already decided who may reach the app; asking you
-to add each person again after that would be theatre.
+to add each person again after that would be theater.
 
 ### It refuses to lock you out
 

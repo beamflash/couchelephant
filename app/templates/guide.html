@@ -79,7 +79,7 @@
            stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
     </button>
     <input name="q" id="sbinput" value="{{ q }}"
-           placeholder="Search programmes, teams, descriptions..." autocomplete="off">
+           placeholder="Search programs, teams, descriptions..." autocomplete="off">
     {% if q %}
       <a class="iconbtn" href="/guide" title="Clear search" aria-label="Clear">
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
@@ -116,7 +116,7 @@
 {% if rows %}
 <table id="grid">
   <thead>
-    <tr><th>When</th><th>Ch</th><th>Programme</th><th>Teams</th><th></th></tr>
+    <tr><th>When</th><th>Ch</th><th>Program</th><th>Teams</th><th></th></tr>
   </thead>
   <tbody id="gridbody">{% include "_rows.html" %}</tbody>
 </table>
@@ -327,7 +327,7 @@
       day     = wrap.dataset.day || '';
 
   // Start half an hour before now, not on the current half hour. That shows
-  // the programme already running from its beginning, and keeps the "now" line
+  // the program already running from its beginning, and keeps the "now" line
   // clear of the channel column instead of hidden behind it.
   var anchor;
   var nowTs = Math.floor(Date.now() / 1000);
@@ -627,7 +627,7 @@
       var pin = el.firstChild;
       if (!pin) continue;
       // Slide the label to the visible edge and shrink it by the same amount,
-      // so the text keeps ellipsising against the block's real right edge.
+      // so the text keeps ellipsizing against the block's real right edge.
       var want = edge - bx;
       if (want < 0) want = 0;
       // A block whose tail is behind the channel column has no room worth

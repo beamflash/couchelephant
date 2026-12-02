@@ -43,11 +43,11 @@ and what to do, in plain words. `PlexError: 400` is not a message.
 **Never report success you have not checked.** Plex will answer 200 and then
 discard what it just made. Read it back.
 
-**One source for a colour.** Every colour comes from the token block at the top
+**One source for a color.** Every color comes from the token block at the top
 of `static/css/app.css`. If you are typing a hex value anywhere else, you are making the
 next theme harder.
 
-**Two colours mean two things.** Amber is CouchElephant, blue-grey is Plex,
+**Two colors mean two things.** Amber is CouchElephant, blue-gray is Plex,
 everywhere, on every page.
 
 ## Things worth knowing before you change them
@@ -59,7 +59,7 @@ The pin, `oneShot` with `lineupChannel` and `startTimeslot`, is the mechanism.
 Without it Plex re-chooses and records the repeat.
 
 The distinction between `programs` and `airings` is not bookkeeping. A
-programme is a thing; an airing is one broadcast of it. Collapse them and the
+program is a thing; an airing is one broadcast of it. Collapse them and the
 bug comes back.
 
 The `MIGRATIONS` list in `db.py` is how a column reaches an existing install.
@@ -184,7 +184,7 @@ evening on it, as this one did.
 | `test_sync.py` | the pull, enrichment, attribution |
 | `test_filters.py` | guide filter tokens |
 | `test_smartfilter.py` | the smart filter: what it compiles to, and what it refuses |
-| `test_teamcat.py` | the shipped team catalogue, and how it meets Plex's list |
+| `test_teamcat.py` | the shipped team catalog, and how it meets Plex's list |
 | `test_auth.py` | hashing, sessions, the three modes |
 | `test_api.py` | every endpoint, in process |
 | `test_dbstore.py` | the three-way merge, and export/import |

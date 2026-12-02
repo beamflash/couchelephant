@@ -52,7 +52,7 @@ The payload it needs, from the Notifiarr wiki:
 ```
 
 `discord.ids.channel` is an **integer**, not a string, and a quoted id goes
-nowhere silently. The colour is six hex digits with no leading hash. Headers are
+nowhere silently. The color is six hex digits with no leading hash. Headers are
 `Content-Type: application/json` and `Accept: text/plain`. It answers 200 with a
 text body and says `"result":"error"` in that body rather than in the status
 code, so a 200 alone never proves delivery.
@@ -188,7 +188,7 @@ def _send_discord(dest, title, detail, severity) -> None
 def _send_telegram(dest, title, detail, severity) -> None
 ```
 
-Discord gets an embed coloured by severity. Telegram gets plain text. Both take
+Discord gets an embed colored by severity. Telegram gets plain text. Both take
 the same `(title, detail, severity)`, so a third platform later means one new
 `_send_*` function and no change anywhere else.
 
@@ -269,7 +269,7 @@ Pinned:
 - a send that fails does not break the sync
 - neither the webhook nor the token appears in a rendered page or a log line
 - a webhook URL pointing anywhere but Discord is refused
-- Notifiarr sends the channel as an integer, the colour as six hex digits, and
+- Notifiarr sends the channel as an integer, the color as six hex digits, and
   the app name Notifiarr keys its rate limits on
 - Notifiarr answering 200 with an error in the body is not counted as delivered
 - a Notifiarr channel that is not numeric never leaves the app, and the verdict

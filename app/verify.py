@@ -104,7 +104,7 @@ def compare(*, want: dict, have: dict | None) -> list[dict]:
     not ask for a repair. A field Plex never reports would be repaired, still
     not reported, and repaired again on every sync until someone noticed. Not
     knowing is not the same as disagreeing, and only the second is grounds for
-    cancelling a recording.
+    canceling a recording.
     """
     if have is None:
         return [{"field": "subscription", "kind": "missing",
@@ -131,7 +131,7 @@ def no_recording(field: str = "recording") -> list[dict]:
 
 
 def needs_repair(diffs: list[dict]) -> bool:
-    """Whether these differences are worth cancelling a recording over."""
+    """Whether these differences are worth canceling a recording over."""
     return any(d["kind"] in ("missing", "differs") for d in diffs)
 
 

@@ -54,4 +54,4 @@ On a release tag only (other runs build the same installer unsigned):
 
 ## Left as it is
 
-- macOS signing (Developer ID, notarisation) is the other half of piece 1.
+- macOS signing (Developer ID, notarization) is the other half of piece 1.

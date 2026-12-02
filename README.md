@@ -99,7 +99,7 @@ being made.
 
 A real two-axis guide. Channels down, time across, both loading more as you
 reach the edge. Amber means CouchElephant scheduled it. In a Plex house,
-blue-grey means Plex did.
+blue-gray means Plex did.
 
 | Dark | Light |
 | --- | --- |
@@ -114,10 +114,10 @@ end up owning the recording.
 
 ![Record options](docs/images/record-options.png)
 
-Opening a programme shows every airing of it, which one is live, and why it is
+Opening a program shows every airing of it, which one is live, and why it is
 being recorded if it already is.
 
-![Programme panel](docs/images/program-panel.png)
+![Program panel](docs/images/program-panel.png)
 
 ### The schedule
 
@@ -136,7 +136,7 @@ top. What already aired follows, most recent first.
 
 A pass keeps matching new airings on its own. Open one to see what it will
 record next and why it chose that broadcast. In a Plex house, Plex's own rules
-are listed here too, in the other colour.
+are listed here too, in the other color.
 
 ![Passes](docs/images/passes.png)
 
@@ -166,8 +166,8 @@ listing, so the recording gets the real title too.
 
 ### Adding a schedule
 
-Follow a team, a programme, or a set of conditions. In a Plex house, a team or
-a programme with no source limit becomes an ordinary Plex rule.
+Follow a team, a program, or a set of conditions. In a Plex house, a team or
+a program with no source limit becomes an ordinary Plex rule.
 
 ![Add a schedule](docs/images/add-schedule.png)
 

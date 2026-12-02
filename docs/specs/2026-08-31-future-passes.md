@@ -66,9 +66,9 @@ over the rich fragile one.
   also returns 403 to a browser user agent and 200 to `Python-urllib`. It answers
   only when you do not look like a browser. That is bot protection we would be
   tiptoeing around, and it will break one day with no warning.
-- **TheTVDB.** Either a negotiated licence, which is an application with no
+- **TheTVDB.** Either a negotiated license, which is an application with no
   guarantee, or every user buys an $11.99 a year subscription for a PIN. Sonarr
-  avoids this by holding one licence centrally. We cannot borrow it.
+  avoids this by holding one license centrally. We cannot borrow it.
 - **Sonarr and Radarr.** Excellent when present, and they already hold years of
   future air dates. Most CouchElephant users will not run them. Not a base to
   build on. Worth revisiting as an extra source later.
@@ -111,7 +111,7 @@ would mean auditing all of those queries, forever, for a flag they could forget.
 month. The UI must never render "March 2027" as "March 1 2027 12:00 AM", because
 a reader takes an invented time for a real one.
 
-## Behaviour
+## Behavior
 
 ### Search
 

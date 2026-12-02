@@ -118,7 +118,7 @@ a commercial application breaks its terms. Unapproved software may not use SD.
 From a code survey on 2026-11-29: the recorder (`app/recorder.py`), box
 discovery (`tunerbox.discover` with `found_by='network'` and `'typed'`),
 `web._find_tuners`, the on-demand HLS, overtime (ESPN scoreboards) and the team
-catalogue (`app/data/teams.json`). `airing_id` is already source-neutral
+catalog (`app/data/teams.json`). `airing_id` is already source-neutral
 (`f"{guid}#{vcn}@{beginsAt}"`).
 
 ### What is tied to Plex today, and the change
@@ -342,7 +342,7 @@ XMLTV was made locally in the shape of a public sample, not downloaded.
   when it has no channel map, and CouchElephant kept them as given.
 - Two recordings at once: playlist 801 and Flex 4.1 (the Flex showed tuner2 on
   4.1). After 3 minutes, 80 MB and 219 MB.
-- Stop one mid-recording: cancelling 801 removed it and its folder, and its
+- Stop one mid-recording: canceling 801 removed it and its folder, and its
   capture ffmpeg ended. The Flex recording kept writing (4.5 MB in 5 s).
 - The Flex recording finished, filed into the library as
   `WDAF-DT Show 0/Season 2026/WDAF-DT Show 0 - 2026-11-30.ts` (1.26 GB,
@@ -353,7 +353,7 @@ XMLTV was made locally in the shape of a public sample, not downloaded.
   stops at "Create virtual filesystem". This looks like a Threadfin setup or
   build problem, not CouchElephant. CouchElephant handled the dead box well:
   the recording showed "The tuner stream stopped: it timed out", backed off,
-  and cancelled cleanly. The Threadfin path is covered by the Threadfin-shaped
+  and canceled cleanly. The Threadfin path is covered by the Threadfin-shaped
   emulator in `tests/test_e2e_playlist.py` only. Try again with a known-good
   Threadfin setup before launch.
 
@@ -382,7 +382,7 @@ the answers. All are the designer's calls unless marked as the owner's.
    playlist channel, is recorded by CouchElephant only. Plex DVR is offered
    only for channels whose guide is Plex. Linking a Plex-tuner channel to
    another source moves it off the Plex guide; its future Plex bookings are
-   cancelled and rebooked with CouchElephant, with a notice. Plex-guide
+   canceled and rebooked with CouchElephant, with a notice. Plex-guide
    channels behave as today.
 3. **Who deletes recordings with no Plex: CouchElephant.** Delete from the web
    pages and the apps works with no Plex (no Plex call). Passes gain keep
@@ -395,7 +395,7 @@ the answers. All are the designer's calls unless marked as the owner's.
    deletes everything that came from it: the stored login and lineups, SD guide
    rows, SD guide channels and channel links, and every cached SD picture,
    including pictures copied onto recordings (they fall back to the drawn
-   title card). Future bookings found only through the SD guide are cancelled.
+   title card). Future bookings found only through the SD guide are canceled.
    No hidden or stale SD config stays behind. Recordings, their titles,
    episode text and library file names stay: they are the user's own
    recordings. Passes stay and match again by title once another guide covers

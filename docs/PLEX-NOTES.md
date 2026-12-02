@@ -17,8 +17,8 @@ which is how sixteen channels once came to look blank.
 ## A bulk listing does not carry teams
 
 `/{provider}/sections/{n}/all` returns `Genre` but **not** `Team`. Team tags
-exist only on the per-programme metadata at
-`/{provider}/metadata/{ratingKey}`. Sports programmes have to be enriched one
+exist only on the per-program metadata at
+`/{provider}/metadata/{ratingKey}`. Sports programs have to be enriched one
 at a time.
 
 Team tags are structured, with stable ids: `{"id": 236, "tag": "Kansas City
@@ -78,7 +78,7 @@ individual grab operations, which is the effective schedule.
 back as a string on some payloads and an int on others. Coerce before using it
 as an index.
 
-A subscription's target programme is on its body, under `Directory` for a
+A subscription's target program is on its body, under `Directory` for a
 series rule and `Video` for a single event. The subscription's own `title` is
 the template name, "All Episodes", which says nothing about what it follows.
 

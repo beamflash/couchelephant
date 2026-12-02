@@ -108,7 +108,7 @@ def _seed_expectations():
 
     Enough rows that the plan card actually folds, because it does in the
     product: a followed team fills it with a whole published schedule. Seeding
-    two would photograph a card that never folds and document a behaviour the
+    two would photograph a card that never folds and document a behavior the
     app does not have.
 
     Every part of the feature is represented, because they are drawn in
@@ -138,7 +138,7 @@ def _seed_expectations():
     # A SEASON, not two rows. Following a team fills this with its whole
     # published schedule, and the card folds to the next three because of it.
     # Two rows would photograph a card that never folds, so the docs would show
-    # a behaviour the product does not have.
+    # a behavior the product does not have.
     #
     # Invented call signs, same rule as the rest of the demo guide: Q is the
     # second letter, so nothing here is a real station.
@@ -173,7 +173,7 @@ def seed_recordings():
     """What CouchElephant DVR has made, so Home has cards to show.
 
     Rows only. No file exists and nothing records; the page just lists what
-    the table says. Invented programmes, on the demo guide's invented channels.
+    the table says. Invented programs, on the demo guide's invented channels.
     """
     now = int(time.time())
     hour = 3600
@@ -270,7 +270,7 @@ def main():
         shot(lp, "guide-light")
         light.close()
 
-        # ---- a programme, and the record options ----
+        # ---- a program, and the record options ----
         # A game, because it has a live airing and a repeat, which is what the
         # panel is for.
         page.click('.gprog.live[title*="Chiefs at Buccaneers"]')
@@ -278,7 +278,7 @@ def main():
         shot(page, "program-panel")
         page.click("#ovlx")
 
-        # A programme nothing has booked yet, or the button says Cancel.
+        # A program nothing has booked yet, or the button says Cancel.
         page.click('.gprog[title*="The Long Way Home"]')
         page.wait_for_selector("#ovlbox .air [data-rec]", timeout=20000)
         page.click("#ovlbox .air [data-rec]")
@@ -295,7 +295,7 @@ def main():
         page.click('[data-view="calendar"]')
         page.wait_for_selector("#calgrid .calday", timeout=20000)
         # The one shot that needs a taller frame. It has to show three things at
-        # once: the legend that names the third colour, the grid cell holding a
+        # once: the legend that names the third color, the grid cell holding a
         # dated expectation, and the band under the grid holding a month-only
         # one. At 900 the grid was cut off around the third week, which is above
         # every date an expectation can plausibly carry, so the shot cropped out
@@ -339,7 +339,7 @@ def main():
         page.wait_for_selector("select.sfval", timeout=20000)
         page.select_option("select.sfval", "Football")
         page.wait_for_function(
-            "() => /programme/.test(document.getElementById('sfcount').textContent)",
+            "() => /program/.test(document.getElementById('sfcount').textContent)",
             timeout=25000)
         page.wait_for_timeout(600)
         shot(page, "smart-filter")

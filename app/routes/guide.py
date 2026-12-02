@@ -1,4 +1,4 @@
-"""The guide: the grid, a programme, search, channel logos."""
+"""The guide: the grid, a program, search, channel logos."""
 import datetime
 import os
 import time
@@ -79,7 +79,7 @@ def _airings_query(day: str, channel: str, sports: int, q: str, offset: int, lim
 def search_recordings(q: str, limit: int = 12, tab: str = ""):
     """Recordings whose title or show matches, newest first. Title only: the
     description of a recording is not kept. A tab narrows them the way it
-    narrows the guide: starred channels, sport, or a news programme."""
+    narrows the guide: starred channels, sport, or a news program."""
     if not q.strip():
         return []
     like = f"%{smartfilter.like(q.strip()).lower()}%"
@@ -187,7 +187,7 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
     ours |= {r["airing_id"] for r in db.query(
         "SELECT airing_id FROM recordings WHERE kind = 'recording' "
         "AND state IN ('scheduled', 'recording')")}
-    # Keyed by broadcast, not by title, or every episode of a daily programme
+    # Keyed by broadcast, not by title, or every episode of a daily program
     # showed as being recorded because one of them is.
     plex_slots = {(r["channel_vcn"], r["begins_at"]) for r in db.query(
         "SELECT channel_vcn, begins_at FROM plex_grabs "
@@ -286,7 +286,7 @@ def _why_for(airing):
 @router.get("/api/program")
 def api_program(airing_id: str):
     """Everything about one broadcast, plus every other airing of the same
-    programme, so the overlay can show which one is live."""
+    program, so the overlay can show which one is live."""
     a = db.one(
         """SELECT a.*, p.title, p.grandparent_title, p.summary, p.teams, p.genres,
                   p.thumb, p.art, p.rating_key, p.originally_available, p.year, p.section
@@ -303,7 +303,7 @@ def api_program(airing_id: str):
     siblings = db.query(
         "SELECT * FROM airings WHERE program_guid = ? ORDER BY begins_at", (a["program_guid"],))
     logos = _logo_map()
-    # This broadcast, not any programme sharing its title. A daily show keeps
+    # This broadcast, not any program sharing its title. A daily show keeps
     # the same title, so a title match reported every future airing as covered.
     scheduled = db.one(
         "SELECT status FROM plex_grabs WHERE channel_vcn = ? AND begins_at = ? "
@@ -312,7 +312,7 @@ def api_program(airing_id: str):
     ours = {r["airing_id"] for r in db.query(
         "SELECT airing_id FROM our_grabs WHERE program_guid = ?", (a["program_guid"],))}
     # A recording our own recorder holds reads the same to the panel: it is
-    # set to record, by us, and can be cancelled here.
+    # set to record, by us, and can be canceled here.
     held = recorder.booked(a)
     if held:
         ours.add(a["id"])

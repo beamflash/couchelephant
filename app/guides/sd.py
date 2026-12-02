@@ -156,7 +156,7 @@ def _gracenote(p):
 
 
 def _teams(p) -> list:
-    """The teams of a sports event, put onto the catalogue's spelling."""
+    """The teams of a sports event, put onto the catalog's spelling."""
     out = []
     for t in ((p.get("eventDetails") or {}).get("teams") or []):
         name = (t.get("name") or "").strip() if isinstance(t, dict) else ""

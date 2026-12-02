@@ -342,6 +342,6 @@ Turn it on before this is reachable from anywhere but your own network.
 ## Sync
 
 The guide refreshes on a timer, default 60 minutes, set under **Settings, Plex,
-Guide**. Each sync pulls channels, programmes, airings, teams and Plex's own
+Guide**. Each sync pulls channels, programs, airings, teams and Plex's own
 recordings, then re-runs every pass. The sync icon in the header runs one now,
 and its tooltip carries the last result.

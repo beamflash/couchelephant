@@ -17,7 +17,7 @@
 - Data folders: Windows `%ProgramData%\CouchElephant`, macOS `~/Library/Application Support/CouchElephant`, Linux `/var/lib/couchelephant`.
 - Supported: Windows 10 and 11 x64; macOS 13 and later, Apple silicon and Intel (two downloads, my call, below); Linux amd64 and arm64, `.deb` tested on Debian 12 and Ubuntu 22.04, `.rpm` on Fedora and RHEL 9 (Rocky 9 in CI).
 - Windows ships unsigned for now (owner's decision). macOS is signed with Developer ID and notarized.
-- ffmpeg and comskip ship as separate programs with their licences and a source offer in `THIRD_PARTY.md`.
+- ffmpeg and comskip ship as separate programs with their licenses and a source offer in `THIRD_PARTY.md`.
 - The download page lives at `https://couchelephant.app`; `https://couchelephant.app/install.sh` is the Linux one-liner.
 - No host names, LAN addresses or people's names in code, tests or commits (public repo). No emoji or em dashes in UI text or docs. Say "TV", "Movies", "series".
 - Every user-facing step has a test that drives it: pytest for the server, a CI smoke test per installer that installs, starts, and asks `GET /api/tv/hello`.
@@ -133,10 +133,10 @@ Expected: all pass (764 and 205 today, plus the new tests).
 
 - [ ] **Step 1: Write `packaging/smoke.py`** that starts the executable with a temporary `COUCHELEPHANT_DATA` and a free port, waits for `GET /api/tv/hello` (60 s), checks `GET /static/css/app.css` is 200 (templates and static files are inside), runs `<bin>/ffmpeg -version` and `<bin>/comskip --help` (exit status ignored for comskip; it must start), then stops the process and checks the data folder holds `couchelephant.db`.
 - [ ] **Step 2: Run it against a plain checkout to see it fail.** `python packaging/smoke.py dist/couchelephant/couchelephant` fails: no such file.
-- [ ] **Step 3: Write `tools.json`** pinning, per system and architecture, the URL and SHA-256 of a static ffmpeg build (BtbN GPL builds for Windows x64 and Linux; a static macOS build for arm64 and x64), and `fetch_tools.py` that downloads, checks the hash, and unpacks only `ffmpeg`, `ffprobe` and the licence file into `<dest>/bin`. comskip: `build_comskip.sh` builds the commit the Dockerfile pins (`a140b6ac8bc8f596729e9052819affc779c3b377`) on Linux and macOS; Windows uses the upstream Windows build pinned by hash in `tools.json`.
+- [ ] **Step 3: Write `tools.json`** pinning, per system and architecture, the URL and SHA-256 of a static ffmpeg build (BtbN GPL builds for Windows x64 and Linux; a static macOS build for arm64 and x64), and `fetch_tools.py` that downloads, checks the hash, and unpacks only `ffmpeg`, `ffprobe` and the license file into `<dest>/bin`. comskip: `build_comskip.sh` builds the commit the Dockerfile pins (`a140b6ac8bc8f596729e9052819affc779c3b377`) on Linux and macOS; Windows uses the upstream Windows build pinned by hash in `tools.json`.
 - [ ] **Step 4: Write `couchelephant.spec`** (one folder, console off on Windows, `datas` for `app/templates`, `app/static`, `app/data`; `binaries` from the fetched `bin/`).
 - [ ] **Step 5: Build and smoke-test on Linux.** `pyinstaller packaging/couchelephant.spec && python packaging/smoke.py dist/couchelephant/couchelephant`, expected `smoke ok`.
-- [ ] **Step 6: Add the bundled programs' licences and source offer to `THIRD_PARTY.md`.**
+- [ ] **Step 6: Add the bundled programs' licenses and source offer to `THIRD_PARTY.md`.**
 - [ ] **Step 7: Commit** `git commit -m "Frozen server with ffmpeg and comskip inside"`
 
 ### Task 4: Linux packages and install.sh

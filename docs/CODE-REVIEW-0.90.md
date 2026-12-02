@@ -11,7 +11,7 @@ what to do. Severity is about consequence, not code smell.
 The codebase is ~3,250 lines of Python and ~3,700 of templates. The shape is
 sound: one process, one database, the selection logic isolated in `passes.py`,
 and the comments say why rather than what. The findings below do not change
-that judgement. They are what a careful second reading finds in code that grew
+that judgment. They are what a careful second reading finds in code that grew
 by accretion over two days.
 
 ---
@@ -22,7 +22,7 @@ by accretion over two days.
 
 `sync.py _upsert_program` writes `teams=excluded.teams` on conflict. A bulk
 section listing carries no `Team` array, so every sync overwrites the enriched
-tags with `[]`, and `enrich_sports` then re-fetches every sports programme one
+tags with `[]`, and `enrich_sports` then re-fetches every sports program one
 at a time. The comment on `enrich_sports` says it "costs a burst on first run
 and almost nothing afterwards". That intent is not executed.
 
@@ -30,7 +30,7 @@ Verified: the sync log reads "47 sports enriched" on every sync, five syncs
 running. It should read near zero after the first.
 
 Consequence: ~50 extra HTTP requests per sync, forever, and a window during
-each sync in which every sports programme briefly has no teams. A pass that
+each sync in which every sports program briefly has no teams. A pass that
 runs in that window sees no games. The pass runner runs after enrichment in
 `sync_loop`, so the window only bites someone calling `run_passes` from the UI
 mid-sync, but it exists.
@@ -56,7 +56,7 @@ feature accepts a file it cannot show.
 
 Do not fix it by serving `image/svg+xml`: an SVG is a document that can carry
 script, and serving user uploads as SVG is an XSS vector. Either reject SVG at
-upload, or rasterise it there. Rejecting is one line and honest.
+upload, or rasterize it there. Rejecting is one line and honest.
 
 ### B4. `create_recording` does not URL-encode pref values
 
@@ -79,13 +79,13 @@ does.
 
 ### B6. Matching recordings by title is wrong for any repeated title
 
-Three places treat a programme *title* as an identity:
+Three places treat a program *title* as an identity:
 
 - `passes.already_handled`: "Plex already has it" if any grab shares the title
 - `api_program`: the `scheduled` field, same match
 - `api_grid`: `sched="plex"` for any airing whose title is in the grab list
 
-A daily programme titled the same every day ("Aging Untold", local news) makes
+A daily program titled the same every day ("Aging Untold", local news) makes
 every future airing read as already covered, and a pass will decline to book
 game N because game N-1's grab has the same title only when titles collide,
 which for sports ("Chiefs at Bills") is rare but for series rules is the
@@ -118,7 +118,7 @@ failed, though it succeeded. Treat a network error there as "unknown", not
 
 ## Intent not executed
 
-### I1. Following a team from the programme panel books nothing
+### I1. Following a team from the program panel books nothing
 
 `POST /api/pass` (the "Follow Seattle Seahawks" button in the overlay) inserts
 the pass and returns. It never runs the passes, so nothing is booked until the
@@ -301,7 +301,7 @@ Worth recording so the next reviewer does not re-litigate it:
 - **SQL injection**: every user value goes through parameters; the two
   f-string interpolations (`marks` placeholders, `int(limit)`) are safe by
   construction.
-- **Path traversal**: logo filenames are sanitised to `[A-Za-z0-9._-]`, and
+- **Path traversal**: logo filenames are sanitized to `[A-Za-z0-9._-]`, and
   the read side serves only paths stored by the app.
 - **Password handling**: scrypt, per-user salt, constant-time compare, hashing
   on unknown-user too, tokens stored hashed. Correct throughout.
@@ -341,7 +341,7 @@ reading the diff back.
 
 | | Before | After |
 | --- | --- | --- |
-| Sports programmes re-enriched per sync (B1) | 47, every sync | 0 |
+| Sports programs re-enriched per sync (B1) | 47, every sync | 0 |
 | Resolutions the HD filter accepts (B2) | 720 only | 720, 1080, 2160 |
 | Copies of the source picker (M1) | 2, already drifted | 1 |
 | Copies of `esc()` (M2) | 4, two of them different | 1 |
@@ -352,7 +352,7 @@ reading the diff back.
 ## Verification notes
 
 **B1** was the one worth measuring. The sync log read "47 sports enriched" on
-every sync before, and reads 0 now, with all 47 programmes keeping their team
+every sync before, and reads 0 now, with all 47 programs keeping their team
 tags across syncs. The fix preserves the stored value when an incoming listing
 carries an empty array, because a bulk listing not carrying teams means "not
 asked", not "no teams".

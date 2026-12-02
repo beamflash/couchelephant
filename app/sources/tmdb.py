@@ -6,7 +6,7 @@ rather than raising. Search carries on without it.
 
 A note for anyone extending this. TMDB's terms forbid using their API in
 connection with machine learning or artificial intelligence applications.
-CouchElephant has none. Adding one would make this a licence problem rather
+CouchElephant has none. Adding one would make this a license problem rather
 than a design choice, so it would have to be settled with TMDB first.
 """
 import httpx

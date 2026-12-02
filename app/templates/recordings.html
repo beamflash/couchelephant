@@ -134,7 +134,7 @@ window.passTab = 'sports';
     // than leaving a gap that reads as "nothing was on".
     if (r.status === 'failed') return failRow(r);
     var h = '<div class="agrow" data-aid="' + esc(r.airing_id || '') + '">';
-    // The legend above promises a colour per side. It has to appear on the
+    // The legend above promises a color per side. It has to appear on the
     // rows too, or it is a key to nothing.
     h += '<i class="own ' + (r.who === 'ce' ? 'ce' : 'plex') + '" title="' +
          (r.who === 'ce' ? 'CouchElephant booked it' : CE.plex() ? 'Scheduled in Plex' : 'Booked elsewhere') + '"></i>';
@@ -226,7 +226,7 @@ window.passTab = 'sports';
   });
   load();
 
-  // Clicking a scheduled programme opens the same panel the guide opens, which
+  // Clicking a scheduled program opens the same panel the guide opens, which
   // is where the reason and the airings live.
   list.addEventListener('click', function (e) {
     // The info icon explains the row. Opening the panel under it would hide
@@ -234,7 +234,7 @@ window.passTab = 'sports';
     if (e.target.closest('.infotip')) return;
     var r = e.target.closest('.agrow');
     if (!r || !r.dataset.aid) return;
-    // A failed booking opens its own panel. The programme panel cannot answer
+    // A failed booking opens its own panel. The program panel cannot answer
     // the only question worth asking here, which is why it did not record.
     if (r.dataset.fail && window.openFailure) return window.openFailure(r.dataset.aid);
     if (window.openProgram) window.openProgram(r.dataset.aid);
@@ -411,7 +411,7 @@ window.passTab = 'sports';
       if (!rules.length) {
         wrap.innerHTML = '<div class="empty">' + (window.passTab === 'sports'
           ? 'No sports pass yet. Press <b>+</b> above to follow a team.'
-          : 'No season pass yet. Press <b>+</b> above to follow a programme.') + '</div>';
+          : 'No season pass yet. Press <b>+</b> above to follow a program.') + '</div>';
         return;
       }
       var h = '';
@@ -615,7 +615,7 @@ window.passTab = 'sports';
   function chosenName() { return st.kind === 'team' ? (st.team && st.team.name) : st.series; }
 
   // Who ends up owning it, said before the button is pressed. A smart filter
-  // has no Plex form at all: Plex rules follow one programme or one team, and
+  // has no Plex form at all: Plex rules follow one program or one team, and
   // a condition tree is not something they can be told.
   function verdict() {
     if (st.kind === 'smart' || st.who === 'couchelephant') return 'ce';
@@ -650,7 +650,7 @@ window.passTab = 'sports';
           'each airing and records it itself, so every one can be watched from ' +
           'the start while it is still recording.'
         : st.kind === 'smart'
-        ? '<b>CouchElephant schedule.</b> A Plex rule follows one programme or ' +
+        ? '<b>CouchElephant schedule.</b> A Plex rule follows one program or ' +
           'one team. It cannot be given conditions, so CouchElephant keeps this ' +
           'rule and books each airing itself.'
         : st.cpg !== 'one'
@@ -862,7 +862,7 @@ window.passTab = 'sports';
       var c = meta.coverage;
       if (c.rated < c.programs) {
         h += '<div class="note" style="margin-bottom:8px">The guide gives a ' +
-             'content rating for ' + c.rated + ' of ' + c.programs + ' programmes. ' +
+             'content rating for ' + c.rated + ' of ' + c.programs + ' programs. ' +
              'Tick <b>or blank</b> on a condition to include the ones it does not ' +
              'rate.</div>';
       }
@@ -918,7 +918,7 @@ window.passTab = 'sports';
     }
     el.className = 'sfcount' + (d.over ? ' bad' : d.loose || !d.count ? ' warn' : '');
     el.innerHTML = '<b>' + d.count + '</b><span>' +
-      (d.count === 1 ? 'programme matches' : 'programmes match') +
+      (d.count === 1 ? 'program matches' : 'programs match') +
       ' in the next 30 days' + (d.count ? ', and every one would be recorded' : '') +
       '.</span>' + (d.warning ? '<span>' + esc(d.warning) + '</span>' : '');
     var sam = document.getElementById('sfsample');
@@ -1018,7 +1018,7 @@ window.passTab = 'sports';
       paint();
       if (st.cpg !== 'one') previewCpg();
       // Plex's settings were first asked for with an empty filter, when any
-      // programme stood in; whether that one was sport decided the padding.
+      // program stood in; whether that one was sport decided the padding.
       // Asked again for what the filter now matches, unless the person has
       // already set them.
       if (d.ok && st.kind === 'smart' && !st.editing && !st.tplTouched) ensureTemplates(true);
@@ -1040,7 +1040,7 @@ window.passTab = 'sports';
     if (!st.editing) {
       h += '<div class="ovlsec"><h3>What to follow</h3>';
       [['smart', 'Smart Pass', 'sports teams, or a smart filter'],
-       ['series', 'Programme or Series', 'every episode the guide carries']
+       ['series', 'Program or Series', 'every episode the guide carries']
       ].forEach(function (k) {
         h += '<label class="pickrow' + (st.mode === k[0] ? ' on' : '') + '">' +
              '<input type="radio" name="rmode" value="' + k[0] + '"' +
@@ -1066,12 +1066,12 @@ window.passTab = 'sports';
         h += smartSection();
       } else {
         h += '<div class="ovlsec"><h3>' +
-             (st.kind === 'team' ? 'Which team' : 'Which programme') + '</h3>' +
+             (st.kind === 'team' ? 'Which team' : 'Which program') + '</h3>' +
              '<div class="rpicked">Following: <b id="rpick">nothing yet</b></div>' +
              '<input class="fsearch rq" id="rq" autocomplete="off" value="' + esc(st.q) +
              '" placeholder="' +
              (st.kind === 'team' ? 'Search 1,300+ teams, pro and college...'
-                                 : 'Search programmes in the guide...') +
+                                 : 'Search programs in the guide...') +
              '">';
         if (st.kind === 'team') {
           // Every league, so a long list can be cut down before scrolling is
@@ -1248,12 +1248,12 @@ window.passTab = 'sports';
         if (!rows.length) {
           list.innerHTML = '<div class="fempty">Nothing matches. ' +
             (st.kind === 'team' ? 'Try another spelling, or clear the league.'
-                                : 'Only programmes still to air are listed.') + '</div>';
+                                : 'Only programs still to air are listed.') + '</div>';
           return;
         }
         rows.forEach(function (r2) {
           if (st.kind === 'team') {
-            // A team with no id is in the catalogue but not in the guide.
+            // A team with no id is in the catalog but not in the guide.
             // Following it is allowed and it starts when the season does.
             h += '<button type="button" class="rrow' +
                  (st.team && st.team.name === r2.name ? ' on' : '') +
@@ -1411,7 +1411,7 @@ window.passTab = 'sports';
   };
 })();
 
-// ---- Recorded: what CouchElephant DVR has, by programme, A to Z ----
+// ---- Recorded: what CouchElephant DVR has, by program, A to Z ----
 (function () {
   var wrap = document.getElementById('reclist'), bar = document.getElementById('recfilter');
   if (!wrap) return;

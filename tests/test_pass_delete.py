@@ -247,7 +247,7 @@ def test_a_partial_plex_failure_says_how_many_went_and_keeps_the_pass_paused(
     monkeypatch.setattr(Plex, "delete_subscription", flaky)
     r = client.post(f"/api/tv/passes/{pid}/delete", data={"cancel_upcoming": "1"})
     assert r.status_code == 502
-    assert "1 were already cancelled" in r.json()["error"] and r.json()["cancelled"] == 1
+    assert "1 were already canceled" in r.json()["error"] and r.json()["cancelled"] == 1
     assert db.one("SELECT enabled FROM passes")["enabled"] == 0
     assert db.one("SELECT COUNT(*) c FROM our_grabs")["c"] == n - 1
 
@@ -265,7 +265,7 @@ def test_a_failing_recorder_is_not_reported_as_plex(client, tuner, plex, monkeyp
     r = client.post(f"/api/tv/passes/{pid}/delete", data={"cancel_upcoming": "1"})
     assert r.status_code == 502
     e = r.json()["error"]
-    assert "A recording could not be cancelled" in e and "1 were already cancelled" in e
+    assert "A recording could not be canceled" in e and "1 were already canceled" in e
     assert "Plex could not" not in e
 
 

@@ -127,8 +127,8 @@ def _cursor_rows():
       50.1  listings that have all ended, which the app leaves out, so the
             row has only its channel (the server itself drops such a row);
       51.1  something starting an hour from now: the cursor's time;
-      52.1  a gap at that time, the next programme an hour after it;
-      53.1  a programme on at that time that ends before 52.1's next starts,
+      52.1  a gap at that time, the next program an hour after it;
+      53.1  a program on at that time that ends before 52.1's next starts,
             so it sits left of it, outside the strip the focus engine looks
             along.
 

@@ -28,7 +28,7 @@ def _now():
 def _airing_id(guid, media):
     """A broadcast's id, minted from the broadcast.
 
-    THE PROGRAMME, THE CHANNEL AND THE START TIME, and nothing else. Those
+    THE PROGRAM, THE CHANNEL AND THE START TIME, and nothing else. Those
     three are what a broadcast IS, so the id is the same every time the guide
     describes the same broadcast.
 
@@ -39,7 +39,7 @@ def _airing_id(guid, media):
     retired one, and four of them were taught one at a time, after each had
     failed in front of somebody: a red NOT RECORDING row on a game that was
     recording, an orphan subscription nobody could see, a booking that stopped
-    being checked, and a panel that said the programme did not exist.
+    being checked, and a panel that said the program did not exist.
 
     Minting from the slot removes the question rather than answering it again.
     A re-time still changes the id, which is right: that is a different
@@ -74,7 +74,7 @@ def _upsert_program(c, m, section, now):
              -- A bulk section listing carries Genre but NOT Team, so an
              -- incoming empty list means "not asked", not "no teams". Writing
              -- it back blanked what enrich_sports had fetched, and made every
-             -- sync re-fetch every sports programme.
+             -- sync re-fetch every sports program.
              teams=CASE WHEN excluded.teams IN ('[]', '') OR excluded.teams IS NULL
                         THEN programs.teams ELSE excluded.teams END,
              thumb=excluded.thumb, art=excluded.art,
@@ -148,7 +148,7 @@ def _upsert_channel_row(c, med, now):
 
 
 def _upsert_airings(c, m, now, seen, channels_seen=None):
-    """Write this programme's broadcasts, and record which ids were seen.
+    """Write this program's broadcasts, and record which ids were seen.
 
     `seen` is required. It decides what the prune keeps, so a caller that
     omitted it would write airings and have them deleted moments later.
@@ -243,7 +243,7 @@ def detect_languages() -> int:
                 continue
             # A language already found is only overturned by a clear verdict, so
             # a borderline channel cannot flip between syncs and have its
-            # bookings made and cancelled with it.
+            # bookings made and canceled with it.
             if have.get(vcn) and language.detect(t, decisive=True) != now_lang:
                 continue
             c.execute("UPDATE channels SET language = ? WHERE vcn = ?", (now_lang, vcn))
@@ -333,10 +333,10 @@ TEAMS_RETRY_AGE = 86400     # ask again about an untagged sports row daily
 
 
 def enrich_sports(plex: Plex, provider: str) -> tuple[int, int]:
-    """Fill in per-programme team tags for sports. Returns (asked, filled).
+    """Fill in per-program team tags for sports. Returns (asked, filled).
 
     A bulk section listing does not carry the Team array, so each sports
-    programme is fetched once. Rows that already have teams are skipped, so
+    program is fetched once. Rows that already have teams are skipped, so
     this costs a burst on first run and almost nothing afterwards.
 
     Most of a real guide's sports section is not a game: a highlights show, a
@@ -426,7 +426,7 @@ def resolve_team_passes() -> int:
     This used to fill in a NULL id and nothing else, on the belief that a team
     id was a stable identity. It is not. Measured on a live server, one guide
     refresh moved the Kansas City Chiefs from 236 to 245 and the Seattle
-    Seahawks from 132 to 244, on the same game with the same programme guid. A
+    Seahawks from 132 to 244, on the same game with the same program guid. A
     pass holding the old number matched nothing from then on, and said nothing
     about it, because matching nothing is what a team with no games this week
     looks like.
@@ -469,7 +469,7 @@ def resolve_team_passes() -> int:
             if team_id == p["team_id"] and plex_name == p["team_name"]:
                 continue
             # Adopt Plex's own spelling as well as its id. A pass made from the
-            # shipped catalogue carries the catalogue's spelling, which the
+            # shipped catalog carries the catalog's spelling, which the
             # guide may never use, and `candidate_airings` compares names
             # strictly on purpose. This is the one place the loose fold is
             # right, and it is where the two spellings are reconciled for good.
@@ -599,12 +599,12 @@ def _has_grab(key, vcn, begins_at) -> bool:
 
 
 def _covered_elsewhere(row, same_channel=False):
-    """Whether another booking of ours already records this programme.
+    """Whether another booking of ours already records this program.
 
     Asked of Plex's own grab list rather than of our intentions, because a
     second booking that Plex is not acting on covers nothing. A pass that books
     a game on several channels asks it of this booking's channel alone, since
-    the same programme on another channel is the point of that pass.
+    the same program on another channel is the point of that pass.
     """
     vcn = (row["channel_vcn"] or row["booked_vcn"]) if same_channel else None
     return bool(db.one(
@@ -636,9 +636,9 @@ def _would_choose(row, passes_by_id=None, stand_in=False):
     if not p:
         return None
     try:
-        # The programme is asked for in SQL rather than filtered afterwards.
+        # The program is asked for in SQL rather than filtered afterwards.
         # A pass's window holds every airing it could record for thirty days,
-        # and all but one programme's worth is thrown away here.
+        # and all but one program's worth is thrown away here.
         mine = passes.rule_airings(p, program_guid=row["program_guid"])
         if stand_in and mine:
             # The guide named the game under ONE guid, but another network lists
@@ -709,7 +709,7 @@ def _note(row, action, reason, now, airing=None):
 
     Written against the broadcast the change landed on: the new one after a
     re-point, and the booked one otherwise. `booked_vcn` and `booked_at` are
-    the fallback because the airing a cancelled booking named is, by then,
+    the fallback because the airing a canceled booking named is, by then,
     gone from the guide and has no time of its own to report.
     """
     if airing:
@@ -732,7 +732,7 @@ def _cancel(plex, row, why, now):
     """Drop a booking that no longer names a broadcast anyone can record.
 
     Only ever reached with Plex answering about the subscription and holding
-    no recording against it. Not knowing is never grounds for cancelling, so
+    no recording against it. Not knowing is never grounds for canceling, so
     an unreachable server takes the `unknown` path long before this one.
     """
     if row["subscription"]:
@@ -823,7 +823,7 @@ def _airing_left_the_guide(plex, row, key, now, lead, passes_by_id=None):
         ok, detail = _rebook(plex, row, airing, why, now)
         return ("repaired", None) if ok else ("failed", f"{_label(row)}: {detail}")
 
-    # 4. The guide has dropped the programme and Plex has nothing scheduled.
+    # 4. The guide has dropped the program and Plex has nothing scheduled.
     #    Nothing will ever match the pin, so the subscription is rubbish that
     #    would otherwise outlive every season.
     _cancel(plex, row, "the guide no longer carries this broadcast", now)
@@ -1020,7 +1020,7 @@ def check_bookings(plex, now: int | None = None) -> dict:
             state, body = "gone", None
 
         if state == "unknown":
-            # Could not ask. Not knowing is never grounds for cancelling.
+            # Could not ask. Not knowing is never grounds for canceling.
             out["unchecked"] += 1
             continue
 
@@ -1304,7 +1304,7 @@ def sync_recordings(plex: Plex) -> int:
     # WHAT THIS PULL SAW, not what has a recent timestamp. Pruning on
     # `updated_at < now` reads as the same thing and is not: two pulls inside
     # one second keep every row the first one wrote. A subscription this app
-    # has just cancelled then survives in our copy, and `already_handled` reads
+    # has just canceled then survives in our copy, and `already_handled` reads
     # it as a live booking and leaves the game unrecorded.
     seen_subs, seen_grabs = set(), set()
     # our_grabs holds the subscription key of everything a pass booked.
@@ -1319,7 +1319,7 @@ def sync_recordings(plex: Plex) -> int:
             detail = s if s.get("Setting") else (plex.subscription(key) or s)
             settings = {st.get("id"): st.get("value") for st in (detail.get("Setting") or [])}
             # Plex titles a rule by its template, "All Episodes", which says
-            # nothing about what it follows. The programme is on the body, under
+            # nothing about what it follows. The program is on the body, under
             # Directory for a series rule and Video for a single event.
             body = (detail.get("Directory") or detail.get("Video")
                     or s.get("Directory") or s.get("Video") or {})
@@ -1545,7 +1545,7 @@ def _sync_everything(plex):
               + (f"{promoted} now in the guide, " if promoted else "")
               + (f"{idle} team pass(es) matching nothing, " if idle else "")
               + (f"{book['repaired']} recording(s) repaired, " if book["repaired"] else "")
-              + (f"{book['cancelled']} stale recording(s) cancelled, "
+              + (f"{book['cancelled']} stale recording(s) canceled, "
                  if book["cancelled"] else "")
               + (f"{book['drifted']} recording(s) adrift, " if book["drifted"] else "")
               + f"{nch} channels, logos {cov['with_logo']}/{cov['channels']}"

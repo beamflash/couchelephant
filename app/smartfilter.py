@@ -1,7 +1,7 @@
 """The smart filter: a nested condition tree, compiled to SQL.
 
 A smart pass asks a question of the guide rather than naming one team or one
-programme. "Any comedy or sci-fi, not rated TV-MA, first shown after 2015" is
+program. "Any comedy or sci-fi, not rated TV-MA, first shown after 2015" is
 a thing a person wants and a thing Plex cannot be told, so CouchElephant holds
 the rule and books each airing itself.
 
@@ -18,11 +18,11 @@ that field should count as a match.
 
 WHY BLANK IS A CHOICE AND NOT A DEFAULT. The guide does not rate everything.
 On a real server 294 of 400 shows carried a content rating and 40 of 159 sports
-did. So "content rating is not TV-MA" quietly admits every unrated programme
+did. So "content rating is not TV-MA" quietly admits every unrated program
 unless somebody decides what a blank means. The condition carries the decision,
 and the panel shows it.
 
-Everything here is parameterised. A field name is only ever used to look up a
+Everything here is parameterized. A field name is only ever used to look up a
 fixed SQL fragment from FIELDS, never interpolated, so a filter out of the
 database cannot reach the query.
 """
@@ -101,7 +101,7 @@ def like(v) -> str:
     """A value made safe inside a LIKE pattern. Pair with ESCAPE '\\'.
 
     Without this a title containing % or _ is a wildcard, and "100% Hotter"
-    matches every programme with "100" and "Hotter" in it.
+    matches every program with "100" and "Hotter" in it.
     """
     return str(v or "").replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -253,7 +253,7 @@ def _describe(node, top=False):
 
 # ---------------------------------------------------------------- looseness
 
-# A filter that names nothing specific about the programme matches most of the
+# A filter that names nothing specific about the program matches most of the
 # guide. These fields narrow by broadcast, not by content, so a filter made
 # only of them is loose however many rows it has.
 _BROAD_ONLY = {"channel", "network", "hd", "live", "weekday", "hour"}

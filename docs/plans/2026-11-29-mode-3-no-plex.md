@@ -40,7 +40,7 @@
 
 1. A playlist URL like `http://user:pass@host/get.php?username=u&password=p` in a report, log line, notice, API reply and an exception message. Must never appear. Tested in Task 17.
 2. An XMLTV file of hundreds of MB, gzip, with bad time offsets or channels with no id. Memory stays flat, the sync does not stop, bad entries are counted. Tested in Task 6.
-3. A guide source removed while a recording from it is running or an upcoming booking depends on it. The running recording is untouched; upcoming bookings found only through that source are cancelled and counted in the dialog. Tested in Task 10.
+3. A guide source removed while a recording from it is running or an upcoming booking depends on it. The running recording is untouched; upcoming bookings found only through that source are canceled and counted in the dialog. Tested in Task 10.
 4. Two playlist channels (or one playlist channel and one HDHomeRun channel) that want the same number. The first by rule order keeps it, the other gets the next free number and is marked. Tested in Task 14.
 5. SD returns 4009 or 4010 (too many logins or IPs) or 3000 offline mid-sync. The code backs off per the table, does not hammer, and never retries a token request more than the daily cap allows. Tested in Task 21.
 
@@ -59,7 +59,7 @@
 
 - [ ] **Step 1: Write the tests.** `test_modes_unchanged.py` with the `synced` fixture: `test_plex_guide_counts_are_pinned` (programs, airings, channels counts after `sync.full_sync()` equal fixed numbers read from the fake Plex data), `test_a_pass_books_through_plex_template` (a pass books; `plex_subscriptions` row exists; `recorder` is `plex`), `test_a_ce_recording_hands_over_to_plex` (existing handover flow ends `in_plex`), `test_settings_page_names_plex`. `test_no_unlock_check.py`: `test_nothing_in_app_reads_an_unlock_state` greps `app/` for `unlock`, `entitle`, `paywall`, `purchase`, `storekit`, `subscribed` (case-insensitive) outside comments in `app/static/vendor`; expects no hits.
 - [ ] **Step 2: Run** `.venv/bin/python -m pytest tests/test_modes_unchanged.py tests/test_no_unlock_check.py -v`. Expected: PASS on current main (these pin today's behavior; fix any assertion that guessed wrong, never the app).
-- [ ] **Step 3: Commit** `Tests: pin Plex-house behaviour and the no-unlock rule`.
+- [ ] **Step 3: Commit** `Tests: pin Plex-house behavior and the no-unlock rule`.
 
 ### Task 2: guide_sources table and the Plex kind
 
@@ -441,7 +441,7 @@
 
 **Interfaces:**
 - Settings JSON: `{"username": str, "sha1": str, "lineups": [id], "adds": [timestamps]}`. `sha1` and `username` are secrets.
-- `SdSource.run(row)`: refuses to run within `SD_HOURLY_FLOOR` of `last_ok_at` (a manual "Refresh now" too: returns `(False, "Schedules Direct was read less than an hour ago.")`), reads `/lineups`, maps stations to `guide_channels` (`ext_id` = station id, number hint from the lineup map), calls `/schedules/md5` and fetches only changed station-days, then `/programs` for new or changed ids (`program_guid = sd:<programID>`), caches images from `/metadata/programs` then `/image/{uri}` straight away into the picture cache (the file, not the link), runs `linking.link_all`. Event teams, when present, fill the team catalogue match (title parse stays as overtime does today).
+- `SdSource.run(row)`: refuses to run within `SD_HOURLY_FLOOR` of `last_ok_at` (a manual "Refresh now" too: returns `(False, "Schedules Direct was read less than an hour ago.")`), reads `/lineups`, maps stations to `guide_channels` (`ext_id` = station id, number hint from the lineup map), calls `/schedules/md5` and fetches only changed station-days, then `/programs` for new or changed ids (`program_guid = sd:<programID>`), caches images from `/metadata/programs` then `/image/{uri}` straight away into the picture cache (the file, not the link), runs `linking.link_all`. Event teams, when present, fill the team catalog match (title parse stays as overtime does today).
 - Default interval 24 h at a random minute (stored once as `minute`). Errors by `ERROR_ACTIONS`: `stop` sets `enabled = 0` and posts notice `sd_stopped_<code>`; `show` leaves the lineup list visible in setup.
 - Lineup helpers: `lineup_slots(row) -> {"used", "max": 4, "adds_left_today"}`.
 

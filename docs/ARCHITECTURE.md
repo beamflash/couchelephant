@@ -26,7 +26,7 @@ readable by whoever inherits it.
 | `app/tuner.py` | Which tuner a recording uses: picking one, holding it, giving it back |
 | `app/playlist.py` | M3U playlists as tuners: read the list, number the channels, keep them |
 | `app/streamfeed.py` | Reads a playlist stream and hands the bytes to ffmpeg, so a stream login never shows on a command line |
-| `app/guides/` | **Where the guide comes from.** `__init__.py` runs each guide source on its schedule. `plex.py`, `xmltv.py` and `sd.py` (Schedules Direct, switched off by `SD_ENABLED`) are the kinds. `linking.py` links each tuner channel to a guide channel. `keys.py` names a programme by its source |
+| `app/guides/` | **Where the guide comes from.** `__init__.py` runs each guide source on its schedule. `plex.py`, `xmltv.py` and `sd.py` (Schedules Direct, switched off by `SD_ENABLED`) are the kinds. `linking.py` links each tuner channel to a guide channel. `keys.py` names a program by its source |
 | `app/purge.py` | Removing a guide source or a playlist: what goes, and what it would cost |
 | `app/library.py` | CouchElephant's own library folder, for a house with no Plex |
 | `app/overtime.py` | Sports overtime: keep recording a game that runs long |
@@ -43,7 +43,7 @@ readable by whoever inherits it.
 | `app/recorder.py` | **CouchElephant DVR**, the recorder of our own: the capture, the copy you watch, the state of each recording, and the loop that starts and stops them |
 | `app/handover.py` | Giving a finished recording to Plex: the name, the copy, the scan, the resume point |
 | `app/folders.py` | Whether the Plex folders can be written: the daily scan, the check at booking and at the start, the one notice and the fix to copy |
-| `app/teamcat.py` | The shipped team catalogue, and matching a Plex team to it |
+| `app/teamcat.py` | The shipped team catalog, and matching a Plex team to it |
 | `app/filters.py` | The guide's filter tokens |
 | `app/auth.py` | Accounts, sessions and per-user preferences |
 | `app/cf_access.py` | Verifying Cloudflare Access tokens |
@@ -53,14 +53,14 @@ readable by whoever inherits it.
 | `app/backingstore.py` | The two-way replica, and its database backends |
 | `app/web.py` | The FastAPI app: middleware, the background loops, and mounting the routes |
 | `app/routes/_shared.py` | What every route needs: the template engine, `page()`, who is asking, the Plex client |
-| `app/routes/guide.py` | The grid, a programme, search, channel logos |
+| `app/routes/guide.py` | The grid, a program, search, channel logos |
 | `app/routes/record.py` | Recording one broadcast, Plex's templates and settings, making a pass |
 | `app/routes/passes.py` | The schedule, passes, rules, smart filters |
 | `app/routes/account.py` | First run (with or without Plex), sign in, sign out, theme |
 | `app/routes/data.py` | Export, import, backups, the backing store |
 | `app/routes/settings.py` | The Plex connection, accounts, artwork, sync, alert destinations, the recorder, guide sources, playlists and channels |
 | `app/routes/tv_settings.py` | The settings the apps read and change |
-| `app/routes/art.py` | Pictures for recordings and programmes |
+| `app/routes/art.py` | Pictures for recordings and programs |
 | `app/routes/notices.py`, `report.py`, `update.py` | Notices, issue reports, and update checks |
 | `app/routes/tv.py` | What a television client reads, pairing one, live viewing, the video itself, and the Home page |
 
@@ -130,11 +130,11 @@ take the other with it.
 | Table | What it is |
 | --- | --- |
 | `settings` | Key and value. Everything configurable |
-| `channels` | One row per channel, with its logo and network, the language read from its programmes (`language`) and the one you chose (`language_override`) |
-| `programs` | One row per programme, with genres and team tags |
+| `channels` | One row per channel, with its logo and network, the language read from its programs (`language`) and the one you chose (`language_override`) |
+| `programs` | One row per program, with genres and team tags |
 | `airings` | **One row per broadcast.** The same game appears several times |
 | `teams` | Every team seen in the guide, kept after it stops playing. `in_guide` says which are on this week. **The id is not stable, see below** |
-| `passes` | Our rules: a team, a programme or a smart filter, with an optional source limit and a `channels_per_game` choice. `uid` names one on any machine; `id` does not |
+| `passes` | Our rules: a team, a program or a smart filter, with an optional source limit and a `channels_per_game` choice. `uid` names one on any machine; `id` does not |
 | `pass_actions` | Every decision a pass made, including the ones it declined. Trimmed to 60 days |
 | `our_grabs` | Broadcasts we booked, and what booked them. Trimmed to 60 days |
 | `favorite_channels` | The channels starred for the whole house |
@@ -158,7 +158,7 @@ take the other with it.
 | `backup_jobs` | Snapshot jobs, and how each one last went |
 
 The distinction between `programs` and `airings` is the whole project. A
-programme is a thing; an airing is one broadcast of it, on one channel, at one
+program is a thing; an airing is one broadcast of it, on one channel, at one
 time. Plex conflates the two when it schedules, and that is the bug.
 
 ### `auth.db`
@@ -181,15 +181,15 @@ install. The list is the mechanism, not a convenience.
 A background task started at boot. Each guide source (Plex, an XMLTV file or
 link) is a row in `guide_sources` with its own interval, and `guides.run_due`
 runs the ones that are due, one at a time, and refreshes playlists that are
-due. An XMLTV source reads its file, writes guide channels, programmes and
+due. An XMLTV source reads its file, writes guide channels, programs and
 airings, and the linker then ties each tuner channel to a guide channel. With
 no Plex, the Plex steps below are skipped. In a Plex house they are:
 
 1. Discover the EPG provider and its Shows, Sports and Movies sections. These
    are per DVR and per server, so they are discovered rather than configured.
-2. Pull channels, then each section's programmes and airings.
-3. Enrich sports programmes one at a time to get their team tags. A bulk
-   listing returns genres but **not** teams; only the per-programme metadata
+2. Pull channels, then each section's programs and airings.
+3. Enrich sports programs one at a time to get their team tags. A bulk
+   listing returns genres but **not** teams; only the per-program metadata
    has them. Most sport in a guide is not a game, and Plex has no teams for a
    phone-in or a highlights show, so every attempt is dated in
    `programs.teams_tried_at`. A row that came back empty is asked again a day
@@ -205,14 +205,14 @@ no Plex, the Plex steps below are skipped. In a Plex house they are:
 9. Run every enabled pass.
 
 Between 2 and 3 (right after the guide is pulled) the language of each channel
-is read from its programmes. See [Channels per game](#channels-per-game).
+is read from its programs. See [Channels per game](#channels-per-game).
 
 Then sleep for the configured interval. The sync icon in the header runs one
 immediately.
 
 ## Channels per game
 
-`passes.group_by_game` is the one definition of a game: one programme guid, or
+`passes.group_by_game` is the one definition of a game: one program guid, or
 two guids with the same two teams kicking off within 90 minutes (`SAME_GAME_WINDOW`),
 because two networks list one game under two guids. In modes `one` and `preferred` only (never `any`, and never in dedupe), a later guid of the same teams up to 6 hours (`LANGUAGE_WINDOW`) after is also the same game when ALL of these hold: its airings are not flagged premiere, every language involved is known, and it airs in a language the game lacks (languages counted from airings within 6 hours of the guid's first). So a delayed English broadcast joins the live Spanish one, while a doubleheader, in any mix of languages, keeps both games. The priority is never lose a real game, then never book other-language in `one`, then tidy grouping. Stand-ins and repairs read the game through `passes.game_containing`, the same grouping the pass run uses. A pass's `channels_per_game`
 decides how many airings of each such group it books (`passes.choose_airings`):
@@ -258,7 +258,7 @@ What follows from the mode:
 
 Plex's guide has no language field (not on the list items, not on the full
 metadata). `app/language.py` counts common function words of en, es, fr, pt, de
-and it in the programme DESCRIPTIONS a channel carries, folding accents. Titles
+and it in the program DESCRIPTIONS a channel carries, folding accents. Titles
 are left out because they are mostly names ("Los Angeles Kings at Las Vegas
 Golden Knights"), and words that turn up in names (los, la, de, del, le, di, da,
 do) are not in the lists. It answers `None` unless there are at least 40 words,
@@ -267,7 +267,7 @@ by 2 to 1. `sync.detect_languages` runs it after each guide pull on a sample in 
 fixed order (air time, then guide id) and writes `channels.language`. A channel
 it cannot call keeps what it had, and a language already found is only replaced
 by a verdict that beats the runner-up 4 to 1, so a borderline channel cannot flip
-between syncs and have its bookings made and cancelled with it.
+between syncs and have its bookings made and canceled with it.
 `channels.language_override` is the person's choice and is never written by a
 sync. In `preferred` mode a channel with neither (unknown) is not an extra
 channel; it only counts for the one-airing fallback and for `one`.
@@ -294,13 +294,13 @@ registered on every connection, because SQLite's own folding stops at Z.
 
 ## Rendering
 
-`base.html` holds the header, the tab bar, and the shared programme panel. The
-stylesheet is `static/css/app.css` and the shared page behaviour is
-`static/js/app.js`; both are versioned by `asset_v`. Every colour in the app
+`base.html` holds the header, the tab bar, and the shared program panel. The
+stylesheet is `static/css/app.css` and the shared page behavior is
+`static/js/app.js`; both are versioned by `asset_v`. Every color in the app
 comes from one token block at the top of the stylesheet, so a theme is a swap
 of that block and nothing else.
 
-The programme panel lives in `base.html` rather than on the guide, because the
+The program panel lives in `base.html` rather than on the guide, because the
 guide, the schedule, the calendar and a pass all open the same thing.
 
 `_settings.html` renders the settings window, and is used both by the overlay
@@ -406,7 +406,7 @@ A comparison that read any of those as drift would cancel and re-book the same
 recording on every sync, for ever, against a live DVR. So values are compared as
 numbers first, then as booleans, then as text, and a setting Plex did not report
 is `unchecked` rather than different. Not knowing is not the same as
-disagreeing, and only the second is grounds for cancelling a recording.
+disagreeing, and only the second is grounds for canceling a recording.
 
 The same rule covers Plex being unreachable. `Plex.subscription_state` answers
 `gone` only for a definite 404; a timeout or a 500 is `unknown`, and nothing is
@@ -436,15 +436,15 @@ Four things can be true and only one of them is leave it alone:
    its own schedule than we do, and a guide that has merely shrunk must never
    read as permission to cancel. Nothing is touched.
 2. **Another booking of ours already covers the game.** This one is a duplicate
-   rather than a gap, so it is cancelled and nothing replaces it.
+   rather than a gap, so it is canceled and nothing replaces it.
 3. **The guide still carries the game, at a new time or on a new channel.** The
    booking is moved onto the broadcast the pass would choose today, by the
    pass's own rules, so a pass limited to one network is not re-pointed onto a
    channel it was told to stay off. The old `our_grabs` row goes with it,
    because the new booking carries a new airing id and a row naming the old one
    would be checked for ever against an airing that is never coming back.
-4. **The guide has dropped the programme and Plex has nothing scheduled.** The
-   subscription can never match anything again, so it is cancelled.
+4. **The guide has dropped the program and Plex has nothing scheduled.** The
+   subscription can never match anything again, so it is canceled.
 
 Every one of those is written into the pass history, and a re-point obeys the
 same timing guard as any other repair.
@@ -481,7 +481,7 @@ still wrong belongs on the badge.
 
 Plex renumbers its team ids every time it refreshes the guide. Measured on a
 live server: one refresh moved the Kansas City Chiefs from 236 to 245 and the
-Seattle Seahawks from 132 to 244, on the same game, with the same programme
+Seattle Seahawks from 132 to 244, on the same game, with the same program
 guid.
 
 **The name is the identity. The id is a handle into whatever guide Plex is
@@ -498,7 +498,7 @@ Two things follow, and both are needed:
   a coin toss.
 - `candidate_airings` matches on the id **or** the name. This is not belt and
   braces. `programs.teams` is enriched once and then preserved, so a cached
-  programme keeps the old ids long after Plex has moved on. Repointing the pass
+  program keeps the old ids long after Plex has moved on. Repointing the pass
   to the new id while the cache still holds the old one finds *nothing*:
   verified live, a pass repointed to 245 matched 0 airings against a cache
   still saying 236. Each half covers the other's gap.
@@ -506,14 +506,14 @@ Two things follow, and both are needed:
 ### Two folds, and only one of them may pick a recording
 
 `teamcat.norm` drops club words, so "Real Madrid" and "Atletico Madrid" both
-fold to "madrid". Five pairs in the shipped catalogue do the same, among them
+fold to "madrid". Five pairs in the shipped catalog do the same, among them
 Cincinnati and FC Cincinnati. That is right for *finding* a team and wrong for
 deciding what to record.
 
 So there are two:
 
-- `teamcat.norm` folds identity. Used once, to find a team in the catalogue and
-  to recognise it when Plex first carries it.
+- `teamcat.norm` folds identity. Used once, to find a team in the catalog and
+  to recognize it when Plex first carries it.
 - `teamcat.ident` folds only spelling: case, accents, punctuation. Every word
   is kept. This is the one `candidate_airings` uses, and `db.connect` registers
   it as the SQLite function `tident`.
@@ -540,7 +540,7 @@ looking like a hit.
 
 The gap between the two spellings is closed at the source rather than papered
 over at the match. When `resolve_team_passes` repoints a pass it also adopts
-Plex's own spelling of the team, so a pass made from the catalogue stops
+Plex's own spelling of the team, so a pass made from the catalog stops
 carrying a name the guide has never used. After that the pass and the guide
 agree word for word.
 

@@ -118,7 +118,7 @@ SETTING_WORDS = {
 
 
 def describe_settings(settings: dict) -> list[dict]:
-    """One line per setting, in plain words, for the programme panel.
+    """One line per setting, in plain words, for the program panel.
 
     Reads what Plex holds rather than what a pass asked for, because the point
     of showing it is to confirm the setting took effect.
@@ -207,7 +207,7 @@ def _airing_row(airing_id, booked=False):
 
 @router.get("/api/record/options")
 async def api_record_options(airing_id: str):
-    """What Plex offers for this programme, read from Plex rather than guessed.
+    """What Plex offers for this program, read from Plex rather than guessed.
 
     Reading the template means any option Plex adds later appears here without
     a change, and the labels are its own.
@@ -251,7 +251,7 @@ async def api_record_options(airing_id: str):
 
 
 def _pass_prefs(prefs):
-    """What a pass may store. Everything a one-shot booking cannot honour goes.
+    """What a pass may store. Everything a one-shot booking cannot honor goes.
 
     `_PASS_HIDDEN`, not `_PASS_PREF_BLOCKED`. This dropped only the three
     pinning settings for a long time, while the comment above `_PASS_HIDDEN`
@@ -286,7 +286,7 @@ def _make_pass(kind, team=None, series=None, nets=None, chans=None, prefs=None,
                           (db.js(smart),))
         label = (name or "").strip() or smartfilter.describe(smart)
     elif kind == "team":
-        # A team picked from the catalogue has no Plex id until it plays, so
+        # A team picked from the catalog has no Plex id until it plays, so
         # the duplicate check falls back to the name. Otherwise every unplayed
         # team looks like the same pass, because they all have id NULL.
         if team.get("id"):
@@ -458,7 +458,7 @@ async def api_record(airing_id: str = Form(...), template: int = Form(0),
                     who if who == "couchelephant" else None)
 
             # oneShot is never shown, and it is what separates one game from
-            # every future airing of the same programme. It follows the template.
+            # every future airing of the same program. It follows the template.
             prefs["oneShot"] = "1" if one_shot else "0"
 
             await asyncio.to_thread(passes._schedule, plex, row, None, "manual",
@@ -560,7 +560,7 @@ async def api_record_cancel(airing_id: str = Form(...)):
         await asyncio.to_thread(recorder.cancel, ours["id"])
         return JSONResponse({"ok": True, "message":
                              "Stopped, and what was recorded so far is removed."
-                             if running else "Recording cancelled."})
+                             if running else "Recording canceled."})
     mine = db.one("SELECT * FROM our_grabs WHERE airing_id = ?", (airing_id,))
     if not mine:
         return JSONResponse({"ok": False, "error": "CouchElephant did not schedule this."},
@@ -569,7 +569,7 @@ async def api_record_cancel(airing_id: str = Form(...)):
         # Plex was removed after this was booked there. Nothing of ours is
         # left to stop, so drop our note of it.
         await asyncio.to_thread(passes.forget, airing_id)
-        return JSONResponse({"ok": True, "message": "Recording cancelled."})
+        return JSONResponse({"ok": True, "message": "Recording canceled."})
     key = mine["subscription"]
     with plex_session() as plex:
         if not key:
@@ -600,14 +600,14 @@ async def api_record_cancel(airing_id: str = Form(...)):
         (mine["channel_vcn"], mine["begins_at"]))
     if started:
         return JSONResponse({"ok": True, "message":
-                             "Cancelled. It had already started, so what Plex "
+                             "Canceled. It had already started, so what Plex "
                              "captured so far is still in your library."})
-    return JSONResponse({"ok": True, "message": "Recording cancelled."})
+    return JSONResponse({"ok": True, "message": "Recording canceled."})
 
 
 @router.post("/api/pass")
 async def api_pass(team_id: int = Form(...)):
-    """Follow a team from the programme panel.
+    """Follow a team from the program panel.
 
     It runs the passes straight away, like every other way of creating one.
     Without that the first game was not booked until the next sync, up to an

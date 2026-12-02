@@ -62,7 +62,7 @@
       '<path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/>' +
       '<path d="M7 6H4v1a4 4 0 0 0 3.4 3.9M17 6h3v1a4 4 0 0 1-3.4 3.9"/>' +
       '<path d="M12 14v3M9 20h6M10 17h4l.5 3h-5z"/></svg></span>',
-    series: '<span class="kind series" title="A programme"><svg viewBox="0 0 24 24"' +
+    series: '<span class="kind series" title="A program"><svg viewBox="0 0 24 24"' +
       ' width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"' +
       ' stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19"' +
       ' height="13" rx="2"/><path d="M8 2.8L12 6l4-3.2"/></svg></span>',

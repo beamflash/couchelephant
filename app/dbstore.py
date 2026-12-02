@@ -27,7 +27,7 @@ FOUR RULES, each of them a bug somewhere else first:
    autoincrement and means a different pass on another install, so passes carry
    a `uid` and grabs carry `pass_uid`.
 3. Nothing here writes the guide. A restore must not resurrect a stale
-   programme; the next sync brings the real one.
+   program; the next sync brings the real one.
 4. A secret leaves only when asked. The Plex token is a credential, and an
    export is a file that gets emailed.
 """

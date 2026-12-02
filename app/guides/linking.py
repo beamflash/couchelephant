@@ -124,7 +124,7 @@ def rebook_off_plex(vcn: str) -> dict:
                     plex = Plex(db.get_setting("plex_url"), db.get_setting("plex_token"))
                 plex.delete_subscription(g["subscription"])
             except Exception as e:  # noqa: BLE001
-                # Already gone is as good as cancelled. Anything else: ask
+                # Already gone is as good as canceled. Anything else: ask
                 # Plex whether it still holds the booking before choosing.
                 if getattr(e, "status", None) != 404:
                     still = None

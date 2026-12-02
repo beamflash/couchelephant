@@ -179,7 +179,7 @@ def record():
         page.wait_for_timeout(500)
         page.select_option("select.sfval", "Football")
         page.wait_for_function(
-            "() => /programme/.test(document.getElementById('sfcount').textContent)",
+            "() => /program/.test(document.getElementById('sfcount').textContent)",
             timeout=25000)
         page.wait_for_timeout(2200)
         save(ctx, page, "filter", work)

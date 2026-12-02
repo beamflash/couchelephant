@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Rebuild app/data/teams.json, the catalogue of teams you can follow.
+"""Rebuild app/data/teams.json, the catalog of teams you can follow.
 
 WHY THIS FILE EXISTS. Plex only knows the teams playing in the guide it holds,
 which is about eleven days. On a real server that was 76 teams: whoever happens
 to be on this week. You cannot follow your team in the off-season, and a
 college side that plays in November is simply absent in August.
 
-So CouchElephant ships its own catalogue and matches it to Plex's ids as teams
-appear in the guide. The catalogue is names, leagues and sports. It carries no
+So CouchElephant ships its own catalog and matches it to Plex's ids as teams
+appear in the guide. The catalog is names, leagues and sports. It carries no
 schedule, no scores and no ids of anyone else's, and it is generated once and
 committed, so the running app never calls out to anything.
 
@@ -59,7 +59,7 @@ LEAGUES = [
 
 
 # Spellings a Plex guide uses that no ESPN feed does. Kept short and explicit:
-# a long list of these means the normaliser is wrong, not that the world is.
+# a long list of these means the normalizer is wrong, not that the world is.
 EXTRA_ALIASES = {
     "Bayern Munich": ["FC Bayern Munchen", "FC Bayern Munich", "Bayern Munchen"],
     "Hamburg SV": ["Hamburger SV"],
@@ -71,8 +71,8 @@ EXTRA_ALIASES = {
 def norm(s):
     """The form two spellings of one team have in common.
 
-    This must stay identical to `teamcat.norm` in the app. A catalogue that
-    normalises differently from the matcher is a catalogue that never matches,
+    This must stay identical to `teamcat.norm` in the app. A catalog that
+    normalizes differently from the matcher is a catalog that never matches,
     so the app imports nothing from here and this copies nothing from there;
     a test compares the two.
     """

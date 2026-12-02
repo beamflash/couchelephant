@@ -33,7 +33,7 @@ Facts the owner confirmed on 2026-11-27, so later specs build on them:
 
 1. **Signed installers for the server.** Windows through Azure signing (about
    $10 a month, asked with the exact amount before any charge), macOS through
-   Apple Developer ID and notarisation. Started first because Azure checks the
+   Apple Developer ID and notarization. Started first because Azure checks the
    publisher's identity, which can take days.
    **Done:** Windows in 1.5.47 (`2026-11-28-windows-signing.md`), macOS in
    1.5.48 (`2026-11-28-macos-signing.md`).
@@ -71,8 +71,8 @@ Set 2026-11-29. Start at the top.
    release. Check robby@beamflash.com for the Schedules Direct reply before
    the phase 4 release.
 2. **Apple TV guide cursor bug** (owner report 2026-11-29, after Mode 3 per
-   the owner). Symptoms: where programmes start at different times in
-   neighbouring rows, up/down jumps about an hour ahead, the cursor leaves the
+   the owner). Symptoms: where programs start at different times in
+   neighboring rows, up/down jumps about an hour ahead, the cursor leaves the
    screen and the view jumps to the top, and the grid slides left under the
    channel column. Code read 2026-11-29 (`clients/apple/TV/GuideView.swift`):
    - Up/down is left to the tvOS focus engine, which picks the nearest cell by
@@ -86,7 +86,7 @@ Set 2026-11-29. Start at the top.
      scrolled content, so the focus engine sees it at moved positions; with the
      fights above, rows end up under the column.
    - `scrolled` changes every scroll frame and rebuilds `programLeft` for every
-     programme: slow, and it adds to the lag.
+     program: slow, and it adds to the lag.
    Fix direction: own the movement. Keep one "cursor time"; up/down picks the
    cell in the next row that covers that time (as Channels and YouTube TV do);
    left/right moves one cell and sets the cursor time to that cell's start

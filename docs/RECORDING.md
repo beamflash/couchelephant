@@ -16,7 +16,7 @@ finished.
 
 ## Choosing the airing
 
-CouchElephant groups every airing of the same programme, then picks one:
+CouchElephant groups every airing of the same program, then picks one:
 
 1. Drop anything DRM encrypted. It cannot be recorded, so it is not a candidate.
 2. Of what is left, prefer the airings flagged as a premiere.
@@ -51,7 +51,7 @@ There are three kinds:
 | --- | --- |
 | **Sports team** | Every game the team plays, always the live broadcast |
 | **Smart filter** | Anything in the guide matching a tree of conditions |
-| **Programme or series** | Every episode the guide carries |
+| **Program or series** | Every episode the guide carries |
 
 The first two are offered together under **Smart Pass**, because they are the
 two ways of saying "record things I have not named individually".
@@ -66,7 +66,7 @@ On a real server that was **76 teams**: whoever happens to be on this week. You
 could not follow your team in the off-season, and a college side whose season
 starts in November was simply absent in August.
 
-So CouchElephant ships its own catalogue, `app/data/teams.json`, and the list
+So CouchElephant ships its own catalog, `app/data/teams.json`, and the list
 you pick from is the union of that and whatever Plex currently knows.
 
 | League | Teams |
@@ -77,14 +77,14 @@ you pick from is the union of that and whatever Plex currently knows.
 
 1,310 in total. Rebuild it with `python3 scripts/build_teams.py`.
 
-**The catalogue is how you find a team, not what makes a pass work.** An airing
+**The catalog is how you find a team, not what makes a pass work.** An airing
 carries Plex's own team ids, so a pass follows an id. A team Plex has seen has
-one and starts at once. A team only in the catalogue has none yet, so the pass
+one and starts at once. A team only in the catalog has none yet, so the pass
 says **waiting for this team to appear in the guide** rather than looking like
 it is running. The next sync that carries the team fills the id in and the pass
 starts booking.
 
-Names are matched on a normalised form, so accents, club words and punctuation
+Names are matched on a normalized form, so accents, club words and punctuation
 do not split one team into two: `Club Tijuana` is `Tijuana`, `FC Bayern
 Munchen` is `Bayern Munich`, `San Jose State` is `San José State`. The same
 rule is written in the app and in the builder, and a test compares them, since
@@ -104,7 +104,7 @@ What can be asked, all of it from your own guide:
 
 | | |
 | --- | --- |
-| The programme | title, series, description, genre, content rating, year, kind, first shown, length |
+| The program | title, series, description, genre, content rating, year, kind, first shown, length |
 | The broadcast | channel, network, high definition, live, day of the week, start hour |
 
 There is no quality score. A guide carries none: not a star rating, not an
@@ -114,17 +114,17 @@ TV-14 or PG-13.
 **A blank is a decision, not a default.** The guide does not rate everything. On
 one real server 294 of 400 shows carried a content rating and 40 of 159 sports
 did. In SQL a missing value fails every comparison including a negative one, so
-"content rating is not TV-MA" would quietly let every unrated programme
+"content rating is not TV-MA" would quietly let every unrated program
 through. Each condition therefore carries **or blank**, off to start with, and
 the panel says how much of your guide can answer at all.
 
-**A smart filter is always CouchElephant's.** A Plex rule follows one programme
+**A smart filter is always CouchElephant's.** A Plex rule follows one program
 or one team. It cannot be given conditions, so there is no Plex form to hand
 this to and no decision about who owns it.
 
 **Loose filters are questioned.** The panel counts what a filter would record
 before anything is created, and shows the first matches. A filter that would
-book more than 40 programmes, or that narrows only by where and when something
+book more than 40 programs, or that narrows only by where and when something
 airs rather than by what it is, has to be confirmed a second time. The button
 says the number. It is a question, not a refusal: press again and it is made.
 
@@ -137,7 +137,7 @@ CouchElephant applies them to every airing that pass books.
 
 **They are the one-shot template's settings, not the recurring one's.** A pass
 books a pinned one-shot for each airing it matches, so the three choices only a
-recurring rule can honour are not offered: whether to take repeats, and the two
+recurring rule can honor are not offered: whether to take repeats, and the two
 policies about deleting episodes it has kept. Offering a control that is
 dropped on save is worse than not offering it.
 
@@ -148,8 +148,8 @@ Each setting carries **Plex's own explanation of it**, taken from the template
 rather than rewritten here, so there is only one version of those words.
 
 They appear as soon as the panel opens, on every route through it: a sports
-team, a programme, a smart filter, before anything at all is chosen. Plex
-offers the same settings whatever the programme, so there is nothing to wait
+team, a program, a smart filter, before anything at all is chosen. Plex
+offers the same settings whatever the program, so there is nothing to wait
 for. Choosing a target afterwards refreshes them in place.
 
 **Sport overruns, so a sports pass arrives with padding filled in**: one minute
@@ -184,7 +184,7 @@ Two systems can hold a recording rule, and the app always says which one will.
 
 | | CouchElephant | Plex |
 | --- | --- | --- |
-| Colour | amber | blue-grey |
+| Color | amber | blue-gray |
 | Holds the rule | CouchElephant | Plex |
 | Chooses each airing | CouchElephant, every sync | Plex |
 | Can limit to several networks | yes | no |
@@ -221,7 +221,7 @@ which means a recordings folder (`/recordings` in Docker) exists. See [Install](
 with. Left alone, that is CouchElephant wherever CouchElephant DVR is on.
 A pass that names CouchElephant is always CouchElephant's rule, because Plex
 cannot hold it. Changing the choice on a pass moves what it has already booked
-too: each future booking is cancelled with the old recorder and made again
+too: each future booking is canceled with the old recorder and made again
 with the new one. A recording that has started stays where it is.
 
 A recording CouchElephant makes goes through these states:
@@ -283,7 +283,7 @@ What it does not do:
 - It does not record ATSC 3.0 channels or encrypted ones, and says so when you
   book. Record the same station on its ordinary channel number.
 - It does not record one broadcast twice. A broadcast Plex already has is
-  refused until that booking is cancelled.
+  refused until that booking is canceled.
 - A recording Plex is making is listed on the Home tab for information
   only, as "Cannot play while Plex is recording". Plex writes it into a hidden
   folder and moves it when it ends, and CouchElephant will not read a file
@@ -331,7 +331,7 @@ the last 6 hours is ever deleted.
 ## Plex's own options
 
 The options in the panel are read from Plex's recording template for that
-programme, not copied into this app. Whatever Plex offers appears, with Plex's
+program, not copied into this app. Whatever Plex offers appears, with Plex's
 own labels: resolution, padding before and after, partial airings, commercial
 detection, how many to keep, and so on. Settings Plex leaves unlabelled are
 plumbing and stay hidden, the same as in its own dialog.
@@ -343,20 +343,20 @@ and time stays CouchElephant's, because that is the whole mechanism.
 **Changing a pass changes the recordings it already booked**, as soon as you
 save it. Every future booking that pass made is re-read from Plex and corrected
 to match, however close the broadcast is: a settings change is made on the
-recording Plex already holds, so nothing is ever cancelled to apply it.
+recording Plex already holds, so nothing is ever canceled to apply it.
 
 The one thing with a deadline is a booking that has to be made again, which
 happens when the guide has moved the broadcast under it. That has a moment with
 nothing scheduled, so it is refused close to kickoff and the reply says so:
 wrong padding on a game you are recording beats no recording of it.
 
-## Cancelling
+## Canceling
 
-Anything CouchElephant booked can be cancelled from the same panel. It deletes
+Anything CouchElephant booked can be canceled from the same panel. It deletes
 the subscription in Plex and forgets the airing. If the recording had already
 started, it says so, because Plex keeps the part it captured.
 
-Cancelling a recording CouchElephant is making itself stops the tuner and
+Canceling a recording CouchElephant is making itself stops the tuner and
 removes what was recorded so far. It is not kept as a part.
 
 ## What "already handled" means
@@ -364,7 +364,7 @@ removes what was recorded so far. It is not kept as a part.
 Before booking, a pass checks whether the game is covered **now**. It skips
 when:
 
-- a pass booked this programme and Plex still holds that subscription, or
+- a pass booked this program and Plex still holds that subscription, or
 - a pass booked it since the last sync, which is the moment before Plex has
   been read back, or
 - Plex already has a recording of it, scheduled, running or finished.
@@ -372,15 +372,15 @@ when:
 That is why an entry can read `already booked by a pass` rather than
 `will schedule`.
 
-**The live state, never the log.** This used to answer yes to any programme
+**The live state, never the log.** This used to answer yes to any program
 that had ever been written down as scheduled. A booking can be lost after it is
 made: Plex drops a subscription on its own, you cancel one, or the guide
 re-times the broadcast and the pinned recording stops existing. In all three
 the log still said scheduled, so the pass never looked at the game again and
 nothing recorded it.
 
-A programme names one episode and so one game. The rebroadcast of a game shares
-its programme, which is why recording either of them counts as covering it.
+A program names one episode and so one game. The rebroadcast of a game shares
+its program, which is why recording either of them counts as covering it.
 
 ## Following something the guide has not reached
 
@@ -440,7 +440,7 @@ a title that repeats next season would bind to an intention made this one.
 Sport and everything else are matched differently, because the guide describes
 them differently. A game is titled by its matchup, "Kansas City Chiefs at
 Denver Broncos", with the league in `grandparent_title`, and the teams in a
-JSON array on the programme. That array is what a team is matched against,
+JSON array on the program. That array is what a team is matched against,
 using the same fold the pass engine already uses to decide what to record.
 
 A match promotes the item. From that moment the pass behaves like any other

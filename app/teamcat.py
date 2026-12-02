@@ -1,4 +1,4 @@
-"""The shipped catalogue of teams, and how a Plex team is matched to it.
+"""The shipped catalog of teams, and how a Plex team is matched to it.
 
 Plex only knows the teams playing in the guide it holds, about eleven days.
 Measured on a real server that was 76 teams: whoever happens to be on this
@@ -9,9 +9,9 @@ So `app/data/teams.json` ships 1,310 teams, and the list you pick from is the
 union of that and whatever Plex currently knows. Rebuild it with
 `scripts/build_teams.py`.
 
-The catalogue is a way to find a team and say you want it. It is NOT what makes
+The catalog is a way to find a team and say you want it. It is NOT what makes
 a pass work: an airing carries Plex's own team ids, so a pass follows an id.
-Until a catalogue team has been seen in the guide it has no id, and the pass
+Until a catalog team has been seen in the guide it has no id, and the pass
 says so rather than looking like it is running.
 """
 import json
@@ -66,9 +66,9 @@ def ident(name: str) -> str:
     """A team's name folded only as far as spelling, never as far as identity.
 
     `norm` also drops club words, which is right for finding a team in the
-    catalogue and wrong for deciding what to record: it folds "Real Madrid" and
+    catalog and wrong for deciding what to record: it folds "Real Madrid" and
     "Atletico Madrid" both to "madrid", and does the same to five real pairs in
-    the shipped catalogue, among them Cincinnati and FC Cincinnati.
+    the shipped catalog, among them Cincinnati and FC Cincinnati.
 
     This keeps every word and removes only the things that are not identity:
     case, accents and punctuation. Two spellings of one team still meet here.
@@ -80,11 +80,11 @@ def ident(name: str) -> str:
 def norm(name: str) -> str:
     """The form two spellings of one team have in common.
 
-    This must stay identical to `norm` in scripts/build_teams.py. A catalogue
-    normalised one way and matched another is a catalogue that never matches,
+    This must stay identical to `norm` in scripts/build_teams.py. A catalog
+    normalized one way and matched another is a catalog that never matches,
     and `test_teamcat.py` compares the two so they cannot drift apart.
     """
-    # Plex writes "San Jose State" and the catalogue "San Jose State" with an
+    # Plex writes "San Jose State" and the catalog "San Jose State" with an
     # accent. One team, two strings, until the accents come off.
     base = _fold(name)
     # Club words carry no identity: "Club Tijuana" is "Tijuana" elsewhere.
@@ -108,7 +108,7 @@ def _load():
             with open(_PATH) as f:
                 teams = json.load(f).get("teams") or []
         except (OSError, ValueError):
-            # A missing catalogue is a smaller app, not a broken one. Plex's
+            # A missing catalog is a smaller app, not a broken one. Plex's
             # own list still works.
             teams = []
         index = {}
@@ -124,7 +124,7 @@ def all_teams() -> list[dict]:
 
 
 def find(name: str) -> dict | None:
-    """The catalogue entry a Plex team name belongs to, or None.
+    """The catalog entry a Plex team name belongs to, or None.
 
     An empty key is refused rather than looked up. A name with nothing
     alphanumeric in it has told us nothing, and answering it with whatever
@@ -139,7 +139,7 @@ def find(name: str) -> dict | None:
 
 
 def leagues() -> list[str]:
-    """Every league in the catalogue, in the order they should be offered."""
+    """Every league in the catalog, in the order they should be offered."""
     order, seen = [], set()
     for t in all_teams():
         if t["league"] not in seen:

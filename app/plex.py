@@ -65,7 +65,7 @@ class Plex:
         """One connection pool per server, reused.
 
         A fresh client per call meant a new TCP handshake for every request,
-        and a sync makes one per sports programme. The pool is opened lazily
+        and a sync makes one per sports program. The pool is opened lazily
         so constructing a Plex object stays free.
         """
         if self._http is None:
@@ -147,7 +147,7 @@ class Plex:
         return self._get(f"/{provider}/sections/{section}/all", filters).get("Metadata", []) or []
 
     def metadata(self, provider: str, rating_key: str) -> dict | None:
-        """Full metadata for one programme.
+        """Full metadata for one program.
 
         The Team array only exists here. A bulk `/sections/N/all` listing
         returns Genre but NOT Team, which is why sports rows need enriching
@@ -196,11 +196,11 @@ class Plex:
         return self._get("/media/subscriptions/scheduled").get("MediaGrabOperation", []) or []
 
     def template(self, guid: str) -> list[dict]:
-        """Recording options for a programme, including the parameters blob.
+        """Recording options for a program, including the parameters blob.
 
         Callers hold the guid in either form: some rows keep it already
         percent-encoded. httpx encodes params itself, so an encoded value
-        reaches Plex encoded twice and the server answers 400. Normalise here,
+        reaches Plex encoded twice and the server answers 400. Normalize here,
         where every caller benefits, rather than at each call site.
         """
         c = self._get("/media/subscriptions/template",
@@ -244,7 +244,7 @@ class Plex:
         on 2026-09-13, where `endOffsetMinutes` went 30, 31, 30 while
         `startTimeslot` and the grab did not move.
 
-        This is what makes a settings change gapless. Cancelling and booking
+        This is what makes a settings change gapless. Canceling and booking
         again has a moment in the middle with nothing scheduled, which is why
         that path refuses to run close to a broadcast. Editing in place has no
         such moment, so it has no such deadline, and a padding change made
@@ -295,11 +295,11 @@ class Plex:
 
         Plex answers a create with the subscription body but no key we can rely
         on, so the key is read back from the scheduled operations, matched on
-        the programme guid and the start time of the airing actually chosen.
+        the program guid and the start time of the airing actually chosen.
         That pair names exactly one broadcast.
 
         Straight after a create the operation is not always listed yet, hence
-        the retries: without them the key is lost and cancelling has to go
+        the retries: without them the key is lost and canceling has to go
         looking for it again later.
         """
         for attempt in range(max(1, tries)):

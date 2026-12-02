@@ -8,7 +8,7 @@ clever format.
     couchelephant.json      the durable stores, plus what made the file
     logos/<vcn>.png         the channel artwork you supplied
 
-The guide is not in it. Programmes, airings, channels and Plex's own schedule
+The guide is not in it. Programs, airings, channels and Plex's own schedule
 are a cache that rebuilds from your server in seconds, so carrying a stale copy
 would be larger, slower and wrong.
 

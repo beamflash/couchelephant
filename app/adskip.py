@@ -8,7 +8,7 @@ Two settings, both on unless turned off:
   minute or more behind the point comskip has reached, because comskip still
   moves a break near that point. Tested on a real episode: the live run first
   had a break as 14:46 to 16:01, and the finished run as 12:01 to 16:01. A
-  break shown too short skips less, never part of the programme.
+  break shown too short skips less, never part of the program.
 - `adskip_final`: once a recording has ended, its breaks are worked out from
   the whole file. A live run that reaches the end of a recording writes the
   same answer, so then nothing is scanned twice.
@@ -125,7 +125,7 @@ class Scan:
     def succeeded(self) -> bool:
         """comskip on Linux exits 0 when it found ads and 1 when it found
         none (`exit(!result)` in its source). Both are a finished scan; a
-        programme with no ads is an answer, not a failure."""
+        program with no ads is an answer, not a failure."""
         code = self.proc.returncode
         if code == 0:
             return True
@@ -211,7 +211,7 @@ def breaks_for(rec) -> dict:
     rows = db.query("SELECT start_s, end_s, final FROM ad_breaks WHERE recording_id = ? "
                     "ORDER BY start_s", (rec["id"],)) if shown else []
     # A sports broadcast opens on its team intro, which comskip reads as an
-    # ad because it has no programme before it (a 0 to 188 s "break" found on
+    # ad because it has no program before it (a 0 to 188 s "break" found on
     # a football game). A real break never starts on the first second of a
     # game, so one that does is not offered. Kept in the table, only unshown.
     if rec["section"] == "sports":

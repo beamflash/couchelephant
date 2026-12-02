@@ -120,12 +120,12 @@ def _match_in_guide(item: dict, span: int):
     with the league in `grandparent_title`. A team expectation carries the team
     name, so comparing it against either of those never matches, and a whole
     season would sit as a plan and then be reported missing. The teams are in a
-    JSON array on the programme, and that is what to match on.
+    JSON array on the program, and that is what to match on.
 
     The fold is `tident`, the same one `passes.candidate_airings` uses to
     decide what to record. Deliberately not `teamcat.norm`: norm also drops
     club words, which folds Real Madrid and Atletico Madrid both to "madrid".
-    Right for finding a team in a catalogue, wrong for picking a broadcast.
+    Right for finding a team in a catalog, wrong for picking a broadcast.
     """
     lo, hi = item["expected_at"] - span, item["expected_at"] + span
     if item["source"] == "thesportsdb":
@@ -207,7 +207,7 @@ def _slot_has_pending_matchup(item: dict, span: int) -> bool:
     So a row counts as a pending matchup only when one of these holds:
 
       * its title says TBA, or
-      * its league has OTHER programmes that DO carry teams.
+      * its league has OTHER programs that DO carry teams.
 
     The second is the useful one and it calibrates itself off this guide. A
     league that ever tags anything is a league that broadcasts games. A shopping
@@ -241,7 +241,7 @@ STAND_IN_SLACK = 15 * 60
 def stand_in_candidates(item: dict) -> list:
     """Generic guide slots that could be this game, before the guide names it.
 
-    THE GAP THIS CLOSES. A team pass matches on the teams a programme carries.
+    THE GAP THIS CLOSES. A team pass matches on the teams a program carries.
     Gracenote lists a regional game as a bare "NFL Football" until the
     broadcaster assigns it, and on 2026-09-27 the CBS slots for the next
     Chiefs game were still bare a week out, when earlier weeks had been named
@@ -401,7 +401,7 @@ def fill_series_passes(now: int | None = None) -> int:
     **Knowing when NOT to ask is most of this function**, same as its sports
     twin: it asks when a pass has never been asked, when a day has gone by, or
     when the title changed under us so the stored show id belongs to another
-    programme. TVmaze allows roughly 20 calls per 10 seconds per address, so a
+    program. TVmaze allows roughly 20 calls per 10 seconds per address, so a
     library of followed shows must not re-ask on every sync.
 
     The attempt is dated BEFORE the calls. A show with no dated episodes
@@ -453,7 +453,7 @@ def fill_series_passes(now: int | None = None) -> int:
         if not show_id:
             # A pass made from the guide rather than the announced search has
             # no id yet. Resolved by EXACT title only: a near match would fill
-            # the pass with another programme's episodes, which is the same
+            # the pass with another program's episodes, which is the same
             # refusal `thesportsdb.team` makes for an unknown team name.
             try:
                 hits = tvmaze.search(row["series_title"])
@@ -473,7 +473,7 @@ def fill_series_passes(now: int | None = None) -> int:
         except Exception:                           # noqa: BLE001 — retried tomorrow
             continue
         # The source leaves the title empty because it only knows the episode.
-        # The pass knows the programme, so it is named here.
+        # The pass knows the program, so it is named here.
         ahead = [
             dataclasses.replace(e, title=row["series_title"])
             for e in found if e.expected_at and e.expected_at > now
@@ -481,7 +481,7 @@ def fill_series_passes(now: int | None = None) -> int:
         if ahead:
             store(row["id"], ahead, now=now)
             # THE SHOW ROW IS SUPERSEDED, so drop it. `_follow` stored one row
-            # for the programme itself, dated at its PREMIERE. For a show that
+            # for the program itself, dated at its PREMIERE. For a show that
             # already premiered that date is in the past, and its only future
             # was to be reported missing for ever by `sweep_misses`. Real dated
             # episodes from the same source say strictly more.

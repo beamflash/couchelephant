@@ -397,7 +397,7 @@
 
       {# ---------------- Recording ---------------- #}
       {% if plex %}
-      <section data-sec="recording" data-tab="behaviour" data-tab-label="Behaviour" hidden>
+      <section data-sec="recording" data-tab="behaviour" data-tab-label="Behavior" hidden>
         <h2>Recording</h2>
         <p class="dim">What CouchElephant is allowed to do to your DVR.</p>
         <form method="post" action="/settings" class="setform">
@@ -879,7 +879,7 @@
           and your accounts.</p>
         <div class="setblock" data-find="export download backup file zip">
           <h3>Export</h3>
-          <p class="dim">The guide is not in it. Programmes and airings rebuild from
+          <p class="dim">The guide is not in it. Programs and airings rebuild from
             your {{ 'Plex server' if plex else 'guide sources' }} in seconds, so a stale copy would be bigger and wrong.</p>
           <label class="chk"><input type="checkbox" id="expsecrets">
             <span>Include secrets</span></label>
@@ -977,10 +977,10 @@
       <section data-sec="about" data-tab="about" data-tab-label="About" hidden>
         <h2>CouchElephant</h2>
         <p class="dim">A CouchElephant never forgets.</p>
-        <table class="stack kv" data-find="about version licence third party">
+        <table class="stack kv" data-find="about version license third party">
           <tr><td class="dim">Version</td><td>{{ version }}</td></tr>
           <tr><td class="dim">What it does</td>
-              <td>Follow a team, or a programme, and it records every one that comes up.
+              <td>Follow a team, or a program, and it records every one that comes up.
                   It always picks the live broadcast, not the repeat a day or two later,
                   {% if plex %}which is the part Plex gets wrong on its own.{% endif %}</td></tr>
           <tr><td class="dim">Channels</td>

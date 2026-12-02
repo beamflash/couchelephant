@@ -9,7 +9,7 @@ What cannot be rebuilt is what you decided:
 
 | | |
 | --- | --- |
-| Passes | teams, programmes, smart filters, their source limits and Plex settings |
+| Passes | teams, programs, smart filters, their source limits and Plex settings |
 | Recordings you booked | and which pass booked each one |
 | Channel artwork | the images you supplied, and the files themselves |
 | Channel languages | the language you set by hand on a channel |
@@ -152,7 +152,7 @@ which is what proves the shadow was rewritten.
    a durable setting, so every run found one changed record and pushed it,
    for ever.
 4. **The guide is never copied.** It is an output. A restore that resurrected a
-   stale programme would be worse than one that left it empty.
+   stale program would be worse than one that left it empty.
 5. **What a destination has already been told is not copied either.** A
    destination travels; `notify_state` does not. It describes one install's
    conversation with one channel, and carrying it would either replay every old
@@ -206,7 +206,7 @@ New columns on existing tables:
 
 | Column | Meaning |
 | --- | --- |
-| `programs.source_id` | The guide source a programme came from. Null is Plex |
+| `programs.source_id` | The guide source a program came from. Null is Plex |
 | `channels.guide_source_id` | The same, for a channel |
 | `channels.guide_channel_id`, `guide_link_by` | The guide channel it is linked to, and which rule or `user` linked it. `user` also covers a chosen No guide |
 | `channels.user_number`, `hidden`, `prefer` | What you set in Settings, Channels: your number, hidden from the guide, and which tuner kind goes first (`hdhr`, `iptv` or empty) |

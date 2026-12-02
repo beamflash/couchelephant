@@ -29,7 +29,7 @@
 1. A box that answers `/discover.json` but times out on `/status.json` every time (some emulators): `pick` must still return it, counted as unknown, and must not slow the 2-second recorder tick. Test in Task 2.
 2. Two boxes both answer 503 for the whole broadcast: the recording carries "Every tuner is in use." and retries, it does not spin faster than every 3 seconds. Test in Task 4.
 3. The user removes or turns off the box a recording is on while it records: the recording moves to another box at the next failure, it does not crash the loop. Test in Task 4.
-4. A typed address with a trailing slash, no scheme, or a port (`192.0.2.5:8080/`): stored normalised once, never doubled into a second row. Test in Task 1.
+4. A typed address with a trailing slash, no scheme, or a port (`192.0.2.5:8080/`): stored normalized once, never doubled into a second row. Test in Task 1.
 5. Discovery finds the same box by Plex and by broadcast with different address forms (IP vs host name): one row, not two. Test in Task 3.
 
 ---
@@ -46,12 +46,12 @@
 - Produces, in `app/tunerbox.py`:
   - `normalise(address: str) -> str`: `http://host[:port]`, no path, no trailing slash, scheme added.
   - `rows(enabled_only: bool = False) -> list[sqlite3.Row]`: ordered typed first, then by id.
-  - `add_typed(address: str) -> int` (row id; an existing row with the same normalised address is returned, not duplicated; probes `/discover.json` once and fills the row if it answers).
+  - `add_typed(address: str) -> int` (row id; an existing row with the same normalized address is returned, not duplicated; probes `/discover.json` once and fills the row if it answers).
   - `add_found(address: str, found_by: str, info: dict) -> int | None` (`info` is a `/discover.json` body; merge rule from spec call 3; never touches a typed row's address).
   - `set_enabled(box_id: int, on: bool) -> None`, `remove(box_id: int) -> bool` (False and no change for a non-typed row).
   - `migrate_settings() -> None`: idempotent; `tuner_url` becomes a typed row, `tuner_detected` a plex row; called from `db` init after the schema.
 - Table `tuner_boxes`: `id INTEGER PRIMARY KEY, device_id TEXT, address TEXT NOT NULL, name TEXT, model TEXT, firmware TEXT, tuner_count INTEGER, found_by TEXT NOT NULL, enabled INTEGER DEFAULT 1, last_seen INTEGER, error TEXT, added_at INTEGER`.
-- Produces, in `tests/fake_tuner.py`: `start(host="127.0.0.1", state: State | None = None, device_id="FAKE0001", lineup=LINEUP, discover=True, status=True) -> (url, stop, state)`; the old two-value module behaviour stays for the default box through a wrapper so existing tests keep passing (`fake_tuner.STATE` and the `tuner` fixture unchanged). Add `/discover.json` (`DeviceID`, `FriendlyName`, `ModelNumber`, `FirmwareVersion`, `TunerCount`, `LineupURL`, `BaseURL`). `status=False` answers 404 on `/status.json`.
+- Produces, in `tests/fake_tuner.py`: `start(host="127.0.0.1", state: State | None = None, device_id="FAKE0001", lineup=LINEUP, discover=True, status=True) -> (url, stop, state)`; the old two-value module behavior stays for the default box through a wrapper so existing tests keep passing (`fake_tuner.STATE` and the `tuner` fixture unchanged). Add `/discover.json` (`DeviceID`, `FriendlyName`, `ModelNumber`, `FirmwareVersion`, `TunerCount`, `LineupURL`, `BaseURL`). `status=False` answers 404 on `/status.json`.
 - Add fixture `two_boxes` in `tests/conftest.py`: box A (4 tuners, lineup 5.1, 9.1, 41.1) and box B (2 tuners, lineup 5.1, 62.1), both added as typed rows, yields `(stateA, stateB)`.
 
 - [ ] **Step 1: Write the failing tests** in `tests/test_tunerbox.py`:

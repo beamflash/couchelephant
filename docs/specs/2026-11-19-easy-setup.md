@@ -85,7 +85,7 @@ How it is made (builder's choice within these lines):
 
 - The server is frozen with its own Python (python-build-standalone or
   PyInstaller) per system and architecture. No system Python is used.
-- ffmpeg and comskip are bundled as separate programs, with their licences
+- ffmpeg and comskip are bundled as separate programs, with their licenses
   and source offer in `THIRD_PARTY.md`, the same terms the Docker image
   already meets. Hardware decoding stays optional: it is used where the
   system offers it and skipped where it does not.

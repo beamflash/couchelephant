@@ -46,7 +46,7 @@
 **Interfaces:**
 - Produces: `exposure.client_address(request) -> ipaddress.IPv4Address | IPv6Address`; `exposure.is_home(request) -> bool`; `exposure.away_on() -> bool` (setting `away_mode` == `"1"`); `exposure.local_subnets() -> list[ipaddress.IPv4Network | IPv6Network]`.
 
-- [ ] **Step 1: Failing tests** (parametrised): `127.0.0.1`, `10.1.2.3`, `172.16.0.9`, `192.168.1.5`, `169.254.1.1`, `::1`, `fd00::1` are home; `8.8.8.8`, `2001:4860::8888`, `100.64.0.1` (CGNAT) are not; `X-Forwarded-For: 8.8.8.8` from `192.168.1.1` is home unless `trusted_proxies` contains `192.168.1.1`, then outside; a malformed `X-Forwarded-For` from a trusted proxy is outside; IPv4-mapped IPv6 `::ffff:192.168.1.5` is home.
+- [ ] **Step 1: Failing tests** (parameterized): `127.0.0.1`, `10.1.2.3`, `172.16.0.9`, `192.168.1.5`, `169.254.1.1`, `::1`, `fd00::1` are home; `8.8.8.8`, `2001:4860::8888`, `100.64.0.1` (CGNAT) are not; `X-Forwarded-For: 8.8.8.8` from `192.168.1.1` is home unless `trusted_proxies` contains `192.168.1.1`, then outside; a malformed `X-Forwarded-For` from a trusted proxy is outside; IPv4-mapped IPv6 `::ffff:192.168.1.5` is home.
 - [ ] **Step 2: Run, expect failure.**
 - [ ] **Step 3: Implement** with `ipaddress`. `local_subnets()` reads the machine's own addresses with `socket.getaddrinfo(socket.gethostname(), None)` and adds a /24 (IPv4) or /64 (IPv6) around each; the private ranges above already cover a normal home, so no new dependency.
 - [ ] **Step 4: Run, expect pass.**

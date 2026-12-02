@@ -403,7 +403,7 @@ def _art_of(request, rec):
 
 
 def _art_on_now(vcn, base=""):
-    """A live channel has no programme of its own: the picture of what the
+    """A live channel has no program of its own: the picture of what the
     guide says is on it now, so a card for it is not blank."""
     now = int(time.time())
     p = db.one("""SELECT p.art, p.thumb FROM airings a JOIN programs p ON p.guid = a.program_guid
@@ -443,7 +443,7 @@ def _names(show, title, sport=False):
 
 
 def _sport_show(show) -> bool:
-    """Is this a sports programme, asked by its series name. For the rows that
+    """Is this a sports program, asked by its series name. For the rows that
     come from Plex's schedule, which do not carry the guide's section."""
     return bool(show and (db.one(
         "SELECT 1 FROM programs WHERE grandparent_title = ? AND section = 'sports' "
@@ -718,8 +718,8 @@ def recording_breaks(rec_id: int):
 @router.get("/api/tv/recordings/{rec_id}/now")
 def recording_now(request: Request, rec_id: int, seconds: float = 0):
     """What is on the screen at this point of a recording or a live channel:
-    the guide's programme on that channel at that moment. A live channel moves
-    on to the next programme while it plays, so the player asks each time."""
+    the guide's program on that channel at that moment. A live channel moves
+    on to the next program while it plays, so the player asks each time."""
     rec = recorder.get(rec_id)
     if not rec:
         return JSONResponse({"ok": False, "error": "That recording is gone."},
@@ -739,7 +739,7 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0):
            WHERE a.channel_vcn = ? AND a.begins_at <= ? AND a.ends_at > ?
              AND """ + HIDDEN_OFF + """
            ORDER BY a.begins_at DESC LIMIT 1""", (rec["channel_vcn"], at, at))
-    # In the padding before or after a recording this finds the neighbour,
+    # In the padding before or after a recording this finds the neighbor,
     # which is what is on screen then.
     if a:
         big, small = _names(a["grandparent_title"], a["title"], a["section"] == "sports")
@@ -748,7 +748,7 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0):
                 "season": a["season"], "episode": a["episode"], "year": a["year"],
                 "rating": a["content_rating"] or ""}
     else:
-        # The guide has forgotten it, which it does once a programme has
+        # The guide has forgotten it, which it does once a program has
         # aired, or the game ran past it. The recording kept its own name and
         # description.
         rec = game or rec
@@ -834,7 +834,7 @@ def tv_guide(request: Request, hours: int = GUIDE_HOURS, tab: str = ""):
                 "recordable": not r["drm"] and c["vcn"] not in skip,
             })
         bare = no_guide(c)
-        # A channel with no guide has no programmes, but it still plays and
+        # A channel with no guide has no programs, but it still plays and
         # records by time, so it stays in the grid. A tab narrows by what is
         # on, which it has none of.
         if mine or (bare and not tabfrags):
@@ -938,7 +938,7 @@ def tv_program(request: Request, airing_id: str):
         "recording_id": mine["id"] if mine else None,
         "recordable": (not a["drm"] and a["channel_vcn"] not in _unwatchable()
                        and a["ends_at"] > now),
-        # What "every one of these" can mean for this programme. A game is
+        # What "every one of these" can mean for this program. A game is
         # followed by its teams; anything else by its series.
         "teams": [{"id": t.get("id"), "name": t.get("name"),
                    "followed": t.get("id") in followed}
@@ -1459,13 +1459,13 @@ def tv_lost_cancel(lost_id: int):
         n = passes.cancel_upcoming(lost_id)
     except Exception as e:
         done = getattr(e, "done", 0)
-        what = ("A recording could not be cancelled" if getattr(e, "where", "") == "recorder"
+        what = ("A recording could not be canceled" if getattr(e, "where", "") == "recorder"
                 else "Plex could not cancel the recordings")
         return JSONResponse({"ok": False, "cancelled": done, "error":
-                             what + "." + (f" {done} were already cancelled." if done else "")
+                             what + "." + (f" {done} were already canceled." if done else "")
                              + f" ({e})"}, status_code=502)
     left = passes.keyless(lost_id)
-    msg = f"{n} upcoming recording(s) cancelled." if n else "Nothing to cancel."
+    msg = f"{n} upcoming recording(s) canceled." if n else "Nothing to cancel."
     if left:
         msg += f" {left} booking(s) in Plex have to be removed in Plex itself."
     return {"ok": True, "cancelled": n, "message": msg}
@@ -1501,7 +1501,7 @@ async def tv_record_move(airing_id: str = Form(...),
     """Hand one booked broadcast to the other recorder.
 
     Booked with the new one first is not possible: each recorder refuses a
-    broadcast the other already has. So it is cancelled, then booked, and if
+    broadcast the other already has. So it is canceled, then booked, and if
     the booking fails the reply says the recording is now not set at all.
     """
     row = record._airing_row(airing_id, booked=True)
@@ -1529,7 +1529,7 @@ async def tv_record_move(airing_id: str = Form(...),
             said = json.loads(made.body).get("error", "")
             return JSONResponse({"ok": False, "error":
                                  ("Plex's booking" if plex_set_up() else "The booking")
-                                 + " was cancelled, and CouchElephant could "
+                                 + " was canceled, and CouchElephant could "
                                  f"not book it: {said} It is not set to record now."},
                                 status_code=409)
         return {"ok": True, "message": "CouchElephant records this now."}
@@ -1550,7 +1550,7 @@ async def tv_record_move(airing_id: str = Form(...),
             await asyncio.to_thread(sync.sync_recordings, plex)
     except Exception as e:
         return JSONResponse({"ok": False, "error":
-                             "CouchElephant's booking was cancelled, and Plex could not "
+                             "CouchElephant's booking was canceled, and Plex could not "
                              f"book it: {e} It is not set to record now."}, status_code=409)
     return {"ok": True, "message": "Plex records this now."}
 

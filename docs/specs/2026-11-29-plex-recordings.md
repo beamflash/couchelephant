@@ -221,7 +221,7 @@ Finishing, in order:
 ### Finding the file (grab to `.grab` file)
 
 The folder and file names inside `.grab` are not documented (fact 2), so the
-design matches by behaviour, not by name.
+design matches by behavior, not by name.
 
 For each `inprogress` grab:
 
@@ -334,7 +334,7 @@ the copy.
 The map is a list of **segments** (final start, final end, copy start). It
 answers "this second of the final file is that second of the copy" and the
 reverse. It is built by matching sound, because the copy and the final file
-share the programme's audio and nothing else we can trust: Plex may have cut
+share the program's audio and nothing else we can trust: Plex may have cut
 ranges out, re-encoded the video, changed the container, and shifted every
 timestamp.
 
@@ -372,7 +372,7 @@ Step by step:
 6. **Refine each cut to the sample.** Around each cut (the 4 s between the last
    anchor of one segment and the first of the next) take the 8 kHz mono PCM of
    both files, and find the exact sample where the two tracks start to differ:
-   normalised cross-correlation of 1-second PCM slices, stepping forward from
+   normalized cross-correlation of 1-second PCM slices, stepping forward from
    the last good anchor and back from the next one. Resolution is one sample
    (0.125 ms); the practical limit is the fingerprint hop (0.124 s) and the
    audio codec's frame (AC-3 frame is 32 ms). Target: cut points within
@@ -491,7 +491,7 @@ stays, and:
   2026-12-01.)
 - **While the copy is the only source** (final not found yet) and Plex deletes
   the in-progress recording (a cancel): the grab leaves the list. The row stays
-  playable from the copy for **24 hours**, marked "Plex cancelled this", then is
+  playable from the copy for **24 hours**, marked "Plex canceled this", then is
   removed. (Design call: a person who was watching should not lose the
   scene mid-playback. 24 hours is a setting; owner confirmed 2026-12-01.)
 - **The user deletes it in CouchElephant.** A setting, "Deleting a Plex
@@ -592,7 +592,7 @@ what happened and what happens next). Everything else stays silent.
 | The copy stopped early (Plex file shrank, read error) | "Part of {title} could not be copied. It plays up to {time}." |
 | Final file not found 2 hours after the end | "Plex finished {title} but CouchElephant can't find the final file. The copy is still here." |
 | Map not trusted | "Plex changed {title} after recording and CouchElephant could not line the two up. It plays from its own copy." |
-| Plex cancelled a recording a person was playing | none unless the playback ends: the player shows "Plex cancelled this recording." |
+| Plex canceled a recording a person was playing | none unless the playback ends: the player shows "Plex canceled this recording." |
 
 No notice for: a normal copy, a normal switch, a retry that worked, a
 deletion in Plex, a recording found by the slow scan.
@@ -606,7 +606,7 @@ Settings page "Plex recordings", only shown in Mode 1:
 - Most copies at once (default 2).
 - Deleting a Plex recording also deletes it in Plex (default on).
 - Remove a copy this many minutes after the last watch (default 10).
-- Keep a copy that was cancelled in Plex for N hours (default 24).
+- Keep a copy that was canceled in Plex for N hours (default 24).
 - Look for already-finished Plex recordings (default on, once an hour).
 
 Apple apps and web read `plex: true` from the server info (as Mode 3 adds) and
@@ -651,10 +651,10 @@ only reads. (Standing rule for this repo.)
   two grabs at once; the file-name guess matches the right one; disk full.
 - **The map:** known cuts, a ground truth built by the fixture (the fixture
   knows which ranges it removed). Checks every row of the accuracy table, on
-  programmes with speech, music and silence, at several lengths, with a
+  programs with speech, music and silence, at several lengths, with a
   re-encoded audio track, with no cut, with a cut at the very start and at the
   very end, with three cuts, and with a deliberately wrong final file (a
-  different programme, which must be `untrusted`).
+  different program, which must be `untrusted`).
 - **Switch:** a viewer at a position inside a removed range lands after it; at
   a kept position lands on the same audio within 0.25 s; a paused viewer
   switches on resume; the epoch in URLs; position mapping both ways.

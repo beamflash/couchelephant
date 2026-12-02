@@ -458,7 +458,7 @@ def _neighbours() -> list[str]:
 
 def broadcast(timeout: float = 1.5, sweep: bool = False) -> list[str]:
     """Shout on the LAN and return the address of every box that answers.
-    With `sweep`, every neighbour is asked directly too. Raises OSError when
+    With `sweep`, every neighbor is asked directly too. Raises OSError when
     the socket cannot broadcast."""
     found: list[str] = []
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -470,7 +470,7 @@ def broadcast(timeout: float = 1.5, sweep: bool = False) -> list[str]:
             try:
                 s.sendto(pkt, (ip, DISCOVER_PORT))
             except OSError:
-                pass                    # one unreachable neighbour is nothing
+                pass                    # one unreachable neighbor is nothing
         end = time.time() + timeout
         while (left := end - time.time()) > 0:
             s.settimeout(left)
@@ -479,7 +479,7 @@ def broadcast(timeout: float = 1.5, sweep: bool = False) -> list[str]:
             except TimeoutError:
                 break
             except OSError:
-                continue                # an ICMP "unreachable" from a neighbour
+                continue                # an ICMP "unreachable" from a neighbor
             if ip not in found:
                 found.append(ip)
     finally:
@@ -532,7 +532,7 @@ SWEEP_EVERY = 24 * 3600
 
 
 def _sweep_due() -> bool:
-    """Ask the neighbours one by one at most once an hour while no box is
+    """Ask the neighbors one by one at most once an hour while no box is
     known to answer, and once a day otherwise, so a box added later is still
     found. An install with no box at all never sweeps more than hourly."""
     since = time.time() - _swept["at"]
@@ -590,7 +590,7 @@ def discover(plex=None) -> dict:
         ips = broadcast()
         if not ips and _sweep_due():
             # A host firewall may have dropped the answers. Asking every
-            # neighbour directly gets past it, but looks like a scan to home
+            # neighbor directly gets past it, but looks like a scan to home
             # security gear, so only when nothing is known or once a day.
             _swept["at"] = time.time()
             ips = broadcast(sweep=True)

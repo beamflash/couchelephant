@@ -15,7 +15,7 @@ export/import. See [AUTH.md](AUTH.md).
 | | |
 | --- | --- |
 | `GET /api/grid` | A window of the guide. `start`, `end`, `choffset`, `chlimit`, and `tab` (`favorites`, `news` or `sports`; left out means all), `since` (where the guide on screen begins: a tab picks its channels once, from there on, so paging stays steady) and `vcns` (more time for rows already drawn: only those channels come back). Returns channels (each with `favorite`) and airings for that window |
-| `GET /api/program?airing_id=` | One programme: every airing of it, which is live, the teams, and **why** it is being recorded if it is |
+| `GET /api/program?airing_id=` | One program: every airing of it, which is live, the teams, and **why** it is being recorded if it is |
 | `GET /api/facets` | Counts for the filter panel: kinds, channels, genres, teams |
 | `GET /api/notices` | What is wrong with Plex right now, and how long it has been wrong |
 | `GET /partial/airings` | Search result rows, for infinite scroll |
@@ -25,10 +25,10 @@ export/import. See [AUTH.md](AUTH.md).
 
 | | |
 | --- | --- |
-| `GET /api/record/options?airing_id=` | What Plex offers for this programme, read from its own template, plus the networks and channels a rule could be limited to |
+| `GET /api/record/options?airing_id=` | What Plex offers for this program, read from its own template, plus the networks and channels a rule could be limited to |
 | `POST /api/record` | Schedule a broadcast. `airing_id`, `template`, `settings` (JSON), `networks` (JSON), `channels` (JSON), and `recorder`: `plex` or `couchelephant`. Left out, `recorder` is the default setting |
 | `POST /api/record/cancel` | Cancel something we booked, with either recorder. `airing_id` |
-| `POST /api/pass` | Follow a team straight from the programme panel. `team_id`. Runs the passes at once, so the next game is booked now rather than at the next sync |
+| `POST /api/pass` | Follow a team straight from the program panel. `team_id`. Runs the passes at once, so the next game is booked now rather than at the next sync |
 
 `POST /api/record` refuses while preview mode is on, and says so.
 
@@ -128,13 +128,13 @@ Recorded list.
 | `GET /api/tv/home` | Three lists: `live_now` (recording now, by either recorder), `recent`, `on_now` |
 | `GET /api/tv/recordings/{id}` | One recording. Asking also has its viewing copy made again if it was tidied away |
 | `GET /api/tv/recordings/{id}/breaks` | Where the ads are, for a Skip button. Ask again every half minute while `growing` is true |
-| `GET /api/tv/recordings/{id}/now` | The guide programme on screen at `seconds` into a recording or a live channel |
+| `GET /api/tv/recordings/{id}/now` | The guide program on screen at `seconds` into a recording or a live channel |
 | `POST /api/tv/recordings/{id}/position` | `seconds`. Where the player is. This is also the "somebody is watching" signal that holds back the move to Plex |
 | `POST /api/tv/live/{vcn}` | Watch a channel now. Joins a recording of that channel if there is one, so no second tuner is used |
 | `POST /api/tv/live/{id}/stop` | The player closed. Gives the tuner back at once |
 | `POST /api/tv/live/{id}/keepalive` | Still watching. Live viewing nobody keeps alive is closed after a minute and its tuner given back |
 | `GET /api/tv/tuners`, `POST /api/tv/tuners`, `POST /api/tv/tuners/{id}`, `DELETE /api/tv/tuners/{id}` | HDHomeRun boxes: list with what each tuner does, add by `address`, turn on or off with `enabled`, remove. Administrators change them. A playlist is changed under Playlists instead |
-| `GET /api/tv/guide` | The grid for a television: every channel and its programmes from now for `hours` (24). Each programme says whether it is set to record and by whom. `tab` (`favorites`, `news` or `sports`) keeps only that tab's channels and programmes, and each channel says whether it is a `favorite` |
+| `GET /api/tv/guide` | The grid for a television: every channel and its programs from now for `hours` (24). Each program says whether it is set to record and by whom. `tab` (`favorites`, `news` or `sports`) keeps only that tab's channels and programs, and each channel says whether it is a `favorite` |
 | `GET /api/tv/search?q=` | Search the guide: `airings` whose title, show, description or channel (name, call sign, network or number) match, soonest first, then `recordings` whose title matches. `limit` caps the airings (60), and `tab` narrows airings and recordings as it does the guide. The web guide's search uses the same query |
 | `GET /api/tv/favorites` | The favorite channels, one list for the whole house |
 | `POST /api/tv/favorites/add` | `vcn`. Star a channel. Answers the list. `404` for a channel not in the guide |
@@ -231,7 +231,7 @@ sync fills in its games.
 | `GET /api/schedule/failure?airing_id=` | Everything known about a booking that would not go through, with the error verbatim. `404` when none is recorded |
 | `POST /api/schedule/retry` | `airing_id`. Try that booking again now, the way a sync would |
 | `GET /api/teams?q=` | Teams appearing in the guide |
-| `GET /api/series?q=` | Programmes still to air, grouped by show |
+| `GET /api/series?q=` | Programs still to air, grouped by show |
 | `GET /api/sources` | Networks and channels a rule can be limited to |
 
 ## Away from home

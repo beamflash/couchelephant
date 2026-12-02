@@ -192,9 +192,9 @@ def interlaced(path: str) -> bool:
     """Is this broadcast interlaced, asked of its first megabyte.
 
     A picture 1080, 576 or 480 lines high is broadcast interlaced, or can turn
-    interlaced at the next programme, whatever its first pictures say: a channel
+    interlaced at the next program, whatever its first pictures say: a channel
     opening on six seconds of film was taken for progressive and its interlaced
-    programme came out combed. The interlaced path also handles progressive
+    program came out combed. The interlaced path also handles progressive
     pictures correctly, at some extra encoding. 720p is progressive by
     definition. For any other size the field order and the first seconds of
     pictures decide. False when ffprobe cannot say, which only costs the
@@ -796,7 +796,7 @@ def copy_token(uid: str) -> str:
 
 
 def _size(path: str) -> int:
-    """0 for a file that is gone: a cancelled recording removes it under us."""
+    """0 for a file that is gone: a canceled recording removes it under us."""
     try:
         return os.path.getsize(path)
     except OSError:
@@ -1080,8 +1080,8 @@ def pad_seconds(which: str) -> int:
 def booked(airing=None, program_guid: str | None = None, channel: str | None = None):
     """The recording of ours that covers this broadcast, or None.
 
-    Asked by slot (channel and start) for an airing, or by programme. A failed
-    row does not count: it covers nothing. `channel` narrows a programme to one
+    Asked by slot (channel and start) for an airing, or by program. A failed
+    row does not count: it covers nothing. `channel` narrows a program to one
     channel.
     """
     if airing is not None:
@@ -1100,7 +1100,7 @@ def book(airing, source: str = "manual", pass_id: int | None = None,
          lead_minutes: int | None = None) -> int:
     """Schedule this broadcast with our own recorder. Answers the row id.
 
-    `airing` is a row of `airings` joined to its programme. Booking the same
+    `airing` is a row of `airings` joined to its program. Booking the same
     broadcast twice answers the row that already exists.
     """
     now = int(time.time())
@@ -1196,7 +1196,7 @@ def cancel(rec_id: int) -> None:
 
 def cancel_if_waiting(rec_id: int) -> bool:
     """Cancel it only if it has not started, checked and done under the lock
-    that starting takes. Answers whether it was cancelled."""
+    that starting takes. Answers whether it was canceled."""
     with _lock:
         rec = get(rec_id)
         if (not rec or rec["state"] != "scheduled" or rec_id in _jobs
@@ -1332,7 +1332,7 @@ def tick(now: int | None = None) -> None:
 def _follow_guide(now):
     """Move a recording that has not started when the guide moves its broadcast.
 
-    An airing's id is made from the programme, the channel and the start, so a
+    An airing's id is made from the program, the channel and the start, so a
     re-timed broadcast is a new airing and the old id is gone. The padding the
     row was booked with is kept.
     """

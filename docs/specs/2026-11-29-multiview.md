@@ -185,7 +185,7 @@ is no empty cell, and the add action lives in the menu below.
 
 - **Apple TV, Siri Remote:** the focus engine moves between tiles with the
   directional swipes and clicks. One tile is focused at all times (a thick
-  ring in the app's accent colour, and its name label brighter). Moving focus
+  ring in the app's accent color, and its name label brighter). Moving focus
   sets that tile's player unmuted and every other tile muted, in one step on
   the main actor (mute the old tile first, then unmute the new one, so no
   moment has two). Focus never lands on an empty tile before the tiles.
@@ -236,7 +236,7 @@ per-tuner `state` of `free`, `ours` or `other`) the way Settings does
 It also says what each pick costs: a channel that is already a tile, or is
 recording right now, costs no tuner (it shares), and the guide row says
 **On screen** or **Recording, no extra tuner**. A channel that no free tuner
-can carry is greyed with **No free tuner**. (`tuner.free(vcn)` already counts
+can carry is grayed with **No free tuner**. (`tuner.free(vcn)` already counts
 only boxes that carry that channel; the app asks per channel only when the
 row is on screen, or reads one answer for all, builder's call.)
 
@@ -436,7 +436,7 @@ sending a keepalive while it plays, and none while it is gone, the worst case
 is about a minute.
 
 If the app is killed, tuners return after that same minute. That is the
-existing behaviour for one player and is enough.
+existing behavior for one player and is enough.
 
 Designer's call: when an app goes to the background on iPad or the Apple TV
 goes to the home screen, multiview stops all tiles (no background play). The
@@ -472,7 +472,7 @@ Few, generic, no unlock check:
 1. **Fast refusal** from `live_start` when no tuner is free and nothing can
    be joined (see above). Also for the web player.
 2. **Optional `height`** on `POST /api/tv/live/{vcn}` (see "Per-tile
-   quality"). Absent means today's behaviour. The web player can use it too.
+   quality"). Absent means today's behavior. The web player can use it too.
 3. **Sessions listed:** `GET /api/tv/tuners` already says what holds each
    tuner. It adds, per `ours` tuner, the live session id and the channel, so
    the "3 by multiview" sentence and the stale-session check can use it.

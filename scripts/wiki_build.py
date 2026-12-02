@@ -259,7 +259,7 @@ MAIN_HTML = """\
 {% endblock %}
 """
 
-# Material's colours and fonts, set to the DVR's (see site/site.css).
+# Material's colors and fonts, set to the DVR's (see site/site.css).
 WIKI_CSS = """\
 :root,[data-md-color-scheme=default],[data-md-color-scheme=slate]{
   --md-default-bg-color:var(--bg);
@@ -284,7 +284,7 @@ body{font-family:var(--font)}
 .md-typeset h1,.md-typeset h2,.md-typeset h3{color:var(--text);font-weight:700}
 .md-typeset table:not([class]){background:var(--panel);border-color:var(--line)}
 .md-typeset table:not([class]) th{background:var(--panel2)}
-/* Our bar replaces Material's header: drop its colour, height and shadow. */
+/* Our bar replaces Material's header: drop its color, height and shadow. */
 .ce-header.md-header{position:static;height:72px;box-shadow:none;background:var(--panel);
   color:var(--text)}
 .ce-right .md-header__button{color:var(--dim);margin:0;padding:6px}

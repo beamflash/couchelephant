@@ -151,7 +151,7 @@ STATE_TTL = 30 * 86400
 KINDS = ("discord", "discord_bot", "telegram", "notifiarr", "webhook")
 
 # The kinds whose `webhook` column holds a credential rather than an address.
-# A Discord webhook URL is the whole authorisation to post, so it is masked
+# A Discord webhook URL is the whole authorization to post, so it is masked
 # like a password. A webhook's address is a machine on your own network and
 # masking it only hides where a destination points.
 SECRET_WEBHOOK_KINDS = frozenset({"discord"})
@@ -371,7 +371,7 @@ class SendError(RuntimeError):
 
 
 def _send_discord(dest, title, detail, severity) -> None:
-    """An embed, coloured by severity. Discord answers 204 with no body."""
+    """An embed, colored by severity. Discord answers 204 with no body."""
     payload = {"embeds": [{
         "title": title[:256],
         "description": (detail or "")[:4000],

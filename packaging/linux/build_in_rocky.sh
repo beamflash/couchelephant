@@ -40,7 +40,7 @@ if [ ! -x "$tools/bin/comskip" ]; then
         "https://downloads.sourceforge.net/project/argtable/argtable/argtable-2.13/argtable2-13.tar.gz"
     echo "$ARGTABLE_SHA256  at.tgz" | sha256sum -c -
     tar xf at.tgz
-    # An old autoconf tree: refresh config.guess so aarch64 is recognised.
+    # An old autoconf tree: refresh config.guess so aarch64 is recognized.
     (cd argtable2-13 && cp /usr/share/automake-*/config.guess /usr/share/automake-*/config.sub . \
         && ./configure --prefix=$prefix --disable-shared --enable-static && make -j"$(nproc)" && make install)
 

@@ -37,7 +37,7 @@ tested with clips made from a real broadcast (see "Checking it again").
   repeated its captions.
 - **Interlacing.** A picture 1080, 576 or 480 lines high takes the interlaced
   path, whatever its first seconds say: a channel can open on film or an
-  advert sent progressive and turn interlaced at the next programme. 720p is
+  advert sent progressive and turn interlaced at the next program. 720p is
   progressive by definition and is not deinterlaced. Other sizes go by the
   stream's field order and its first seconds of pictures.
 - **Hardware (VAAPI).** Interlaced channels are deinterlaced at field rate, so

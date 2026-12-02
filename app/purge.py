@@ -203,7 +203,7 @@ def purge(row) -> dict:
         linking.link_all()
     except Exception:
         log.exception("could not re-link channels after a source was removed")
-    log.info("guide source removed: %d bookings cancelled", len(cancel))
+    log.info("guide source removed: %d bookings canceled", len(cancel))
     return before
 
 
@@ -306,5 +306,5 @@ def purge_playlist(pl) -> dict:
             if not plmod._in_use(c, v):
                 c.execute("DELETE FROM channels WHERE vcn = ? AND made_by = 'm3u'", (v,))
     plmod._sync_box(pid)
-    log.info("playlist removed: %d bookings cancelled", before["cancels"])
+    log.info("playlist removed: %d bookings canceled", before["cancels"])
     return before

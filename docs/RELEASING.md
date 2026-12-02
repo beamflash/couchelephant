@@ -33,7 +33,7 @@ makes a draft release, and publishes the image as `:edge` only.
 **GitHub Container Registry**, `ghcr.io/beamflash/couchelephant`. Public images
 there cost nothing, allow anonymous pulls, and have no published pull limit.
 Docker Hub allows 100 anonymous pulls per IP address per six hours, which is a
-poor fit for an app strangers install: one busy neighbour on the same shared
+poor fit for an app strangers install: one busy neighbor on the same shared
 address can lock everyone else out.
 
 Docker Hub carries the same image, at `datbird/couchelephant`. It is where

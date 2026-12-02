@@ -23,7 +23,7 @@ def test_the_two_choices_are_named_as_asked(add):
     labels = add.eval_on_selector_all(
         "label.pickrow:has(input[name=rmode]) > span:first-of-type",
         "els => els.map(e => e.textContent.trim())")
-    assert labels == ["Smart Pass", "Programme or Series"]
+    assert labels == ["Smart Pass", "Program or Series"]
     text = add.locator("#ovlbox").inner_text()
     assert "sports teams, or a smart filter" in text
 
@@ -39,7 +39,7 @@ def test_smart_pass_offers_a_team_or_a_filter(add):
 def test_a_programme_pass_has_no_sub_choice(add):
     add.check('input[name=rmode][value="series"]')
     assert add.locator("input[name=rsub]").count() == 0
-    assert "Search programmes" in add.get_attribute("#rq", "placeholder")
+    assert "Search programs" in add.get_attribute("#rq", "placeholder")
 
 
 def test_the_sports_team_route_is_unchanged(add):
@@ -138,7 +138,7 @@ def test_the_count_says_what_would_be_recorded(add):
     add.select_option("#sfroot .sffield", "genre")
     add.select_option("select.sfval", "Football")
     add.wait_for_function(
-        "() => /programme/.test(document.getElementById('sfcount').textContent)",
+        "() => /program/.test(document.getElementById('sfcount').textContent)",
         timeout=15000)
     text = add.locator("#sfcount").inner_text()
     assert "1" in text
@@ -260,7 +260,7 @@ def _ready_filter(page):
     page.select_option("#sfroot .sffield", "genre")
     page.select_option("select.sfval", "Football")
     page.wait_for_function(
-        "() => /programme/.test(document.getElementById('sfcount').textContent)",
+        "() => /program/.test(document.getElementById('sfcount').textContent)",
         timeout=20000)
     return page
 

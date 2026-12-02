@@ -51,7 +51,7 @@ def _live_airing_id(stored, vcn, begins_at):
     A stored id is a handle into the guide as it was, never a name for a
     broadcast: a refresh renumbers airings without moving them, and one game
     here collected nine ids over three weeks. A row carrying a retired id opens
-    a panel saying the programme does not exist, which is how a recording that
+    a panel saying the program does not exist, which is how a recording that
     is perfectly fine comes to look broken.
     """
     if stored and db.one("SELECT 1 FROM airings WHERE id = ?", (stored,)):
@@ -97,7 +97,7 @@ def _why_map():
 
 # A booking a pass tried to make and could not.
 #
-# Until 2026-09-10 a failure was invisible. The programme dropped off "Waiting
+# Until 2026-09-10 a failure was invisible. The program dropped off "Waiting
 # for the Plex guide data" the moment the guide carried it, and then nothing
 # took its place: no row in the agenda, no block in the calendar, and no way to
 # tell "nothing was on" from "we tried 364 times and Plex said no". A silent
@@ -476,7 +476,7 @@ async def api_schedule_retry(airing_id: str = Form(...)):
 
 @router.get("/api/series")
 def api_series(q: str = ""):
-    """Programmes in the guide that a rule could follow.
+    """Programs in the guide that a rule could follow.
 
     Grouped by the show rather than the episode, because a rule follows the
     series. Only what is actually coming up, so the list cannot offer something
@@ -570,7 +570,7 @@ def api_announced_follow(source: str = Form(...), source_id: str = Form(...),
     # Through `_make_pass`, which its own docstring calls the only place a pass
     # is written, after three writers had already drifted apart. This was the
     # fourth: it checked for a duplicate its own way, and skipped the prefs and
-    # source normalising every other pass gets.
+    # source normalizing every other pass gets.
     pass_id, _label, _created = _make_pass("series", None, title, [], [], {}, False)
     # Series and films only. A team is never followed through here: the team
     # picker makes that pass, and `expectations.fill_team_passes` gives it its
@@ -590,15 +590,15 @@ TEAM_PAGE = 300
 
 @router.get("/api/teams")
 def api_teams(q: str = "", league: str = "", playing: int = 0):
-    """Every team you could follow: the shipped catalogue and Plex's own list.
+    """Every team you could follow: the shipped catalog and Plex's own list.
 
     Plex knows only the teams playing inside its guide window, about eleven
     days. That was 76 teams on a real server, so "follow the Chiefs" in June
-    found nothing. The catalogue in app/data/teams.json carries the rest, and
+    found nothing. The catalog in app/data/teams.json carries the rest, and
     the two are merged here.
 
     A team Plex has seen has an id and works at once. One that is only in the
-    catalogue has no id yet; following it is allowed, and the pass waits for
+    catalog has no id yet; following it is allowed, and the pass waits for
     the team to appear rather than pretending to run.
     """
     q = (q or "").strip()
@@ -641,7 +641,7 @@ def api_teams(q: str = "", league: str = "", playing: int = 0):
     if playing:
         out = [t for t in out if t["playing"]]
     if q:
-        # Matched on the normalised name as well as the raw one, so "st louis"
+        # Matched on the normalized name as well as the raw one, so "st louis"
         # finds "St. Louis" and "bayern munchen" finds "Bayern Munich".
         low = q.lower()
         out = [t for t in out
@@ -680,9 +680,9 @@ def api_sources():
 @router.get("/api/rules/options")
 def api_rule_options(kind: str = "team", team_id: str = "", series: str = "",
                      filter: str = "", ce_pass: int = 0, sporty: int = 0):
-    """Plex's own options for a rule that follows this team, programme or filter.
+    """Plex's own options for a rule that follows this team, program or filter.
 
-    A template belongs to a programme, so one upcoming broadcast stands in for
+    A template belongs to a program, so one upcoming broadcast stands in for
     the rest.
 
     `ce_pass` asks for the settings a CouchElephant pass will actually use,
@@ -692,7 +692,7 @@ def api_rule_options(kind: str = "team", team_id: str = "", series: str = "",
     """
     if kind == "any":
         # No target yet: a filter with nothing in it, or a team that has not
-        # played. Plex offers the same settings whatever the programme, so
+        # played. Plex offers the same settings whatever the program, so
         # there is no reason to make somebody choose before they can see them.
         rows = passes.any_airing()
     elif kind == "smart":
@@ -733,7 +733,7 @@ def api_rule_options(kind: str = "team", team_id: str = "", series: str = "",
 
     every = _template_payload(options, row, pin=False)
     if ce_pass:
-        # The one-shot, minus what only a recurring rule can honour.
+        # The one-shot, minus what only a recurring rule can honor.
         payload = [dict(t, settings=[s2 for s2 in t["settings"]
                                      if s2["id"] not in _PASS_HIDDEN])
                    for t in every if t["one_shot"]]
@@ -824,7 +824,7 @@ def api_rules():
         "SELECT DISTINCT title FROM programs WHERE teams IS NOT NULL AND teams != '[]'")}
     # And by what the rule follows. A Plex team rule is titled "All Kansas City
     # Chiefs Events" and follows "NFL Football": neither is a game's title, so
-    # the check above called it a series and it was listed with the programmes.
+    # the check above called it a series and it was listed with the programs.
     sports_shows = {r["grandparent_title"] for r in db.query(
         "SELECT DISTINCT grandparent_title FROM programs WHERE section = 'sports' "
         "AND grandparent_title IS NOT NULL")}
@@ -1073,7 +1073,7 @@ async def api_rule_edit(rule_id: int, networks: str = Form(""),
             with _plex() as plex:
                 # Our copy of Plex's schedule is as old as the last sync. Refresh
                 # it first, or a recording booked minutes ago reads as one Plex has
-                # scheduled nothing for, and gets cancelled and made again.
+                # scheduled nothing for, and gets canceled and made again.
                 await asyncio.to_thread(sync.sync_recordings, plex)
                 out = await asyncio.to_thread(sync.check_bookings, plex)
             fixed, adrift = out["repaired"], out["drifted"]
@@ -1107,10 +1107,10 @@ def api_filter_fields():
     def distinct(sql):
         return [r[0] for r in db.query(sql) if r[0]]
 
-    # Asked of the database rather than by parsing every programme's JSON in
+    # Asked of the database rather than by parsing every program's JSON in
     # Python. `json_valid` is not decoration: `json_each` raises on a malformed
     # blob and would take the whole panel down, where `db.unjs` swallowed the
-    # bad row and carried on. Skipping it keeps that behaviour and costs
+    # bad row and carried on. Skipping it keeps that behavior and costs
     # nothing measurable.
     genres = [r[0] for r in db.query(
         "SELECT DISTINCT j.value FROM programs p, json_each(p.genres) j "
@@ -1191,7 +1191,7 @@ async def api_filter_preview(filter: str = Form(...), networks: str = Form(""),
                 "That is a lot of disk and a lot of guide. Narrow it, or say "
                 "you meant it.")
     elif smartfilter.is_loose(tree):
-        warn = ("Nothing here narrows by what the programme is, only by where "
+        warn = ("Nothing here narrows by what the program is, only by where "
                 "or when it airs, so this will match most of the guide as it "
                 "fills up.")
     elif count == 0:
@@ -1243,7 +1243,7 @@ async def api_rule_create(kind: str = Form("team"), team_id: str = Form(""),
             label, rows = t["name"], passes.candidate_airings(t["id"],
                                                               team_name=t["name"])
         else:
-            # Picked from the catalogue, and not yet in the guide. Plex has no
+            # Picked from the catalog, and not yet in the guide. Plex has no
             # id for it and no rule it could hold, so CouchElephant keeps this
             # one and starts the moment the team turns up.
             wanted = (team or "").strip()
@@ -1265,10 +1265,10 @@ async def api_rule_create(kind: str = Form("team"), team_id: str = Form(""),
     else:
         label = (series or "").strip()
         if not label:
-            return JSONResponse({"ok": False, "error": "pick a programme"}, status_code=400)
+            return JSONResponse({"ok": False, "error": "pick a program"}, status_code=400)
         rows = passes.series_airings(label)
 
-    # A programme Plex does not guide cannot be a Plex rule.
+    # A program Plex does not guide cannot be a Plex rule.
     plex_rule = bool(rows) and passes.plex_can_record(rows[0])
     if not (nets or chans or ours or per_game not in (None, "one")) and (
             plex_rule or not rows):
@@ -1297,7 +1297,7 @@ async def _make_smart_rule(filter_json, name, nets, chans, prefs, confirm, who=N
                            per_game=None):
     """A smart filter is always CouchElephant's to run.
 
-    Plex rules follow one programme or one team. A condition tree is not
+    Plex rules follow one program or one team. A condition tree is not
     something they can be told, so there is no Plex equivalent to hand this to
     and no decision to make about who owns it.
     """
@@ -1319,7 +1319,7 @@ async def _make_smart_rule(filter_json, name, nets, chans, prefs, confirm, who=N
         return JSONResponse({
             "ok": False, "needs_confirm": True, "count": count,
             "limit": SMART_LIMIT, "loose": smartfilter.is_loose(tree),
-            "error": (f"This filter matches {count} programmes in the next 30 days "
+            "error": (f"This filter matches {count} programs in the next 30 days "
                       "and would book every one of them. Press Create again to "
                       "confirm that is what you want."),
         }, status_code=409)
@@ -1406,24 +1406,24 @@ def delete_pass(pass_id: int, cancel_upcoming: bool = False):
 
     Answers (body, status). Plex not answering leaves the pass in place.
     """
-    cancelled = 0
+    canceled = 0
     if cancel_upcoming:
         # Paused first, so the sync cannot book the same games again while
-        # they are being cancelled.
+        # they are being canceled.
         with passes.PASS_LOCK:
             with db.tx() as c:
                 was = c.execute("SELECT enabled FROM passes WHERE id = ?",
                                 (pass_id,)).fetchone()
                 c.execute("UPDATE passes SET enabled = 0 WHERE id = ?", (pass_id,))
         try:
-            cancelled = passes.cancel_upcoming(pass_id)
+            canceled = passes.cancel_upcoming(pass_id)
         except Exception as e:
             done = getattr(e, "done", 0)
-            what = ("A recording could not be cancelled" if getattr(e, "where", "") == "recorder"
+            what = ("A recording could not be canceled" if getattr(e, "where", "") == "recorder"
                     else "Plex could not cancel the recordings")
             if done:
                 # What went is not booked again by a pass that is still on.
-                note = (f" {done} were already cancelled. The pass is paused so "
+                note = (f" {done} were already canceled. The pass is paused so "
                         "they are not booked again.")
             else:
                 note = " The pass was kept."
@@ -1435,7 +1435,7 @@ def delete_pass(pass_id: int, cancel_upcoming: bool = False):
         with db.tx() as c:
             c.execute("DELETE FROM passes WHERE id = ?", (pass_id,))
     if cancel_upcoming:
-        msg = (f"Removed. {cancelled} upcoming recording(s) cancelled." if cancelled
+        msg = (f"Removed. {canceled} upcoming recording(s) canceled." if canceled
                else "Removed.")
         left = passes.keyless(pass_id)
         if left:
@@ -1444,7 +1444,7 @@ def delete_pass(pass_id: int, cancel_upcoming: bool = False):
     else:
         msg = ("No longer following. What is already set to record stays, and can "
                "be managed under its lost pass.")
-    return {"ok": True, "cancelled": cancelled, "message": msg}, 200
+    return {"ok": True, "cancelled": canceled, "message": msg}, 200
 
 
 @router.post("/passes/{pass_id}/delete")

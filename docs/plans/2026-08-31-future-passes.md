@@ -539,7 +539,7 @@ rather than raising, and search carries on without it.
 
 Note for anyone extending this: TMDB's terms forbid using their API in
 connection with machine learning or AI applications. CouchElephant has none.
-Adding one would make this a licence problem, not just a design choice.
+Adding one would make this a license problem, not just a design choice.
 """
 import httpx
 
@@ -1703,7 +1703,7 @@ And in the notices block of `app/static/css/app.css`, beside `.nm-syncbtn`:
 .nm-dismiss:disabled{opacity:.55;cursor:default}
 ```
 
-The `tip` severity also needs its own colours, beside `.nm-item.warn`:
+The `tip` severity also needs its own colors, beside `.nm-item.warn`:
 
 ```css
 .nm-item.tip{border-left-color:var(--warn-bd)}

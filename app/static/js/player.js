@@ -44,7 +44,7 @@
         '<img class="tvplogo" id="tvplogo" alt="" hidden>' +
         '<span class="tvpnum" id="tvpnum"></span>' +
         '<div class="tvptitle"><b id="tvpt"></b></div>' +
-        '<button type="button" id="tvpinfo" class="tvpinfo" aria-label="About this programme"' +
+        '<button type="button" id="tvpinfo" class="tvpinfo" aria-label="About this program"' +
           ' aria-expanded="false">i</button>' +
         '<button type="button" id="tvpcc" aria-pressed="false" hidden' +
           ' aria-label="Captions">CC</button>' +
@@ -176,8 +176,8 @@
 
   function say(text) { msg.hidden = !text; msg.textContent = text || ''; }
 
-  // The channel, its logo and the programme on screen. A live channel moves on
-  // to the next programme while it plays, so this is asked again now and then.
+  // The channel, its logo and the program on screen. A live channel moves on
+  // to the next program while it plays, so this is asked again now and then.
   function header(channel, title) {
     var logo = el.querySelector('#tvplogo');
     logo.hidden = !channel || !channel.logo;
@@ -196,7 +196,7 @@
         header(onNow.channel, onNow.title);
         el.querySelector('#tvps').textContent = onNow.subtitle || '';
         el.querySelector('#tvpdesc').textContent =
-          onNow.summary || 'The guide has no description for this programme.';
+          onNow.summary || 'The guide has no description for this program.';
       }).catch(function () {});
   }
 

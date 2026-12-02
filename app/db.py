@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS favorite_channels (
     added_at INTEGER
 );
 
--- One row per programme. Sports games are episodes of a parent like
+-- One row per program. Sports games are episodes of a parent like
 -- "NFL Football", so grandparent_title is the league and title is the matchup.
 CREATE TABLE IF NOT EXISTS programs (
     guid                  TEXT PRIMARY KEY,
@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS programs (
     content_rating        TEXT,
     duration              INTEGER,
     -- When we last asked Plex for this row's teams, whatever the answer. A
-    -- sports programme that has none is most of them, and without this the
+    -- sports program that has none is most of them, and without this the
     -- row qualifies for enrichment again on every sync, forever.
     teams_tried_at        INTEGER,
     updated_at            INTEGER
@@ -127,8 +127,8 @@ CREATE TABLE IF NOT EXISTS plex_grabs (
 );
 -- `plex_grabs` holds the WHOLE DVR schedule, not only ours, and three hot
 -- questions read it: has this booking a recording, does another booking cover
--- this game, and is Plex already recording this programme. Each was a full
--- scan, the last one once per airing of the programme.
+-- this game, and is Plex already recording this program. Each was a full
+-- scan, the last one once per airing of the program.
 CREATE INDEX IF NOT EXISTS idx_grabs_sub ON plex_grabs(subscription);
 CREATE INDEX IF NOT EXISTS idx_grabs_slot ON plex_grabs(channel_vcn, begins_at);
 
@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS passes (
     kind         TEXT NOT NULL DEFAULT 'team',
     team_id      INTEGER,
     team_name    TEXT,
-    -- A series rule follows one programme rather than a team.
+    -- A series rule follows one program rather than a team.
     series_guid  TEXT,
     series_title TEXT,
     -- Two allowlists, JSON lists. Empty or null on both means anywhere. Set
@@ -286,7 +286,7 @@ CREATE TABLE IF NOT EXISTS recordings (
     program_guid  TEXT,
     title         TEXT,
     show_title    TEXT,
-    -- Kept here at booking, because the guide forgets a programme once it has
+    -- Kept here at booking, because the guide forgets a program once it has
     -- aired and the handover names the file after it has.
     ptype         TEXT,
     season        INTEGER,
@@ -698,7 +698,7 @@ MIGRATIONS = [
     ("channels", "logo_source", "TEXT"),
     ("channels", "logo_fetched_at", "INTEGER"),
     ("channels", "logo_attempts", "INTEGER DEFAULT 0"),
-    # The Plex subscription a recording of ours created, so it can be cancelled
+    # The Plex subscription a recording of ours created, so it can be canceled
     # again from the same place it was scheduled.
     ("our_grabs", "subscription", "TEXT"),
     # The network a channel carries, pulled out of the guide's channel title.
@@ -717,7 +717,7 @@ MIGRATIONS = [
     # broadcast it books, so padding and quality are not lost by using a pass.
     ("passes", "prefs", "TEXT"),
     # What a Plex rule follows. Its own title is the generic template name,
-    # "All Episodes", which says nothing about which programme.
+    # "All Episodes", which says nothing about which program.
     ("plex_subscriptions", "target", "TEXT"),
     ("passes", "series_guid", "TEXT"),
     ("passes", "series_title", "TEXT"),
@@ -754,11 +754,11 @@ MIGRATIONS = [
     # machines agree on. See [[dbstore]].
     ("passes", "uid", "TEXT"),
     ("our_grabs", "pass_uid", "TEXT"),
-    # A "we asked and Plex had none" note, so an untagged sports programme is
+    # A "we asked and Plex had none" note, so an untagged sports program is
     # not re-fetched every hour for as long as it stays in the guide.
     ("programs", "teams_tried_at", "INTEGER"),
     # The grace clock on a miss. Without these the notice fires the instant the
-    # guide covers a date, which is before Plex has tagged the programme, so
+    # guide covers a date, which is before Plex has tagged the program, so
     # every game warned once on its way in.
     ("expectations", "covered_at", "INTEGER"),
     ("expectations", "covered_epg_at", "INTEGER"),
@@ -776,13 +776,13 @@ MIGRATIONS = [
     # expectation carries the matchup, which is what the schedule shows in
     # place of the guide's generic title. See `expectations.stand_in`.
     ("our_grabs", "expectation_id", "INTEGER"),
-    # The programme's description, kept like its name: the guide forgets it.
+    # The program's description, kept like its name: the guide forgets it.
     ("recordings", "summary", "TEXT"),
     # The resume position Plex last took. CE keeps playing a recording after
     # the handover, and each change is sent to Plex when the player stops.
     ("recordings", "plex_position", "REAL"),
     # What a recording needs to be shown, kept on the row because the guide
-    # forgets a programme once it has aired. See app/recart.py.
+    # forgets a program once it has aired. See app/recart.py.
     ("pass_actions", "parent_title", "TEXT"),
     ("our_grabs", "teams", "TEXT"),
     ("our_grabs", "show_title", "TEXT"),
@@ -803,7 +803,7 @@ MIGRATIONS = [
     ("recordings", "ot_checked_at", "INTEGER"),
     ("recordings", "ot_note", "TEXT"),
     # What language a channel broadcasts in. Plex's guide carries no such field,
-    # so `language` is read from the programme text after each sync, and
+    # so `language` is read from the program text after each sync, and
     # `language_override` is the person's own word, which always wins.
     ("channels", "language", "TEXT"),
     ("channels", "language_override", "TEXT"),
@@ -918,12 +918,12 @@ def _reslot_airing_ids(conn):
 
     An airing id used to be minted from Plex's own `Media.id`, which a guide
     refresh changes for a broadcast that has not moved. It is now minted from
-    the programme, the channel and the start time, so the same broadcast keeps
+    the program, the channel and the start time, so the same broadcast keeps
     the same id.
 
     Bookings made before that change hold the old form, and everything that
     reads `our_grabs.airing_id` would miss them: the guide's "Being recorded"
-    filter, cancelling by hand, and the panel a schedule row opens. The row
+    filter, canceling by hand, and the panel a schedule row opens. The row
     already carries the three parts, so the new id is computed rather than
     looked up, and a booking whose broadcast is long gone is re-keyed just as
     correctly as a live one.
@@ -962,7 +962,7 @@ def _reslot_airing_ids(conn):
                       WHERE {usable} AND airing_id <> {slot}""")
 
 
-# Settings only a recurring Plex rule can honour. A pass always books the
+# Settings only a recurring Plex rule can honor. A pass always books the
 # one-shot template, which does not offer them, and Plex refuses the whole
 # booking rather than ignoring one it does not know.
 RECURRING_ONLY_PREFS = ("onlyNewAirings",

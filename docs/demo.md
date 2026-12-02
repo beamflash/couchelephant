@@ -30,7 +30,7 @@ What is in it:
 | What | Where to find it |
 | --- | --- |
 | A guide for the next day and a half, eight channels, news every six hours | Guide tab |
-| Live channels, each a different colour of test pattern | Guide, open a channel |
+| Live channels, each a different color of test pattern | Guide, open a channel |
 | Six finished recordings | Home, Recent, and the Recordings tab |
 | One 20 minute recording ("The Long Way Home") with three ad breaks, left at 0:55 | Home, Recent: it resumes, and Skip ad shows at 1:10 |
 | One film left part way through ("Bend in the Willow") | Home, Recent |
@@ -97,7 +97,7 @@ Things to try:
 - Live TV: Guide, open a channel (a moving test pattern). While it plays, press
   down on the Apple TV remote, or swipe up on the iPhone, for the guide over the
   picture and change channel.
-- Guide: look through the next day, open a programme, and record it.
+- Guide: look through the next day, open a program, and record it.
 - Home: "The Long Way Home" is left at 0:55. Play it: it resumes, and a "Skip ad"
   button shows at 1:10.
 - Recordings: Set to record has the scheduled recordings and a season pass
@@ -106,7 +106,7 @@ Things to try:
 - Settings: Report an issue opens the report screen as in the shipping app.
 
 - Home: "Live now" has a recording being made (a few seconds after the app
-  opens). Open it to watch a programme while it is still recording.
+  opens). Open it to watch a program while it is still recording.
 
 The demo allows two video streams of your own at once. If a live channel says
 every tuner is in use, wait a minute and try again.
@@ -268,11 +268,11 @@ recordings the demo made while in use (about 0.8 GB an hour of use, at most
 
 So Home's "Live now" is never empty while someone looks, the demo records
 channel 19.1 by itself (`tests/demo_world.keep_one_under_way`). It books what
-is on, and the next programme when that one ends. It runs only while the demo
+is on, and the next program when that one ends. It runs only while the demo
 is in use (anyone signed in within the last half hour), so it shows in Live now
 a few seconds after an app first opens (Home reads again every 15 seconds).
-When the demo is idle the one under way is ended early, as if its programme had
-ended, so an idle server records nothing. Someone back while that programme is
+When the demo is idle the one under way is ended early, as if its program had
+ended, so an idle server records nothing. Someone back while that program is
 still on gets it recorded again from there. What it made stays until the nightly
 reset (someone may be watching it, or a season pass may count it as its own),
 with a ceiling of its own: past 2 GB the oldest one that ended over two hours
