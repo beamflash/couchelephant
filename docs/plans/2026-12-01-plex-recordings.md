@@ -70,6 +70,8 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 
 ### Task 1: Ride-along: US spelling everywhere, and notice fix 8fe88a4
 
+**SHIPPED in 1.5.54 (commits 9e85063 and 8fe88a4). Skip this task.**
+
 **Files:**
 - Create: `tests/test_us_spelling.py`
 - Modify: `app/templates/**`, `app/static/js/*.js`, `app/static/*.css` (not `app/static/vendor`), user-visible string literals in `app/**/*.py`, `README.md`, `CHANGELOG.md`, `docs/**/*.md`, `site/` text files, Swift string literals in `clients/apple` (shipped with Task 11), wiki pages in `~/gitrepos/ce-wiki-pages`

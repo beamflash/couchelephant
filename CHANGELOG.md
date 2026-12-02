@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.54 - 2026-12-02
+
+### Changed
+
+- **US spelling everywhere.** The web pages, messages, README, docs, wiki and
+  apps now use US spelling ("Behavior", "program", "color"). A test stops UK
+  spelling from coming back. Settings links and saved settings still work.
+- **No Plex words in a house without Plex.** When a recording's title cannot
+  be found, a house with no Plex is no longer told that Plex could not find it.
+- **Apple TV guide.** A doubled press from the remote no longer makes the
+  cursor jump back and forth. Holding a direction scrolls steadily, never
+  loops back, and never leaves the guide stuck, in the Guide tab and in the
+  guide over live TV. Menu from any row leaves focus on the tab bar.
+
 ## 1.5.53 - 2026-12-01
 
 The end of Mode 3: CouchElephant is a complete DVR with or without Plex.
