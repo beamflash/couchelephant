@@ -300,8 +300,10 @@ def test_a_run_stops_when_it_meets_a_newer_one(od, monkeypatch):
     assert c.get(f"/hls/{rec['uid']}/seg00100.ts").status_code == 200
     first = ondemand._runs[rec["uid"]][0]
     assert c.get(f"/hls/{rec['uid']}/seg00105.ts").status_code == 200
+    # The sweep marks the run dead first and drops it from the list a moment
+    # later, so wait for both.
     end = time.time() + 15
-    while not first.dead and time.time() < end:
+    while not (first.dead and len(ondemand._runs[rec["uid"]]) == 1) and time.time() < end:
         time.sleep(0.1)
     assert first.dead and len(ondemand._runs[rec["uid"]]) == 1
 
