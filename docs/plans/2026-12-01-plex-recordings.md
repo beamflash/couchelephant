@@ -41,7 +41,7 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 
 - No emoji and no em dash anywhere (code, comments, copy, commits, docs). US spelling everywhere (Task 1 adds the test).
 - Comments: short and human, the house style of the file you edit.
-- Patch bumps only. Current is 1.5.53 (`app/version.py`). Release 1 = 1.5.54, Release 2 = 1.5.55, Release 3 = 1.5.56, Release 4 = 1.5.57, Release 5 = 1.5.58.
+- Patch bumps only. Current is 1.5.54 (`app/version.py`). Release 1 = 1.5.55, Release 2 = 1.5.56, Release 3 = 1.5.57, Release 4 = 1.5.58, Release 5 = 1.5.59.
 - Read-only toward Plex's files: never write, rename, move, delete or lock anything inside a Plex library folder or `.grab`. Plex calls are reads plus `plex.set_position` and `plex.delete_item` (delete goes through Plex only).
 - Never stream video from Plex, not even as a fallback. A file that cannot be read shows "can't play here" with the reason.
 - Quiet: no notice, banner or "Plex" word for something that went right.
@@ -66,7 +66,7 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 
 ---
 
-## Release 1: finished Plex recordings, delete and positions (1.5.54)
+## Release 1: finished Plex recordings, delete and positions (1.5.55)
 
 ### Task 1: Ride-along: US spelling everywhere, and notice fix 8fe88a4
 
@@ -83,7 +83,7 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 - [ ] **Step 2: Run** `.venv/bin/python -m pytest tests/test_us_spelling.py -v`. Expected: FAIL with the list of hits.
 - [ ] **Step 3: Respell** every hit. Change copy only, never a key, URL, setting name, column or API field. Wiki pages commit in their own repo.
 - [ ] **Step 4: Run** `tests/test_us_spelling.py`, `tests/test_recording_art.py` (holds 8fe88a4's test), `scripts/test.sh --ui -k settings`. Expected: PASS.
-- [ ] **Step 5: Commit** `Spelling: US spelling in every page, doc and message, with a test`; wiki: `US spelling`. Add to the 1.5.54 CHANGELOG draft: the spelling change, and "A house with no Plex is no longer told that Plex could not find a recording's title." (8fe88a4, already on main). Remove both from `docs/PENDING.md`.
+- [ ] **Step 5: Commit** `Spelling: US spelling in every page, doc and message, with a test`; wiki: `US spelling`. Add to the 1.5.55 CHANGELOG draft: the spelling change, and "A house with no Plex is no longer told that Plex could not find a recording's title." (8fe88a4, already on main). Remove both from `docs/PENDING.md`.
 
 ### Task 2: The probe on the owner's Plex
 
@@ -261,18 +261,18 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 - [ ] **Step 4: Run** on the iPhone, iPad and Apple TV simulators. Expected: PASS. Look at a screenshot of each.
 - [ ] **Step 5: Commit** with `git -C clients/apple`: `Apps: Plex recordings play, and delete asks what the server says`. Main repo: `Apple test server: a Mode 1 house with a fake Plex DVR`.
 
-### Task 12: Release 1.5.54
+### Task 12: Release 1.5.55
 
 - [ ] Full suite `scripts/test.sh`; only known local-environment failures may fail. `tests/test_modes_unchanged.py`, `tests/test_plexrec_guard.py` and `tests/test_us_spelling.py` pass.
-- [ ] Opus review of `git diff v1.5.53..HEAD`, focus on Review Focus 1, 4 and 5 and the delete path; fix every real finding.
-- [ ] Bump `VERSION` to 1.5.54; `CHANGELOG.md`: "Plex DVR recordings that are finished now show in the recordings list and play, when Plex makes your recordings. Where you stopped reaches Plex, and Plex's newer position comes back. Delete follows a new setting. A CouchElephant DVR house is told when Plex still has recording rules." plus the two ride-alongs.
-- [ ] Tag and release per `docs/RELEASING.md` (`git tag v1.5.54 && git push origin main v1.5.54`), deploy with `deploy.sh`, check the live house: Recordings loads, Guide loads, Settings shows the right blocks for its mode.
+- [ ] Opus review of `git diff v1.5.54..HEAD`, focus on Review Focus 1, 4 and 5 and the delete path; fix every real finding.
+- [ ] Bump `VERSION` to 1.5.55; `CHANGELOG.md`: "Plex DVR recordings that are finished now show in the recordings list and play, when Plex makes your recordings. Where you stopped reaches Plex, and Plex's newer position comes back. Delete follows a new setting. A CouchElephant DVR house is told when Plex still has recording rules." plus the two ride-alongs.
+- [ ] Tag and release per `docs/RELEASING.md` (`git tag v1.5.55 && git push origin main v1.5.55`), deploy with `deploy.sh`, check the live house: Recordings loads, Guide loads, Settings shows the right blocks for its mode.
 - [ ] TestFlight the Apple apps (standing OK for every finished version).
-- [ ] Commit `Release 1.5.54`.
+- [ ] Commit `Release 1.5.55`.
 
 ---
 
-## Release 2: in-progress Plex recordings play from a copy (1.5.55)
+## Release 2: in-progress Plex recordings play from a copy (1.5.56)
 
 ### Task 13: Follow Plex's schedule, and a row per recording in progress
 
@@ -436,18 +436,18 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 - [ ] **Step 4: Run** on the iPhone, iPad and Apple TV simulators. Expected: PASS. Look at a screenshot of each.
 - [ ] **Step 5: Commit** with `git -C clients/apple`: `Apps: Plex recordings play while Plex records them`.
 
-### Task 22: Release 1.5.55
+### Task 22: Release 1.5.56
 
 - [ ] Full suite `scripts/test.sh`; `tests/test_modes_unchanged.py` and `tests/test_plexrec_guard.py` green.
 - [ ] Staging run on the owner's Plex (reads only): a staging CouchElephant container in Mode 1, the library mounted read-only, the owner books a 5 to 10 minute show. Play it in the staging web page from a few minutes in; check the copy grows, plays, the row moves to the final file when nobody watches, the copy is gone 10 minutes later, and no notice shows. Delete the staging container's rows; the owner deletes the test recording in Plex.
 - [ ] Opus review of the Release 2 diff, focus on the follower (read-only, restart, rename), the disk guard and Review Focus 2; fix every real finding.
-- [ ] Bump to 1.5.55; `CHANGELOG.md`: "Plex DVR recordings play in CouchElephant while Plex is still recording them, from a copy CouchElephant keeps only as long as it is needed. Skip ad works on them." Tag, release, deploy; check the live house.
+- [ ] Bump to 1.5.56; `CHANGELOG.md`: "Plex DVR recordings play in CouchElephant while Plex is still recording them, from a copy CouchElephant keeps only as long as it is needed. Skip ad works on them." Tag, release, deploy; check the live house.
 - [ ] TestFlight the Apple apps.
-- [ ] Commit `Release 1.5.55`.
+- [ ] Commit `Release 1.5.56`.
 
 ---
 
-## Release 3: the sound map (1.5.56)
+## Release 3: the sound map (1.5.57)
 
 ### Task 23: Ship `fpcalc` and numpy
 
@@ -518,16 +518,16 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 - [ ] **Step 4: Run** the new tests, `tests/test_adskip.py`, every `tests/test_plexrec_*.py`. Expected: PASS.
 - [ ] **Step 5: Commit** `Plex recordings: map a changed final file by sound, move the ad breaks, check again for a day`.
 
-### Task 27: Release 1.5.56
+### Task 27: Release 1.5.57
 
 - [ ] Full suite `scripts/test.sh` with the slow tests; `tests/test_modes_unchanged.py` green.
 - [ ] Opus review of the Release 3 diff, focus on false maps (Anti-goal: never a guess) and packaging on all three OSes; fix every real finding.
-- [ ] Bump to 1.5.56; `CHANGELOG.md`: "When Plex removes commercials or changes a recording after it ends, CouchElephant lines its copy up with Plex's file by sound, so where you stopped and Skip ad still point at the right scene. If it cannot line them up, it keeps playing its own copy." Tag, release (check the installers carry `fpcalc`), deploy; check the live house.
-- [ ] Commit `Release 1.5.56`.
+- [ ] Bump to 1.5.57; `CHANGELOG.md`: "When Plex removes commercials or changes a recording after it ends, CouchElephant lines its copy up with Plex's file by sound, so where you stopped and Skip ad still point at the right scene. If it cannot line them up, it keeps playing its own copy." Tag, release (check the installers carry `fpcalc`), deploy; check the live house.
+- [ ] Commit `Release 1.5.57`.
 
 ---
 
-## Release 4: the switch while you watch (1.5.57)
+## Release 4: the switch while you watch (1.5.58)
 
 ### Task 28: The server side of the live switch
 
@@ -571,24 +571,24 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 - [ ] **Step 4: Run** on the iPhone, iPad and Apple TV simulators. Expected: PASS. Look at a screenshot of the banner on each.
 - [ ] **Step 5: Commit** with `git -C clients/apple`: `Apps: the player moves to Plex's saved copy at the same scene and says so`.
 
-### Task 31: Release 1.5.57
+### Task 31: Release 1.5.58
 
 - [ ] Full suite `scripts/test.sh`; all Plex recordings UI tests green on web and the three simulators.
 - [ ] Opus review of the Release 4 diff, focus on the epoch addresses, old clients, and Review Focus 3; fix every real finding.
-- [ ] Bump to 1.5.57; `CHANGELOG.md`: "When Plex finishes a recording you are watching, the player moves to Plex's saved copy at the same scene, with one short pause and a note at the edge of the screen." Tag, release, deploy; check the live house.
+- [ ] Bump to 1.5.58; `CHANGELOG.md`: "When Plex finishes a recording you are watching, the player moves to Plex's saved copy at the same scene, with one short pause and a note at the edge of the screen." Tag, release, deploy; check the live house.
 - [ ] TestFlight the Apple apps.
-- [ ] Commit `Release 1.5.57`.
+- [ ] Commit `Release 1.5.58`.
 
 ---
 
-## Release 5: the real test, docs, and the last release (1.5.58)
+## Release 5: the real test, docs, and the last release (1.5.59)
 
 ### Task 32: The real test on the owner's Plex
 
 **Files:**
 - Modify: `docs/specs/2026-11-29-plex-recordings.md` (Testing: real results, dated)
 
-- [ ] **Step 1: Set up** a staging CouchElephant container at 1.5.57 in Mode 1, the real library mounted read-only, never the production container.
+- [ ] **Step 1: Set up** a staging CouchElephant container at 1.5.58 in Mode 1, the real library mounted read-only, never the production container.
 - [ ] **Step 2: Run 1, removal off.** The owner books a show with commercials. Play it in CouchElephant from a few minutes in, through the end and the move, on the web, an iPhone and the Apple TV. Check by eye the landing scene, Skip ad, the copy's disk use and that it is gone afterwards, and the position Plex shows.
 - [ ] **Step 3: Run 2, removal on.** With the owner's OK he sets "Detect and delete commercials" for one recording, then back off. Same checks, and that a viewer inside a removed break lands after it with the banner saying so.
 - [ ] **Step 4: Leave no mess.** The owner deletes the test recordings in Plex; the staging container has no copy or row left; stop and remove it.
@@ -608,11 +608,11 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 - [ ] **Step 4: Run** `tests/test_wiki_build.py tests/test_us_spelling.py`. Expected: PASS. Push the wiki, run the Site workflow by hand (`gh workflow run`), and check the live pages.
 - [ ] **Step 5: Commit** in both repos: `Docs: Plex recordings in CouchElephant`.
 
-### Task 34: Release 1.5.58
+### Task 34: Release 1.5.59
 
 - [ ] Full suite `scripts/test.sh` with slow tests; `tests/test_modes_unchanged.py`, `tests/test_plexrec_guard.py`, `tests/test_us_spelling.py` and `tests/test_no_unlock_check.py` green.
-- [ ] Opus review of the whole piece (`git diff v1.5.53..HEAD`), security focus on the read-only rule and every delete path; fix every real finding.
-- [ ] Bump to 1.5.58; `CHANGELOG.md` summary of piece 4. Tag, release, deploy; check the live house in its own mode.
+- [ ] Opus review of the whole piece (`git diff v1.5.54..HEAD`), security focus on the read-only rule and every delete path; fix every real finding.
+- [ ] Bump to 1.5.59; `CHANGELOG.md` summary of piece 4. Tag, release, deploy; check the live house in its own mode.
 - [ ] TestFlight the Apple apps.
 - [ ] Mark piece 4 done in `docs/specs/2026-11-27-january-launch.md`; move anything left into `docs/PENDING.md`.
-- [ ] Commit `Release 1.5.58`.
+- [ ] Commit `Release 1.5.59`.
