@@ -301,12 +301,13 @@ def grab_end(rec, now: int) -> str | None:
     """How an in-progress Plex grab ended: 'complete', 'canceled', or None."""
     gid = rec["plex_grab_id"]
     g = db.one("SELECT status FROM plex_grabs WHERE id = ?", (gid,)) if gid else None
-    if ((g and g["status"] == "complete") or rec["plex_final_path"]
-            or (g is None and rec["plex_rating_key"])):
+    if (g and g["status"] == "complete") or rec["plex_final_path"]:
         return "complete"
     before_end = rec["ends_at"] is not None and now < rec["ends_at"]
     if before_end and (g is None or g["status"] == "error"):
         return "canceled"
+    if g is None and rec["plex_rating_key"]:
+        return "complete"
     return None
 
 

@@ -188,7 +188,12 @@ def test_grab_end_complete_and_canceled(mode1):
 
     recorder._set(rec["id"], plex_rating_key="7001")
     rec = recorder.get(rec["id"])
+    assert rows.grab_end(rec, now) == "canceled"
     assert rows.grab_end(rec, ends) == "complete"
+
+    recorder._set(rec["id"], plex_final_path="/media/video/tv/Show/Season 1/Show.ts")
+    rec = recorder.get(rec["id"])
+    assert rows.grab_end(rec, now) == "complete"
 
 
 def test_sync_recordings_still_mirrors_everything(mode1):
