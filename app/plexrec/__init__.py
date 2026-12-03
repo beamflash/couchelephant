@@ -10,11 +10,13 @@ import logging
 import time
 
 from .. import db, health, recorder
+from . import find
 
 log = logging.getLogger(__name__)
 
 CE = "couchelephant"
 PLEX = "plex"
+_growth = find.Growth()
 
 
 def mode() -> int:
@@ -63,6 +65,15 @@ def tick(now: int | None = None) -> None:
         rows.from_grabs(now)
     except Exception:  # noqa: BLE001
         log.exception("Plex grabs not followed")
+    if copying():
+        try:
+            for r in db.query(
+                    "SELECT * FROM recordings WHERE recorded_by = ? "
+                    "AND state = 'recording' AND plex_copy_state = 'looking' "
+                    "ORDER BY id", (PLEX,)):
+                find.locate(r, _growth, now)
+        except Exception:  # noqa: BLE001
+            log.exception("Plex grab files not looked for")
 
 
 def slow_tick(now: int | None = None) -> None:
@@ -79,6 +90,15 @@ def slow_tick(now: int | None = None) -> None:
         rows.from_grabs(now)
     except Exception:  # noqa: BLE001
         log.exception("Plex grabs not followed")
+    if copying():
+        try:
+            for r in db.query(
+                    "SELECT * FROM recordings WHERE recorded_by = ? "
+                    "AND state = 'recording' AND plex_copy_state = 'looking' "
+                    "ORDER BY id", (PLEX,)):
+                find.locate(r, _growth, now)
+        except Exception:  # noqa: BLE001
+            log.exception("Plex grab files not looked for")
     try:
         _learn_places(now)
     except Exception:  # noqa: BLE001
