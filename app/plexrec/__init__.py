@@ -7,6 +7,7 @@ recorder, the handover, the library filing, the keep rules and live TV all
 filter on `recorded_by = 'couchelephant'` in their queries.
 """
 import logging
+import time
 
 from .. import db, recorder
 
@@ -62,3 +63,19 @@ def slow_tick(now: int | None = None) -> None:
     """Every minute from the outside loop."""
     if not on():
         return
+    now = int(time.time()) if now is None else now
+    try:
+        _learn_places(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex folders not learned")
+
+
+def _learn_places(now: int) -> None:
+    """Plex's folders on this machine, at start and once an hour."""
+    if now - number("plexrec_places_at") < 3600:
+        return
+    from ..plex import Plex
+    from . import places
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
+        places.learn(plex)
+    db.set_setting("plexrec_places_at", str(now))
