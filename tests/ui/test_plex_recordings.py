@@ -114,9 +114,40 @@ def test_plex_recordings_settings(page, plex_recording):
     labels = [t.strip() for t in sec.locator("label.row span").all_text_contents()]
     assert labels == [
         "Show Plex recordings in the list",
+        "Copy Plex recordings while they record",
         "Deleting a Plex recording also deletes it in Plex",
         "Look for already-finished Plex recordings",
     ]
+    assert sec.locator('label[for="plexrecmax"]').text_content().strip() == "Most copies at once"
+    max_input = sec.locator('input[name="plexrec_copies_max"]')
+    assert max_input.input_value() == "2"
+    copy_box = sec.locator('input[name="plexrec_copy"][type="checkbox"]')
+    assert copy_box.is_checked()
+
+    # Toggle copy off and raise most copies at once to 4, then save and reload.
+    copy_box.uncheck()
+    max_input.fill("4")
+    with page.expect_response(lambda r: r.url.endswith("/settings/plex-recordings")
+                              and r.request.method == "POST"):
+        sec.locator("button.primary").click()
+    sec.locator(".saved.on").wait_for()
+
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="recording"]')
+    page.click('#settabs .tab[data-tab="plex-recordings"]')
+    assert not copy_box.is_checked()
+    assert max_input.input_value() == "4"
+    assert db.get_setting("plexrec_copy") == "0"
+    assert db.get_setting("plexrec_copies_max") == "4"
+
+    # Restore defaults.
+    copy_box.check()
+    max_input.fill("2")
+    with page.expect_response(lambda r: r.url.endswith("/settings/plex-recordings")
+                              and r.request.method == "POST"):
+        sec.locator("button.primary").click()
+    sec.locator(".saved.on").wait_for()
 
     # Turn "Show Plex recordings in the list" off and save.
     sec.locator('input[name="plexrec_list"][type="checkbox"]').uncheck()

@@ -1010,9 +1010,12 @@ class Job:
                                    quick=self.quick)
         self.converter.start()
 
-    def stop_capture(self):
+    def stop_capture(self, drain: bool = True):
         if self.capture:
-            self.capture.stop()
+            try:
+                self.capture.stop(drain=drain)
+            except TypeError:
+                self.capture.stop()
             self.capture.join(timeout=20)
         # Only now may the converter treat end of file as the end.
         self.capturing = False
@@ -1587,6 +1590,22 @@ def follow_done(rec_id: int, state: str) -> None:
                       else "complete")
         _set(rec_id, state="finished", ended_at=int(time.time()),
              bytes=max(got, rec["bytes"] or 0), plex_copy_state=copy_state, error=None)
+
+
+def stop_follow(rec_id: int, copy_state: str = "no_room") -> None:
+    """Stop a running Plex follower without draining and keep the row recording."""
+    with _lock:
+        job = _jobs.pop(rec_id, None)
+        cap = job.capture if job else None
+        if job:
+            job.stop_capture(drain=False)
+            if job.converter:
+                job.converter.stop()
+        rec = get(rec_id)
+        if not rec or rec["state"] != "recording":
+            return
+        got = cap.bytes if cap else 0
+        _set(rec_id, bytes=max(got, rec["bytes"] or 0), plex_copy_state=copy_state)
 
 
 def busy(rec_id: int) -> bool:

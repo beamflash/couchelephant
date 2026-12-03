@@ -55,12 +55,8 @@ def shown(rec) -> bool:
     return on()
 
 
-def tick(now: int | None = None) -> None:
-    """Every 5 seconds from the recorder loop. Later tasks add their steps,
-    each in its own try."""
-    if not on():
-        return
-    now = int(time.time()) if now is None else now
+def _follow_step(now: int) -> None:
+    """Create rows for new grabs, assign copy slots, start and finish followers."""
     try:
         from . import rows
         rows.from_grabs(now)
@@ -68,22 +64,35 @@ def tick(now: int | None = None) -> None:
         log.exception("Plex grabs not followed")
     if copying():
         try:
+            picked = set(follow.pick_to_copy(now))
+            for r in db.query(
+                    "SELECT id, plex_copy_state FROM recordings WHERE recorded_by = ? "
+                    "AND state = 'recording' AND plex_copy_state IN ('looking', 'waiting', 'copying') "
+                    "ORDER BY id", (PLEX,)):
+                cs = r["plex_copy_state"]
+                if r["id"] not in picked:
+                    if cs == "looking" or (cs == "copying" and not recorder.busy(r["id"])):
+                        recorder._set(r["id"], plex_copy_state="waiting")
+                elif cs == "waiting":
+                    recorder._set(r["id"], plex_copy_state="looking")
             for r in db.query(
                     "SELECT * FROM recordings WHERE recorded_by = ? "
                     "AND state = 'recording' AND plex_copy_state = 'looking' "
                     "ORDER BY id", (PLEX,)):
-                find.locate(r, _growth, now)
+                if r["id"] in picked:
+                    find.locate(r, _growth, now)
         except Exception:  # noqa: BLE001
             log.exception("Plex grab files not looked for")
         try:
+            picked = set(follow.pick_to_copy(now))
             for r in db.query(
                     "SELECT * FROM recordings WHERE recorded_by = ? "
                     "AND state = 'recording' AND plex_copy_state IN ('looking', 'copying') "
                     "AND COALESCE(plex_src_path, '') != '' ORDER BY id", (PLEX,)):
-                if recorder.busy(r["id"]):
+                if r["id"] not in picked or recorder.busy(r["id"]):
                     continue
                 if os.path.exists(r["plex_src_path"]):
-                    follow.start(r, r["plex_src_path"])
+                    follow.start(r, r["plex_src_path"], now)
                 elif r["plex_copy_state"] == "copying":
                     recorder.follow_done(r["id"], "complete")
                     follow.forget(r["id"])
@@ -101,8 +110,20 @@ def tick(now: int | None = None) -> None:
             if not cap.is_alive() or follow.should_end(r, now):
                 recorder.follow_done(r["id"], getattr(cap, "state", "complete"))
                 follow.forget(r["id"])
+            elif not follow.room_ok(r, now):
+                recorder.stop_follow(r["id"], "no_room")
+                follow.forget(r["id"])
     except Exception:  # noqa: BLE001
         log.exception("Plex followers not finished")
+
+
+def tick(now: int | None = None) -> None:
+    """Every 5 seconds from the recorder loop. Later tasks add their steps,
+    each in its own try."""
+    if not on():
+        return
+    now = int(time.time()) if now is None else now
+    _follow_step(now)
 
 
 def slow_tick(now: int | None = None) -> None:
@@ -114,48 +135,7 @@ def slow_tick(now: int | None = None) -> None:
         _refresh_grabs(now)
     except Exception:  # noqa: BLE001
         log.exception("Plex schedule not refreshed")
-    try:
-        from . import rows
-        rows.from_grabs(now)
-    except Exception:  # noqa: BLE001
-        log.exception("Plex grabs not followed")
-    if copying():
-        try:
-            for r in db.query(
-                    "SELECT * FROM recordings WHERE recorded_by = ? "
-                    "AND state = 'recording' AND plex_copy_state = 'looking' "
-                    "ORDER BY id", (PLEX,)):
-                find.locate(r, _growth, now)
-        except Exception:  # noqa: BLE001
-            log.exception("Plex grab files not looked for")
-        try:
-            for r in db.query(
-                    "SELECT * FROM recordings WHERE recorded_by = ? "
-                    "AND state = 'recording' AND plex_copy_state IN ('looking', 'copying') "
-                    "AND COALESCE(plex_src_path, '') != '' ORDER BY id", (PLEX,)):
-                if recorder.busy(r["id"]):
-                    continue
-                if os.path.exists(r["plex_src_path"]):
-                    follow.start(r, r["plex_src_path"])
-                elif r["plex_copy_state"] == "copying":
-                    recorder.follow_done(r["id"], "complete")
-                    follow.forget(r["id"])
-        except Exception:  # noqa: BLE001
-            log.exception("Plex followers not started")
-    try:
-        for r in db.query(
-                "SELECT * FROM recordings WHERE recorded_by = ? "
-                "AND state = 'recording' AND plex_copy_state = 'copying' "
-                "ORDER BY id", (PLEX,)):
-            job = recorder._jobs.get(r["id"])
-            if not job or not job.capture or not job.capturing:
-                continue
-            cap = job.capture
-            if not cap.is_alive() or follow.should_end(r, now):
-                recorder.follow_done(r["id"], getattr(cap, "state", "complete"))
-                follow.forget(r["id"])
-    except Exception:  # noqa: BLE001
-        log.exception("Plex followers not finished")
+    _follow_step(now)
     try:
         _learn_places(now)
     except Exception:  # noqa: BLE001

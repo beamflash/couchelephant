@@ -400,6 +400,8 @@ def test_it_plays_while_plex_records(mode1, plex_folder_guard, monkeypatch):
     wait_json = c.get(f"/api/tv/recordings/{wait_id}").json()["recording"]
     assert wait_json["playable"] is False
     assert wait_json["note"] == "Plex is recording"
+    # Task 16 promotes waiting rows when slots are free, so retire this stub row before g-play.
+    recorder._set(wait_id, plex_copy_state="off")
 
     with plex_folder_guard(os.path.join(mode1.library, "tv")) as g:
         rec, src = _start_via_tick(mode1, g, "g-play", "9.1", "Live Play Show", now)

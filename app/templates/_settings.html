@@ -618,6 +618,21 @@
               <span>Show Plex recordings in the list</span>
             </label>
           </div>
+          <div class="field" data-find="plex recordings copy while record">
+            <label class="row">
+              <input type="hidden" name="plexrec_copy" value="0">
+              <input type="checkbox" name="plexrec_copy" value="1"
+                     {{ 'checked' if settings.plexrec_copy != '0' }}>
+              <span>Copy Plex recordings while they record</span>
+            </label>
+          </div>
+          <div class="field" data-find="plex recordings copies max limit">
+            <label for="plexrecmax">Most copies at once</label>
+            <label class="row">
+              <input id="plexrecmax" name="plexrec_copies_max" type="number" min="1" max="8"
+                     value="{{ settings.plexrec_copies_max or 2 }}" style="width:76px">
+            </label>
+          </div>
           <div class="field" data-find="plex recordings delete remove">
             <label class="row">
               <input type="hidden" name="plexrec_delete_in_plex" value="0">

@@ -543,6 +543,8 @@ def recording_json(request: Request, rec) -> dict:
                  if gone else
                  "Plex is recording. It plays here when Plex finishes."
                  if by == "plex" and state == "recording" and rec["plex_copy_state"] == "off" else
+                 "Plex is recording, can't copy: disk full"
+                 if by == "plex" and state == "recording" and rec["plex_copy_state"] == "no_room" else
                  "Plex is recording"
                  if by == "plex" and state == "recording" and rec["plex_copy_state"] == "waiting" else
                  rec["ot_note"] if rec["ot_state"] in ("in", "post") else None),

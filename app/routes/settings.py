@@ -114,6 +114,7 @@ NUMBERS = {
     "live_pause_minutes": (5, 240),
     "overtime_cap_minutes": (0, 360),
     "oneoff_keep_days": (1, 365),
+    "plexrec_copies_max": (1, 8),
 }
 # What `apply` takes. Sign-in, accounts and secrets are not here on purpose,
 # except the Plex token, which only the web form sends.
@@ -121,7 +122,7 @@ KEYS = ("plex_url", "plex_token", "timezone", "preferred_language", "dry_run",
         "recorder_shows_folder", "recorder_movies_folder",
         "recorder_shows_section", "recorder_movies_section",
         "sportsdb_key", "adskip_live", "adskip_final", "sports_overtime", "recorder_paused", "announce",
-        "plexrec_list", "plexrec_delete_in_plex", "plexrec_scan_finished",
+        "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex", "plexrec_scan_finished",
         *CHOICES, *NUMBERS)
 
 
@@ -153,7 +154,8 @@ def apply(values: dict) -> list[str]:
                 continue
         elif key in ("dry_run", "adskip_live", "adskip_final", "sports_overtime",
                      "recorder_paused", "announce",
-                     "plexrec_list", "plexrec_delete_in_plex", "plexrec_scan_finished"):
+                     "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex",
+                     "plexrec_scan_finished"):
             value = "1" if value in ("1", "true", "on") else "0"
         elif key == "plex_url":
             value = value.rstrip("/")
@@ -203,12 +205,16 @@ def settings_announce(announce_on: str = Form("0")):
 @router.post("/settings/plex-recordings")
 def settings_plex_recordings(
     plexrec_list: str = Form("0"),
+    plexrec_copy: str = Form("0"),
+    plexrec_copies_max: str | None = Form(None),
     plexrec_delete_in_plex: str = Form("0"),
     plexrec_scan_finished: str = Form("0"),
 ):
     """Settings for Plex recordings when Plex makes the recordings."""
     apply({
         "plexrec_list": plexrec_list,
+        "plexrec_copy": plexrec_copy,
+        "plexrec_copies_max": plexrec_copies_max,
         "plexrec_delete_in_plex": plexrec_delete_in_plex,
         "plexrec_scan_finished": plexrec_scan_finished,
     })
