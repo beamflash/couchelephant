@@ -311,9 +311,16 @@ _PLAYLIST_ROW = "Change playlists in Settings, Playlists."
 
 
 @router.get("/api/tv/tuners")
-def tuners_list():
-    """Every HDHomeRun box and what each tuner is doing."""
-    return JSONResponse(_tuners_out())
+def tuners_list(channels: str = ""):
+    """Every HDHomeRun box and what each tuner is doing. `channels=1` adds
+    the free count per channel, from one status read of every box."""
+    extra = {}
+    if channels == "1":
+        try:
+            extra["free_by_channel"] = tuner.free_by_channel()
+        except tuner.TunerError:
+            extra["free_by_channel"] = {}
+    return JSONResponse(_tuners_out(**extra))
 
 
 @router.post("/api/tv/tuners")

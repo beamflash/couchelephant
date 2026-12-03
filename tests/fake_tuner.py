@@ -37,6 +37,7 @@ class State:
         self.discover = True        # False: /discover.json answers 404, like some emulators
         self.status = True          # False: /status.json answers 404
         self.status_delay = 0       # seconds /status.json sleeps before it answers
+        self.status_hits = 0        # how many times /status.json was asked
 
 
 STATE = State()
@@ -93,6 +94,7 @@ class Handler(BaseHTTPRequestHandler):
                                "LineupURL": f"{st.url}/lineup.json"})
         if self.path == "/status.json" and self.state.status:
             st = self.state
+            st.status_hits += 1
             if st.status_delay:
                 time.sleep(st.status_delay)
             busy = list(st.plex_holds) + list(st.live)

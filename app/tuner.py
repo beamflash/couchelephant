@@ -236,6 +236,26 @@ def free(vcn: str | None = None, hdhr_only: bool = False) -> int:
     return sum(_free_on(b, sts[b["id"]]) for b in boxes)
 
 
+def free_by_channel() -> dict[str, int]:
+    """Free tuners for every channel in the lineup, from one status read of
+    every box: per channel, the free count on the boxes that carry it."""
+    boxes = allowed_boxes()
+    if not boxes:
+        return {}
+    sts = tunerbox.statuses(boxes)
+    free_on = {b["id"]: _free_on(b, sts[b["id"]]) for b in boxes}
+    lineups = tunerbox.lineups([b for b in boxes if not tunerbox.is_m3u(b)])
+    out: dict[str, int] = {}
+    for b in boxes:
+        rows = tunerbox.lineup(b)[0] if tunerbox.is_m3u(b) else lineups.get(b["id"], ([], False))[0]
+        for row in rows or []:
+            vcn = str(row.get("GuideNumber") or "")
+            if not vcn or refusal(row):
+                continue
+            out[vcn] = out.get(vcn, 0) + free_on[b["id"]]
+    return out
+
+
 def total() -> int:
     """Tuners across every enabled box that answered within the last hour."""
     cutoff = time.time() - 3600

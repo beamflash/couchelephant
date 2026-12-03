@@ -103,3 +103,22 @@ def test_the_report_carries_models_and_never_addresses(client, two_boxes):
     text = str(p["tuner"])
     for b in tunerbox.rows():
         assert b["address"] not in text and "127.0.0.1" not in text
+
+
+# ---------- multiview: what each channel costs ----------
+
+def test_free_by_channel_counts_only_boxes_that_carry_it(client, two_boxes):
+    a, b = two_boxes
+    a.plex_holds = ["5.1", "9.1", "41.1", "5.1"]
+    got = client.get("/api/tv/tuners", params={"channels": "1"}).json()["free_by_channel"]
+    assert got["9.1"] == 0 and got["41.1"] == 0
+    assert got["5.1"] == 2 and got["62.1"] == 2
+    assert "free_by_channel" not in client.get("/api/tv/tuners").json()
+
+
+def test_free_by_channel_is_one_status_read(client, two_boxes):
+    a, b = two_boxes
+    tunerbox.reset_cache()
+    a.status_hits = b.status_hits = 0
+    tuner.free_by_channel()
+    assert (a.status_hits, b.status_hits) == (1, 1)
