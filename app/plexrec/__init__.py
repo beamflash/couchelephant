@@ -57,6 +57,12 @@ def tick(now: int | None = None) -> None:
     each in its own try."""
     if not on():
         return
+    now = int(time.time()) if now is None else now
+    try:
+        from . import rows
+        rows.from_grabs(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex grabs not followed")
 
 
 def slow_tick(now: int | None = None) -> None:
@@ -64,6 +70,15 @@ def slow_tick(now: int | None = None) -> None:
     if not on():
         return
     now = int(time.time()) if now is None else now
+    try:
+        _refresh_grabs(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex schedule not refreshed")
+    try:
+        from . import rows
+        rows.from_grabs(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex grabs not followed")
     try:
         _learn_places(now)
     except Exception:  # noqa: BLE001
@@ -80,6 +95,13 @@ def slow_tick(now: int | None = None) -> None:
         _check_gone(now)
     except Exception:  # noqa: BLE001
         log.exception("Plex deletes not looked for")
+
+
+def _refresh_grabs(now: int) -> None:
+    from .. import sync
+    from ..plex import Plex
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
+        sync.refresh_grabs(plex)
 
 
 def _read_positions(now: int) -> None:

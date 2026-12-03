@@ -12,9 +12,9 @@ import uuid
 
 import httpx
 
-from .. import db, ondemand, recorder
+from .. import db, ondemand, passes, recart, recorder, sync
 from ..plex import Plex, PlexError
-from . import PLEX, flag, places
+from . import PLEX, copying, flag, on, places
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +115,34 @@ def _section_ready(section: dict) -> bool:
     return bool(locs) and all(x.get("local") for x in locs)
 
 
+def _in_grab_dir(plex_path: str) -> bool:
+    return "/.grab/" in plex_path.replace("\\", "/")
+
+
+def _note_inprogress_item(item: dict, rk: str) -> bool:
+    """Attach rk to an active recording row (or hide it when its grab is hidden).
+    Returns True if this item belongs to an in-progress grab and must not get a
+    separate finished row yet."""
+    guid = item.get("guid")
+    in_grab = _in_grab_dir(_item_path(item))
+    if guid:
+        for r in db.query(
+                "SELECT id, plex_rating_key FROM recordings "
+                "WHERE recorded_by = 'plex' AND state = 'recording' AND program_guid = ?",
+                (guid,)):
+            if not r["plex_rating_key"]:
+                recorder._set(r["id"], plex_rating_key=rk)
+            if in_grab:
+                return True
+        for g in db.query(
+                "SELECT id FROM plex_grabs WHERE status = 'inprogress' AND guid = ?",
+                (guid,)):
+            if db.one("SELECT 1 FROM plex_hidden WHERE key = ?", (f"grab:{g['id']}",)):
+                _hide(_hidden_key(rk))
+                return True
+    return in_grab
+
+
 def scan_finished(plex, now: int) -> int:
     """Rows for the finished DVR recordings Plex has that are not rows yet.
     Newest first, a page at a time, stopping at what the last scan saw.
@@ -144,6 +172,8 @@ def scan_finished(plex, now: int) -> int:
                 newest = max(newest, added)
                 rk = str(item.get("ratingKey") or "")
                 if not rk or not is_dvr_item(item):
+                    continue
+                if _note_inprogress_item(item, rk):
                     continue
                 path = places.to_local(_item_path(item))
                 if (db.one("SELECT 1 FROM plex_hidden WHERE key = ?", (_hidden_key(rk),))
@@ -192,6 +222,92 @@ def read_positions(plex, now: int) -> int:
         recorder._set(r["id"], **cols)
         changed += len(cols) > 1
     return changed
+
+
+def _has_ce_row(vcn: str | None, begins_at: int | None) -> bool:
+    """A CouchElephant recording already covers this channel and start time."""
+    if not vcn or begins_at is None:
+        return False
+    return bool(db.one(
+        "SELECT 1 FROM recordings WHERE kind = 'recording' "
+        "AND recorded_by = 'couchelephant' AND channel_vcn = ? AND begins_at = ?",
+        (vcn, begins_at)))
+
+
+def from_grabs(now: int) -> list[int]:
+    """Make one row per in-progress Plex grab not already followed or hidden.
+    Returns the new row ids."""
+    if not on():
+        return []
+    made: list[int] = []
+    copy_state = "looking" if copying() else "off"
+    for g in db.query("SELECT * FROM plex_grabs WHERE status = 'inprogress' ORDER BY begins_at, id"):
+        gid = g["id"]
+        if (db.one("SELECT 1 FROM plex_hidden WHERE key = ?", (f"grab:{gid}",))
+                or db.one("SELECT 1 FROM recordings WHERE plex_grab_id = ?", (gid,))
+                or _has_ce_row(g["channel_vcn"], g["begins_at"])):
+            continue
+        sub = (db.one("SELECT target_section, settings FROM plex_subscriptions WHERE key = ?",
+                      (g["subscription"],)) if g["subscription"] else None)
+        prefs = db.unjs(sub["settings"]) if sub and sub["settings"] else {}
+        lead, trail = passes.padding(prefs or {})
+        guid = g["guid"]
+        prog = (db.one(
+            "SELECT title, grandparent_title, type, season, episode, year, section, "
+            "summary, art, thumb, content_rating, teams, genres "
+            "FROM programs WHERE guid = ?", (guid,)) if guid else None)
+        ch = (db.one("SELECT title FROM channels WHERE vcn = ?", (g["channel_vcn"],))
+              if g["channel_vcn"] else None)
+        title = g["title"] or (prog["title"] if prog else None) or ""
+        show = (g["parent_title"] or (prog["grandparent_title"] if prog else None)
+                or title)
+        begins = g["begins_at"]
+        ends = g["ends_at"]
+        cols = {
+            "uid": uuid.uuid4().hex, "kind": "recording", "state": "recording",
+            "recorded_by": PLEX, "source": "plex",
+            "plex_grab_id": gid,
+            "plex_section": (sub["target_section"] or None) if sub else None,
+            "plex_copy_state": copy_state,
+            "plex_rating_key": sync._grab_rating_keys.get(gid),
+            "program_guid": guid, "title": title, "show_title": show,
+            "ptype": prog["type"] if prog else None,
+            "season": prog["season"] if prog else None,
+            "episode": prog["episode"] if prog else None,
+            "year": prog["year"] if prog else None,
+            "section": prog["section"] if prog else None,
+            "summary": prog["summary"] if prog else None,
+            "art": (recart._public(prog["art"]) or None) if prog else None,
+            "thumb": (recart._public(prog["thumb"]) or None) if prog else None,
+            "content_rating": (prog["content_rating"] or None) if prog else None,
+            "teams": (prog["teams"] if prog and prog["teams"] not in (None, "", "[]") else None),
+            "genres": (prog["genres"] if prog and prog["genres"] not in (None, "", "[]") else None),
+            "channel_vcn": g["channel_vcn"],
+            "channel_title": ch["title"] if ch else None,
+            "begins_at": begins, "ends_at": ends,
+            "starts_at": (begins - (lead or 0) * 60) if begins is not None else None,
+            "stops_at": (ends + (trail or 0) * 60) if ends is not None else None,
+            "started_at": now, "created_at": now, "updated_at": now,
+        }
+        names = ", ".join(cols)
+        with db.tx() as c:
+            cur = c.execute(f"INSERT INTO recordings ({names}) VALUES "
+                            f"({', '.join('?' * len(cols))})", list(cols.values()))
+        made.append(cur.lastrowid)
+    return made
+
+
+def grab_end(rec, now: int) -> str | None:
+    """How an in-progress Plex grab ended: 'complete', 'canceled', or None."""
+    gid = rec["plex_grab_id"]
+    g = db.one("SELECT status FROM plex_grabs WHERE id = ?", (gid,)) if gid else None
+    if ((g and g["status"] == "complete") or rec["plex_final_path"]
+            or (g is None and rec["plex_rating_key"])):
+        return "complete"
+    before_end = rec["ends_at"] is not None and now < rec["ends_at"]
+    if before_end and (g is None or g["status"] == "error"):
+        return "canceled"
+    return None
 
 
 def in_progress(rec) -> bool:

@@ -596,6 +596,8 @@ def _plex_now(request, now):
         if db.one("SELECT 1 FROM recordings WHERE plex_grab_id = ? AND recorded_by = 'plex'",
                   (g["id"],)):
             continue                    # it has a card of its own
+        if db.one("SELECT 1 FROM plex_hidden WHERE key = ?", (f"grab:{g['id']}",)):
+            continue
         ours = db.one("SELECT 1 FROM recordings WHERE channel_vcn = ? AND begins_at = ? "
                       "AND kind = 'recording' AND recorded_by = 'couchelephant'", (g["channel_vcn"], g["begins_at"]))
         if ours:

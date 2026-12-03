@@ -1293,6 +1293,67 @@ def _prune(c, table, key_col, seen, only=""):
     c.execute("DELETE FROM seen_keys")
 
 
+_grab_rating_keys: dict[str, str] = {}
+
+
+def refresh_grabs(plex: Plex) -> int:
+    """Mirror Plex's scheduled and in-progress grabs. Returns grabs seen."""
+    now = _now()
+    ops = plex.scheduled()
+    seen_grabs = set()
+    rkeys: dict[str, str] = {}
+    with db.tx() as c:
+        for op in ops:
+            meta = op.get("Metadata") or op.get("Video") or {}
+            media = meta.get("Media")
+            if isinstance(media, dict):
+                media = [media]
+            # Plex returns mediaIndex as a string on some payloads and an int on
+            # others, so coerce before using it as an index.
+            idx = _int_or_none(op.get("mediaIndex")) or 0
+            pool = media or [{}]
+            chosen = pool[idx] if 0 <= idx < len(pool) else pool[0]
+            part = chosen.get("Part")
+            if isinstance(part, dict):
+                part = [part]
+            part_file = (part[0].get("file") if part else None) or None
+            grab_id = op.get("id") or f"{meta.get('guid')}#{idx}"
+            seen_grabs.add(grab_id)
+            c.execute(
+                """INSERT INTO plex_grabs (id, subscription, status, title, parent_title,
+                                           channel_vcn, begins_at, ends_at, guid, part_file,
+                                           updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET status=excluded.status,
+                     title=COALESCE(excluded.title, plex_grabs.title),
+                     parent_title=COALESCE(excluded.parent_title, plex_grabs.parent_title),
+                     channel_vcn=excluded.channel_vcn, begins_at=excluded.begins_at,
+                     ends_at=excluded.ends_at,
+                     guid=COALESCE(excluded.guid, plex_grabs.guid),
+                     part_file=COALESCE(excluded.part_file, plex_grabs.part_file),
+                     updated_at=excluded.updated_at""",
+                (grab_id,
+                 str(op.get("mediaSubscriptionID") or ""), op.get("status"),
+                 meta.get("title"), meta.get("grandparentTitle"),
+                 chosen.get("channelVcn"),
+                 int(chosen.get("beginsAt") or 0) or None,
+                 int(chosen.get("endsAt") or 0) or None,
+                 meta.get("guid") or None, part_file, now),
+            )
+            rk = meta.get("ratingKey")
+            if rk:
+                rkeys[str(grab_id)] = str(rk)
+                c.execute(
+                    "UPDATE recordings SET plex_rating_key = ? "
+                    "WHERE plex_grab_id = ? AND recorded_by = 'plex' "
+                    "AND (plex_rating_key IS NULL OR plex_rating_key = '')",
+                    (str(rk), str(grab_id)))
+        _prune(c, "plex_grabs", "id", seen_grabs)
+    _grab_rating_keys.clear()
+    _grab_rating_keys.update(rkeys)
+    return len(seen_grabs)
+
+
 def sync_recordings(plex: Plex) -> int:
     """Mirror Plex's subscriptions and scheduled grabs.
 
@@ -1306,7 +1367,7 @@ def sync_recordings(plex: Plex) -> int:
     # one second keep every row the first one wrote. A subscription this app
     # has just canceled then survives in our copy, and `already_handled` reads
     # it as a live booking and leaves the game unrecorded.
-    seen_subs, seen_grabs = set(), set()
+    seen_subs = set()
     # our_grabs holds the subscription key of everything a pass booked.
     ours = {r["subscription"] for r in db.query(
         "SELECT DISTINCT subscription FROM our_grabs WHERE subscription IS NOT NULL")}
@@ -1340,39 +1401,14 @@ def sync_recordings(plex: Plex) -> int:
             )
         _prune(c, "plex_subscriptions", "key", seen_subs)
 
-        for op in plex.scheduled():
-            meta = op.get("Metadata") or op.get("Video") or {}
-            media = meta.get("Media")
-            if isinstance(media, dict):
-                media = [media]
-            # Plex returns mediaIndex as a string on some payloads and an int on
-            # others, so coerce before using it as an index.
-            idx = _int_or_none(op.get("mediaIndex")) or 0
-            pool = media or [{}]
-            chosen = pool[idx] if 0 <= idx < len(pool) else pool[0]
-            grab_id = op.get("id") or f"{meta.get('guid')}#{idx}"
-            seen_grabs.add(grab_id)
-            c.execute(
-                """INSERT INTO plex_grabs (id, subscription, status, title, parent_title,
-                                           channel_vcn, begins_at, ends_at, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?)
-                   ON CONFLICT(id) DO UPDATE SET status=excluded.status,
-                     channel_vcn=excluded.channel_vcn, begins_at=excluded.begins_at,
-                     ends_at=excluded.ends_at, updated_at=excluded.updated_at""",
-                (grab_id,
-                 str(op.get("mediaSubscriptionID") or ""), op.get("status"),
-                 meta.get("title"), meta.get("grandparentTitle"),
-                 chosen.get("channelVcn"),
-                 int(chosen.get("beginsAt") or 0) or None,
-                 int(chosen.get("endsAt") or 0) or None, now),
-            )
-        _prune(c, "plex_grabs", "id", seen_grabs)
+    refresh_grabs(plex)
 
-        # Attribution. Matching on the pass_actions subscription key alone
-        # missed every recording, because the key Plex mints on create was
-        # never captured. our_grabs is the reliable record: it holds the exact
-        # channel and start time we asked for, and that pair identifies one
-        # broadcast.
+    # Attribution. Matching on the pass_actions subscription key alone
+    # missed every recording, because the key Plex mints on create was
+    # never captured. our_grabs is the reliable record: it holds the exact
+    # channel and start time we asked for, and that pair identifies one
+    # broadcast.
+    with db.tx() as c:
         c.execute(
             """UPDATE plex_subscriptions SET owned_by_us = 1 WHERE key IN (
                    SELECT g.subscription FROM plex_grabs g
