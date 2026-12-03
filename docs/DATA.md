@@ -216,6 +216,34 @@ New columns on existing tables:
 | `recordings.watched_through_at` | When a recording was watched to the end |
 | `passes.keep`, `keep_n` | The keep rule: `all`, `last_n` or `days_after_watched`, and N |
 
+## Plex recordings (Mode 1)
+
+When Plex makes the recordings (Mode 1), followed Plex rows share the
+`recordings` table (`recorded_by = 'plex'`) alongside a small hide table. Like
+the guide cache, these rows and `plex_hidden` are local runtime state rather
+than exported or replicated by the two-way backing store. The seven Mode 1
+settings (`plexrec_*`) are stored in `settings`.
+
+| Table | What it holds |
+| --- | --- |
+| `plex_hidden` | Plex grabs (`grab:<id>`) and library items (`item:<ratingKey>`) removed from CouchElephant while leaving them in Plex (`key`, `hidden_at`) |
+
+New columns added for Plex recordings:
+
+| Column | Meaning |
+| --- | --- |
+| `recordings.recorded_by` | `'couchelephant'` (default) or `'plex'` |
+| `recordings.plex_grab_id`, `plex_section` | The Plex grab id and library section key |
+| `recordings.plex_src_path`, `plex_copy_state` | Path of the growing `.grab` file and copy state (`looking`, `waiting`, `copying`, `complete`, `no_room`, `incomplete`, `off`) |
+| `recordings.plex_final_path`, `plex_final_stat` | Local path to Plex's saved library file and its last observed `{size, mtime, since}` JSON |
+| `recordings.plex_map`, `plex_switch_state`, `plex_switched_at` | Sound-alignment segment map JSON, switch state (`mapping`, `ready`, `held`), and switch timestamp |
+| `recordings.plex_map_tries`, `plex_map_next_at` | Retry count and next retry timestamp when a map is held |
+| `recordings.plex_seen_at`, `plex_pos_read_at` | When the grab was first seen, and when Plex's `viewOffset` was last read |
+| `recordings.plex_gone`, `plex_gone_at` | `'deleted'` or `'canceled'` and when Plex removed or canceled it |
+| `recordings.plex_cut_uid` | Separate uid used to serve **Plex's cut version** on held rows without mixing segments or resume state |
+| `recordings.source_epoch` | Increments when a row switches to Plex's final file or updates after a late rewrite; carried in playlist URLs (`?e=`) and `/position` updates |
+| `plex_grabs.guid`, `part_file` | Program guid and in-progress `Part.file` reported by Plex, used to match `.grab` files and final items |
+
 ## What is not covered
 
 Recordings themselves. Those are files in your recordings folder or your Plex

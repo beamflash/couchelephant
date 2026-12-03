@@ -284,10 +284,56 @@ What it does not do:
   book. Record the same station on its ordinary channel number.
 - It does not record one broadcast twice. A broadcast Plex already has is
   refused until that booking is canceled.
-- A recording Plex is making is listed on the Home tab for information
-  only, as "Cannot play while Plex is recording". Plex writes it into a hidden
-  folder and moves it when it ends, and CouchElephant will not read a file
-  Plex is still writing.
+- When Plex makes the recordings (Mode 1), CouchElephant never writes to or
+  streams from Plex's server; see [When Plex makes the recording (Mode 1)](#when-plex-makes-the-recording-mode-1)
+  below. In Mode 2 (CouchElephant records), if Plex still holds recording
+  rules of its own, CouchElephant raises a notice so games are not recorded
+  twice.
+
+### When Plex makes the recording (Mode 1)
+
+If Plex is connected and **Who makes a new recording** is **Plex** (and a
+recordings folder exists), CouchElephant lists and plays Plex's DVR
+recordings alongside its own while keeping Plex's library and `.grab` folders
+strictly read-only.
+
+- **Discovery and read-only copy.** Every `inprogress` Plex grab becomes a
+  `recordings` row (`recorded_by = 'plex'`). CouchElephant locates the growing
+  `.ts` / MPEG-TS file inside `.grab` by `part_file`, start time, MPEG-TS
+  program/provider metadata and byte rate, then tails it read-only (`O_RDONLY`,
+  share-delete on Windows, re-opened per tick on network mounts) into
+  `{recordings}/{uid}/broadcast.ts`. Playback from the start, scrubbing, and
+  live ad skipping work identically to CouchElephant's own recordings. An
+  hourly scan also picks up already-finished Plex DVR items.
+- **Disk guard and copy cap.** Plex's own recording and CouchElephant's own
+  running recordings always come first. Before and during a copy, free disk
+  space is checked against the remaining broadcast (counted twice when both
+  volumes share a disk). If space is short, the copy stops first (`no_room`)
+  and raises a notice; Plex's recording is unaffected. At most
+  `plexrec_copies_max` (default 2) copies run at once.
+- **Sound map.** Once Plex's final file in the library stays unchanged for
+  120 seconds, CouchElephant compares its first and last megabytes against the
+  copy. If they match, it switches immediately with offset `0`. Otherwise a
+  background worker (`audiomap.py`) decodes 11,025 Hz mono PCM, builds
+  chromaprint `fpcalc` fingerprints, matches 8-second windows in numpy, refines
+  cut points and offsets with 8 kHz PCM cross-correlation, and checks quality
+  gates (at least 95% covered, no gap over 30 s, duration within 1 s, at most
+  40% removed).
+- **Live switch and re-check.** On a trusted map, ad breaks are shifted into
+  the final file's timeline (plus a final comskip scan queued on the final
+  file), `source_epoch` increments, and the row flips to `in_plex`. Any active
+  viewer receives a `switch` reply on its next `/position` post, reloads at the
+  mapped scene (or just after a removed commercial break), and sees a brief
+  edge banner. Switched rows are re-checked for 24 hours for late Plex edits.
+  If a map is untrusted, the row stays `held` on its copy, raises a notice,
+  retries at 1 hour and 24 hours, and offers **Plex's cut version** separately.
+- **Positions, cleanup, and deletes.** Once on Plex's final file, watch
+  positions sync both ways (5-second threshold, reading Plex `viewOffset` at
+  most once an hour). Copies are removed after `plexrec_copy_idle_minutes`
+  (default 10), or after the 24-hour re-check window when Plex commercial
+  removal is enabled. Deleting in CouchElephant follows
+  `plexrec_delete_in_plex` (default on, deleting via Plex's API; off removes
+  only CouchElephant's copy and hides the key in `plex_hidden`).
 
 Padding comes from Plex's own start and end settings when the recording or
 pass carries them, and from the two padding settings under **CouchElephant DVR**

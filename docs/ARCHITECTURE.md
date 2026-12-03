@@ -42,6 +42,7 @@ readable by whoever inherits it.
 | `app/demo.py` | Demo mode: the public copy an App Store reviewer signs in to |
 | `app/recorder.py` | **CouchElephant DVR**, the recorder of our own: the capture, the copy you watch, the state of each recording, and the loop that starts and stops them |
 | `app/handover.py` | Giving a finished recording to Plex: the name, the copy, the scan, the resume point |
+| `app/plexrec/` | **Following Plex DVR recordings** when Plex makes the recordings (Mode 1), strictly read-only toward Plex folders: `places.py` (local folder map), `rows.py` (sync finished, positions, delete), `find.py` (`.grab` discovery), `follow.py` (read-only copy and disk guard), `audiomap.py` (`fpcalc` and PCM alignment), `switch.py` (120 s settle, live switch, 24 h re-check), `tidy.py` (copy cleanup), `notices.py` (notices and report counts) |
 | `app/folders.py` | Whether the Plex folders can be written: the daily scan, the check at booking and at the start, the one notice and the fix to copy |
 | `app/teamcat.py` | The shipped team catalog, and matching a Plex team to it |
 | `app/filters.py` | The guide's filter tokens |
@@ -119,6 +120,57 @@ The suite runs all of it against `tests/fake_tuner.py`, an HDHomeRun over real
 HTTP, and `tests/fake_ffmpeg.py`, which keeps the one promise the recorder
 relies on: grow a playlist while stdin is open, close it when stdin closes.
 
+### Plex recordings (`app/plexrec/`)
+
+When Plex is connected and **Who makes a new recording** is **Plex** (Mode 1,
+`plexrec.mode() == 1`), `app/plexrec/` lets CouchElephant list and play Plex
+DVR recordings alongside its own, without ever writing to Plex's folders. In
+Mode 2 (CouchElephant records), it stays off and raises only `plex_dvr_rules`
+if Plex still holds its own recording subscriptions. In Mode 3 (no Plex), none
+of it runs.
+
+The core design constraint is **strictly read-only access to Plex folders**:
+nothing in `app/plexrec/` creates, renames, moves, deletes, or locks any file
+inside a Plex library or `.grab` folder. Plex API calls are reads plus
+`set_position` (after switching to the final file) and `delete_item` (only when
+a user explicitly deletes a recording through Plex). CouchElephant never streams
+video from Plex.
+
+- **Isolation via `recorded_by`.** Plex recordings are rows in `recordings`
+  with `recorded_by = 'plex'` (CouchElephant's own rows use `'couchelephant'`).
+  Every CouchElephant DVR path (`recorder`, `handover`, `library`, `overtime`,
+  `tv` live join, booking overlap queries) filters on
+  `recorded_by = 'couchelephant'` so a Plex row never acquires a tuner, never
+  hands over to Plex, and never has `os.remove` called on `plex_path`.
+- **Folder map (`places.py`).** Maps each Plex library `Location` to a local
+  directory by the longest matching path tail under the library mount (never
+  guessing when two tails match), and verifies read access (`os.listdir`).
+- **Grab discovery and read-only copy (`rows.py`, `find.py`, `follow.py`).**
+  `plexrec.tick()` (5 s) and `plexrec.slow_tick()` (60 s) turn `inprogress`
+  grabs into `recordings` rows, discover growing `.ts` / MPEG-TS files under
+  `.grab` by `part_file`, start time, MPEG-TS metadata and byte rate, and tail
+  them read-only (`O_RDONLY`, share-delete on Windows, re-open per tick on
+  network mounts) into `{recordings}/{uid}/broadcast.ts`. `follow.room_ok`
+  checks free disk space before and during copies so Plex's recording and
+  CouchElephant's recordings always come first.
+- **Sound alignment and live switch (`audiomap.py`, `switch.py`).** Once
+  Plex's final library file stays unchanged for 120 seconds, `switch.settle`
+  switches directly if the first and last megabytes match the copy, or queues
+  `switch.Mapper` to align the copy and final file using chromaprint `fpcalc`
+  fingerprints, numpy Hamming matching, and 8 kHz PCM cross-correlation. Trusted
+  maps shift ad breaks, bump `source_epoch`, flip `state` to `'in_plex'`, and
+  deliver a `switch` payload to active viewers on their next `/position` post;
+  untrusted maps hold the copy (`plex_switch_state = 'held'`) and expose
+  `cut_playlist` for **Plex's cut version**. Switched rows are re-checked for
+  24 hours for late Plex rewrites or commercial removal.
+- **Cleanup and notices (`tidy.py`, `notices.py`).** `tidy` removes copies
+  after `plexrec_copy_idle_minutes` (or after the 24-hour re-check window when
+  Plex commercial removal is enabled), cleans held rows after 14 days or when
+  **Plex's cut version** is played, keeps canceled grabs for
+  `plexrec_cancel_keep_hours`, removes orphan folders daily, and stops copies
+  cleanly if the server leaves Mode 1. `notices.sweep` manages the six
+  `plexrec_*` notices and lifetime `plexrec_counts` for issue reports.
+
 ## The database
 
 Two files, on purpose. The guide cache can be rebuilt from its sources at any time;
@@ -138,7 +190,8 @@ take the other with it.
 | `pass_actions` | Every decision a pass made, including the ones it declined. Trimmed to 60 days |
 | `our_grabs` | Broadcasts we booked, and what booked them. Trimmed to 60 days |
 | `favorite_channels` | The channels starred for the whole house |
-| `recordings` | Every recording CouchElephant's recorder made or is making |
+| `recordings` | Every recording CouchElephant's recorder made or is making, plus followed Plex DVR recordings (`recorded_by = 'plex'`) |
+| `plex_hidden` | Plex grabs or library items removed only from CouchElephant so scans do not recreate them |
 | `ad_breaks` | Where the ads are in a recording |
 | `tv_devices` | Paired phones and televisions, with their hashed keys |
 | `tuner_boxes` | HDHomeRun boxes and emulators, and one row for each playlist |

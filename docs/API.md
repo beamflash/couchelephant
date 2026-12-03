@@ -129,7 +129,7 @@ Recorded list.
 | `GET /api/tv/recordings/{id}` | One recording. Asking also has its viewing copy made again if it was tidied away |
 | `GET /api/tv/recordings/{id}/breaks` | Where the ads are, for a Skip button. Ask again every half minute while `growing` is true |
 | `GET /api/tv/recordings/{id}/now` | The guide program on screen at `seconds` into a recording or a live channel |
-| `POST /api/tv/recordings/{id}/position` | `seconds`. Where the player is. This is also the "somebody is watching" signal that holds back the move to Plex |
+| `POST /api/tv/recordings/{id}/position` | `seconds`. Where the player is. Also the "somebody is watching" signal that holds back the move to Plex. Optional `epoch` form field (defaults to `-1`): for Plex rows, maps `seconds` from that epoch to the current one and returns `{"ok": true, "switch": {"epoch": n, "position": q, "removed_break": bool, "banner": "..."}}` when a newer epoch is active. Sending `cut=1` or `uid=<cut_uid>` marks a held cut version as played without storing a resume position |
 | `POST /api/tv/live/{vcn}` | Watch a channel now. Joins a recording of that channel if there is one, so no second tuner is used |
 | `POST /api/tv/live/{id}/stop` | The player closed. Gives the tuner back at once |
 | `POST /api/tv/live/{id}/keepalive` | Still watching. Live viewing nobody keeps alive is closed after a minute and its tuner given back |
@@ -157,22 +157,37 @@ Recorded list.
 | `POST /api/tv/passes/lost/{lost_id}/follow` | Follow the series again with default settings and give it those bookings. `409` for a lost team pass, which cannot be rebuilt from its games |
 | `POST /api/tv/record/move` | Hand one booked broadcast to the other recorder. `airing_id`, `recorder` |
 | `POST /api/tv/recordings/{id}/retry` | Give a finished recording to Plex again now, instead of waiting for the automatic try. Answers `outcome` and a `message`: `started`, `queued` (another is being copied first), `copying` (already is), `converting` (the viewing copy is still being made) or `watched` (somebody watched it a moment ago). `409` unless it is finished or moving. `GET /api/tv/recordings` gives such a row `handover_error` (the reason, in words) and `retry_in` (seconds to the automatic try) |
-| `POST /api/tv/recordings/{id}/delete` | Delete for good, from Plex too. `403` unless this television's Allow delete is on |
+| `POST /api/tv/recordings/{id}/delete` | Delete for good, from Plex too. `403` unless this television's Allow delete is on. Optional `in_plex` form field (`"1"` or `"0"`): on a Plex recording, overrides the `plexrec_delete_in_plex` setting; omitted follows the setting |
 | `POST /api/tv/devices/{id}/settings` | Administrators. `allow_delete` for one television |
-| `GET /hls/{uid}/index.m3u8` | The viewing copy, as an HLS playlist. `?start=0` marks it to open at its first second, which is how a player starts a recording that is still growing from the beginning |
-| `GET /hls/{uid}/master.m3u8` | The same, as a master playlist |
-| `GET /hls/{uid}/seg00000.ts` ... | Its segments |
+| `GET /hls/{uid}/index.m3u8` | The viewing copy, as an HLS playlist. `?start=0` marks it to open at its first second, which is how a player starts a recording that is still growing from the beginning. `?e=<epoch>` checks `source_epoch` on Plex rows (or rows with `source_epoch > 0`) and returns `404` on mismatch |
+| `GET /hls/{uid}/master.m3u8` | The same, as a master playlist (carries `?e=<epoch>` when present) |
+| `GET /hls/{uid}/seg00000.ts` ... | Its segments (inherit `?e=<epoch>` from the playlist) |
 | `GET /api/recorder/library-suggest` | TV and Movies folders read from the Plex libraries, each with `writable` and `why`. Administrators only. Nothing is saved |
 | `GET /api/recorder/status` | What the CouchElephant DVR settings show: can it run, the tuner, the library folders and Plex libraries to choose from |
 | `POST /settings/recorder` | Save the CouchElephant DVR settings |
+| `POST /settings/plex-recordings` | Save Mode 1 Plex recordings settings (`plexrec_list`, `plexrec_copy`, `plexrec_copies_max`, `plexrec_delete_in_plex`, `plexrec_copy_idle_minutes`, `plexrec_cancel_keep_hours`, `plexrec_scan_finished`) |
 
 With sign-in on, a paired client sends `Authorization: Bearer <key>`. The key
 opens `/api/tv/` (not the device list), `/hls/` and `/logo/`, and nothing
 else. It is stored hashed.
 
-A recording in these lists has `recorded_by`. One Plex is making has
-`"recorded_by": "plex"`, `"playable": false` and a `note`, and an id that is
-not a number.
+Each recording object in `/api/tv/home`, `/api/tv/recordings` and
+`/api/tv/recordings/{id}` includes:
+
+- `recorded_by`: `"couchelephant"` or `"plex"`.
+- `locked`: `true` when a Plex recording's file is not in a readable local
+  folder (`playable` is `false` and `note` explains why).
+- `delete_confirm` and `delete_in_plex_too`: confirmation text for the delete
+  prompt and, when `plexrec_delete_in_plex` is off on a finished Plex
+  recording, the label `"Delete in Plex too"` for the secondary delete action.
+- `end_note`: `"This recording was deleted in Plex."` or
+  `"Plex canceled this recording."` when Plex removed or canceled a row while a
+  viewer was watching, else `null`.
+- `cut_playlist`: HLS master URL (`?start=0`) for **Plex's cut version** when a
+  sound map is `held`, else `null`.
+- `epoch`: integer `source_epoch` (starts at `0`, increments when switching to
+  Plex's final file or after a late rewrite). When `recorded_by == "plex"` or
+  `epoch > 0`, `playlist` carries `?e=<epoch>`.
 
 ## Rules and passes
 
