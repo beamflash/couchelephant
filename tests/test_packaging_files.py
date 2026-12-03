@@ -50,3 +50,76 @@ def test_a_tag_push_publishes_the_release_and_only_a_manual_run_drafts():
     line = next(x for x in text.splitlines() if x.strip().startswith("DRAFT:"))
     assert "&& ''" not in line
     assert "github.event_name != 'push' && '--draft' || ''" in line
+
+
+def test_fpcalc_is_in_every_tools_entry_with_a_license():
+    import json
+    tools = json.loads((ROOT / "packaging" / "tools.json").read_text())
+    platforms = {k: v for k, v in tools.items() if not k.startswith("_")}
+    assert platforms
+    for plat, entry in platforms.items():
+        wanted = "fpcalc.exe" if plat.startswith("windows-") else "fpcalc"
+        picked = [out for item in entry["downloads"] for out in item["pick"].values()]
+        assert wanted in picked, f"{plat} missing {wanted}"
+        for item in entry["downloads"]:
+            assert item["url"].startswith("https://")
+            assert len(item["sha256"]) == 64
+
+    for spec in ("packaging/couchelephant.spec", "packaging/macos/menubar.spec"):
+        assert '"fpcalc"' in (ROOT / spec).read_text(), spec
+
+    lic = ROOT / "packaging" / "licenses" / "LICENSE-chromaprint.txt"
+    assert lic.is_file() and lic.stat().st_size > 100
+    third_party = (ROOT / "THIRD_PARTY.md").read_text()
+    assert "fpcalc" in third_party and "LICENSE-chromaprint.txt" in third_party
+
+    for df in ("Dockerfile", "Dockerfile.test"):
+        assert "libchromaprint-tools" in (ROOT / df).read_text(), df
+
+    assert any(ln.startswith("numpy==") for ln in (ROOT / "requirements.txt").read_text().splitlines())
+
+
+def test_smoke_checks_fpcalc(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("smoke", ROOT / "packaging" / "smoke.py")
+    smoke = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(smoke)
+
+    smoke_src = (ROOT / "packaging" / "smoke.py").read_text()
+    assert "_check_fpcalc(" in smoke_src
+    assert "COUCHELEPHANT_FPCALC" in smoke_src
+
+    import pytest
+    with pytest.raises(SystemExit):
+        smoke._check_fpcalc(tmp_path / "missing-fpcalc")
+
+    ok = tmp_path / "fpcalc-ok"
+    ok.write_text("#!/bin/sh\necho 'fpcalc version 1.5.1'\n")
+    ok.chmod(0o755)
+    smoke._check_fpcalc(ok)
+
+    bad = tmp_path / "fpcalc-bad"
+    bad.write_text("#!/bin/sh\necho 'missing lib' >&2\nexit 127\n")
+    bad.chmod(0o755)
+    with pytest.raises(SystemExit):
+        smoke._check_fpcalc(bad)
+
+
+def test_paths_tool_resolves_fpcalc(monkeypatch, tmp_path):
+    import os
+
+    from app import paths
+
+    monkeypatch.setenv("COUCHELEPHANT_FPCALC", "/custom/fpcalc")
+    assert paths.tool("fpcalc") == "/custom/fpcalc"
+    monkeypatch.delenv("COUCHELEPHANT_FPCALC")
+
+    (tmp_path / "bin").mkdir()
+    exe = tmp_path / "bin" / ("fpcalc.exe" if os.name == "nt" else "fpcalc")
+    exe.write_text("")
+    exe.chmod(0o755)
+    monkeypatch.setattr(paths, "_bundle_root", lambda: tmp_path)
+    assert paths.tool("fpcalc") == str(exe)
+
+    monkeypatch.setattr(paths, "_bundle_root", lambda: None)
+    assert paths.tool("fpcalc") == "fpcalc"

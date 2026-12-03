@@ -87,11 +87,11 @@ The source for the exact build is at the commit above.
 
 ## Programs bundled in the installers
 
-The Windows, macOS and Linux installers carry three programs, each run as a
+The Windows, macOS and Linux installers carry four programs, each run as a
 separate process (CouchElephant does not link to them). The exact builds are
 pinned by URL and SHA-256 in `packaging/tools.json`. Their licenses sit in the
-install folder's `bin/` as `LICENSE-ffmpeg.txt` and `LICENSE-comskip.txt`
-(copies are kept in `packaging/licenses/`).
+install folder's `bin/` as `LICENSE-ffmpeg.txt`, `LICENSE-comskip.txt` and
+`LICENSE-chromaprint.txt` (copies are kept in `packaging/licenses/`).
 
 - **ffmpeg and ffprobe**, FFmpeg 9.x static builds, GNU General Public
   License, version 3 (the GPL builds, which include x264 and x265).
@@ -107,13 +107,21 @@ install folder's `bin/` as `LICENSE-ffmpeg.txt` and `LICENSE-comskip.txt`
   whose source is the Comskip repository at commit
   9900227ae759e631e29abbbce99df6742651cfc5 (the last commit before that build
   was made, 2022-02-25): https://github.com/erikkaashoek/Comskip/tree/9900227ae759e631e29abbbce99df6742651cfc5 .
+- **fpcalc (Chromaprint)**, GNU Lesser General Public License, version 2.1
+  (Chromaprint itself is MIT; the official `fpcalc` builds bundle FFmpeg
+  libraries under LGPL 2.1). Copyright (c) 2010-2016 Lukas Lalinsky,
+  https://acoustid.org/chromaprint , releases from
+  https://github.com/acoustid/chromaprint/releases (1.5.1 on Windows, macOS
+  and Linux x64; 1.6.2 on Linux arm64).
 
-The Docker image does not use these builds. It installs ffmpeg from Debian's own
-packages, and builds comskip as described above.
+The Docker image does not use these builds. It installs ffmpeg and
+chromaprint's `fpcalc` (`libchromaprint-tools`) from Debian's own packages, and
+builds comskip as described above.
 
 **Source offer.** The corresponding source for every program above is public.
 FFmpeg: https://ffmpeg.org/releases/ and the build scripts in the two build
-projects named above. Comskip: https://github.com/erikkaashoek/Comskip . If
+projects named above. Comskip: https://github.com/erikkaashoek/Comskip .
+Chromaprint: https://github.com/acoustid/chromaprint . If
 any of that is ever unavailable, write to the project's issue tracker at
 https://github.com/beamflash/couchelephant/issues and the matching source will
 be provided for three years after the release that shipped the program.

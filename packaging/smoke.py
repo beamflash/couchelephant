@@ -64,6 +64,17 @@ def _check_comskip(path: Path) -> None:
         raise SystemExit("comskip printed nothing, so it did not really run")
 
 
+def _check_fpcalc(path: Path) -> None:
+    """fpcalc must start and print its version without missing libraries."""
+    try:
+        done = subprocess.run([str(path), "-version"], capture_output=True, timeout=60)
+    except (FileNotFoundError, subprocess.TimeoutExpired) as err:
+        raise SystemExit(f"fpcalc did not start: {err!r}") from None
+    text = (done.stdout + done.stderr).decode("utf-8", "replace")
+    if done.returncode != 0 or not text.strip():
+        raise SystemExit(f"fpcalc -version failed (exit {done.returncode}): {text.strip()[:300]}")
+
+
 def main(exe_arg: str) -> int:
     exe = Path(exe_arg).resolve()
     if not exe.is_file():
@@ -74,7 +85,8 @@ def main(exe_arg: str) -> int:
         port = _free_port()
         env = dict(os.environ, COUCHELEPHANT_DATA=data)
         for key in ("COUCHELEPHANT_DB", "COUCHELEPHANT_FFMPEG",
-                    "COUCHELEPHANT_FFPROBE", "COUCHELEPHANT_COMSKIP"):
+                    "COUCHELEPHANT_FFPROBE", "COUCHELEPHANT_COMSKIP",
+                    "COUCHELEPHANT_FPCALC"):
             env.pop(key, None)       # the build must use what is inside it
         proc = subprocess.Popen([str(exe), "--port", str(port), "--no-open"], env=env)
         try:
@@ -97,6 +109,7 @@ def main(exe_arg: str) -> int:
         if done.returncode != 0:
             raise SystemExit(f"{name} -version failed")
     _check_comskip(bin_dir / ("comskip" + suffix))
+    _check_fpcalc(bin_dir / ("fpcalc" + suffix))
     print("smoke ok")
     return 0
 

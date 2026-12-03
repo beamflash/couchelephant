@@ -1,6 +1,7 @@
 """The frozen tray ships only app/*.py it imports, no templates or static.
 Anything that touches those, or the locked data folder, at import time would
 crash it at start."""
+import pathlib
 import subprocess
 import sys
 
@@ -28,3 +29,10 @@ def test_version_has_no_side_effects_and_is_shared():
 def test_nacl_imports():
     # The spec bundles it, so frozen builds can seal reports.
     import nacl.public  # noqa: F401
+
+
+def test_numpy_imports_in_the_frozen_build_list():
+    import numpy  # noqa: F401
+    root = pathlib.Path(__file__).resolve().parent.parent
+    for spec in ("packaging/couchelephant.spec", "packaging/macos/menubar.spec"):
+        assert '"numpy"' in (root / spec).read_text(), spec

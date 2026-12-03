@@ -28,3 +28,5 @@ josepy==2.3.0
 PyNaCl==1.5.0
 # Reads the XMLTV guide file, which is untrusted: no entity tricks.
 defusedxml==0.7.1
+# Sound fingerprint map between CouchElephant's copy and Plex's final file.
+numpy==2.2.6

@@ -1,4 +1,4 @@
-# PyInstaller spec: one folder, with ffmpeg, ffprobe and comskip in bin/.
+# PyInstaller spec: one folder, with ffmpeg, ffprobe, comskip and fpcalc in bin/.
 # Fetch the programs first:  python packaging/fetch_tools.py <os> <arch> packaging/tools
 # (and packaging/build_comskip.sh packaging/tools on Linux and macOS).
 import os
@@ -20,6 +20,7 @@ hidden = [
     "uvicorn.lifespan.on", "uvicorn.lifespan.off",
     "app.web",
     "app.announce",
+    "numpy",
 ]
 # zeroconf has compiled parts and loads some modules by name.
 from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules
@@ -31,7 +32,7 @@ hidden += collect_submodules("acme") + collect_submodules("josepy")
 hidden += collect_submodules("nacl") + ["_cffi_backend"]
 binaries_nacl = collect_dynamic_libs("nacl")
 
-wanted = ("ffmpeg", "ffprobe", "comskip")
+wanted = ("ffmpeg", "ffprobe", "comskip", "fpcalc")
 exe_suffix = ".exe" if sys.platform == "win32" else ""
 binaries = [(str(tools_bin / (n + exe_suffix)), "bin") for n in wanted]
 binaries += collect_dynamic_libs("zeroconf") + binaries_nacl

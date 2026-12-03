@@ -73,7 +73,7 @@ def port() -> int:
 
 
 def tool(name: str) -> str:
-    """ffmpeg, ffprobe or comskip: the env override, the bundled copy, then PATH."""
+    """ffmpeg, ffprobe, comskip or fpcalc: the env override, the bundled copy, then PATH."""
     env = os.environ.get(f"COUCHELEPHANT_{name.upper()}")
     if env:
         return env
