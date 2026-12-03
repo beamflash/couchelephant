@@ -25,6 +25,13 @@ talks to replaced:
     over-tuners warning of a channels-per-game preview.
     POST /test/plexemail?v=a@b.c sets the email plex.tv gives for the account
     (empty undoes it), for the report screen's prefill.
+    Multiview: POST /test/multiview/reset turns every box off but a 4-tuner
+    multiview box and ends every live session (/test/multiview/restore puts
+    the house back); GET /test/live lists the live sessions and the free
+    count; POST /test/hold?vcn= has another app take a tuner,
+    /test/record_now?vcn=&title= records a channel from now,
+    /test/end?id=&why= ends a session with that reason, /test/feeds?n= sets
+    the most live copies at once.
     GET /test/reports lists what arrived (with the App Check header each
     carried, and the sealed bytes) and POST /test/reports/reset empties it;
   - with AWAY=1, Use away from home on: the same port also answers HTTPS
@@ -437,6 +444,110 @@ def main():
         return {"pass": bool(db.one("SELECT 1 FROM passes WHERE series_title = ?", (title,))),
                 "scheduled": db.one("SELECT COUNT(*) c FROM recordings WHERE show_title = ? "
                                     "AND state = 'scheduled'", (title,))["c"]}
+
+    # Multiview: a box of its own with 4 tuners, so a test counts from 4 free
+    # whatever the rest of the house is doing. Reset turns the other boxes
+    # off and this one on; restore puts the house back for the other suites.
+    mv_url, _, multi = fake_tuner.start_box(device_id="FAKE0004", state=fake_tuner.State(),
+                                            total=4, name="Multiview box")
+    made_now: list[int] = []
+
+    def _mv_box():
+        return next((b for b in tunerbox.rows() if b["address"] == mv_url), None)
+
+    def _end_every_live():
+        with recorder._lock:
+            for rec in db.query("SELECT * FROM recordings WHERE kind = 'live' "
+                                "AND live_source IS NULL"):
+                if recorder.get(rec["id"]):
+                    recorder._end_live(recorder.get(rec["id"]), force=True)
+            for rec in db.query("SELECT * FROM recordings WHERE kind = 'live'"):
+                recorder._end_live(rec, force=True)
+        for rec_id in made_now:
+            recorder.cancel(rec_id)
+        made_now.clear()
+
+    @web.app.post("/test/multiview/reset")
+    def _mv_reset():
+        """Test only: every live session ended, the multiview box (4 tuners,
+        the demo lineup) the only one on, nothing held, no limit on copies."""
+        _end_every_live()
+        multi.total = 4
+        multi.plex_holds = []
+        if not _mv_box():
+            tunerbox.add_typed(mv_url)
+        for b in tunerbox.rows():
+            tunerbox.set_enabled(b["id"], b["address"] == mv_url)
+        for b in tunerbox.rows():
+            if b["address"] == spare_url:
+                tunerbox.remove(b["id"])
+        db.set_setting("live_copies_max", "0")
+        return {"ok": True, "free": _free(), "total": _total()}
+
+    @web.app.post("/test/multiview/restore")
+    def _mv_restore():
+        """Test only: the house as it was for the other suites."""
+        _end_every_live()
+        multi.plex_holds = []
+        for b in tunerbox.rows():
+            tunerbox.set_enabled(b["id"], b["address"] != mv_url)
+        db.set_setting("live_copies_max", "0")
+        return {"ok": True}
+
+    def _free():
+        try:
+            return recorder.tuner.free()
+        except Exception:
+            return 0
+
+    def _total():
+        return recorder.tuner.total()
+
+    @web.app.get("/test/live")
+    def _live():
+        """Test only: every live session, and the free and total count."""
+        rows = db.query("SELECT * FROM recordings WHERE kind = 'live' ORDER BY id")
+        recs = db.query("SELECT * FROM recordings WHERE kind = 'recording' "
+                        "AND state = 'recording' ORDER BY id")
+        return {"sessions": [{"id": str(r["id"]), "vcn": r["channel_vcn"],
+                              "height": r["live_height"],
+                              "source": str(r["live_source"]) if r["live_source"] else None,
+                              "kind": r["kind"], "kept": r["id"] in recorder._kept}
+                             for r in rows],
+                "recordings": [{"id": str(r["id"]), "vcn": r["channel_vcn"],
+                                "state": r["state"], "title": r["title"]} for r in recs],
+                "free": _free(), "total": _total()}
+
+    @web.app.post("/test/hold")
+    def _hold(vcn: str):
+        """Test only: another app (Plex) takes a tuner of the multiview box."""
+        multi.plex_holds.append(vcn)
+        return {"ok": True, "free": _free()}
+
+    @web.app.post("/test/record_now")
+    def _record_now(vcn: str, title: str = "Chiefs at Bills"):
+        """Test only: a recording of this channel from now for 30 minutes."""
+        now = int(time.time())
+        rec_id = recorder.book_by_time(vcn, now, now + 1800, title)
+        made_now.append(rec_id)
+        recorder.tick()
+        return {"ok": True, "id": str(rec_id)}
+
+    @web.app.post("/test/end")
+    def _end(id: int, why: str = ""):
+        """Test only: the server ends a live session, with that reason (empty:
+        none kept, as after a restart)."""
+        rec = recorder.get(id)
+        if rec:
+            with recorder._lock:
+                recorder._end_live(rec, why or None, force=True)
+        return {"ok": bool(rec)}
+
+    @web.app.post("/test/feeds")
+    def _feeds(n: int = 0):
+        """Test only: the most live copies the server makes at once."""
+        db.set_setting("live_copies_max", str(n))
+        return {"ok": True}
 
     threading.Thread(target=demo_world.ticking, daemon=True).start()
     airing = None if NO_PLEX else demo_world.longest_on_now()
