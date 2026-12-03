@@ -76,6 +76,9 @@ def test_fpcalc_is_in_every_tools_entry_with_a_license():
     for df in ("Dockerfile", "Dockerfile.test"):
         assert "libchromaprint-tools" in (ROOT / df).read_text(), df
 
+    rocky = (ROOT / "packaging" / "linux" / "build_in_rocky.sh").read_text()
+    assert "CHROMAPRINT_SHA256" in rocky and "for name in comskip fpcalc" in rocky
+
     assert any(ln.startswith("numpy==") for ln in (ROOT / "requirements.txt").read_text().splitlines())
 
 
