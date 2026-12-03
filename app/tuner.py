@@ -77,6 +77,11 @@ def release(job_id: int) -> None:
         _holds.pop(job_id, None)
 
 
+def is_held(job_id: int) -> bool:
+    with _hold_lock:
+        return job_id in _holds
+
+
 def _held_on(box_id: int) -> list[tuple[int, str]]:
     with _hold_lock:
         return [(j, v) for j, (b, v) in _holds.items() if b == box_id]

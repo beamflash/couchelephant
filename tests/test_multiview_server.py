@@ -731,3 +731,44 @@ def test_teststream_playlist_has_9_channels_that_play(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_rapid_m3u_starts_do_not_double_count_connecting(client, six, monkeypatch, tmp_path):
+    """Reserved M3U streams are already counted by tuner.free; _connecting must
+    not subtract them a second time while ffmpeg has not emitted bytes yet."""
+    import threading
+
+    from app import playlist
+
+    gate = threading.Event()
+
+    def slow_stream_ffmpeg(self, box, url):
+        gate.wait(timeout=5)
+        return False
+
+    monkeypatch.setattr(recorder.Capture, "_stream_ffmpeg", slow_stream_ffmpeg)
+    m3u = tmp_path / "ten.m3u"
+    lines = ["#EXTM3U"]
+    for n in range(1, 11):
+        lines.append(f'#EXTINF:-1 tvg-id="t-{n}" tvg-chno="900.{n}" tvg-name="T{n}",T{n}')
+        lines.append(f"http://127.0.0.1:9/stream/{n}")
+    m3u.write_text("\n".join(lines) + "\n")
+    now = int(time.time())
+    with db.connect() as c:
+        c.execute("DELETE FROM tuner_boxes")
+        c.execute("INSERT INTO playlists (name, location, hours, max_streams, enabled, added_at) "
+                  "VALUES (?,?,?,?,1,?)", ("Nine", str(m3u), 24, 9, now))
+    pid = db.one("SELECT id FROM playlists ORDER BY id DESC LIMIT 1")["id"]
+    assert playlist.refresh(pid)["ok"]
+    ids = []
+    try:
+        for n in range(1, 10):
+            ids.append(recorder.start_live(f"900.{n}"))
+            _until(lambda i=ids[-1]: i in tuner_mod._holds, seconds=2)
+        assert len(ids) == 9
+        with pytest.raises(recorder.NoTunerForLive):
+            recorder.start_live("900.10")
+    finally:
+        gate.set()
+        for i in ids:
+            recorder.stop_live(i)

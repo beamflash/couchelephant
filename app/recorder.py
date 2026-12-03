@@ -1320,19 +1320,31 @@ _refused_live: set[int] = set()
 CONNECTING_SECONDS = 15
 
 
-def _connecting() -> int:
-    """Our captures started in the last few seconds that have not connected."""
+def _connecting(vcn: str | None = None) -> int:
+    """Our captures started in the last few seconds that have not connected
+    and are not already counted in tuner._holds (reserved playlist streams)."""
     now = time.monotonic()
-    return sum(1 for j in _jobs.values()
-               if j.capture and j.capturing and j.capture.box_id is None
-               and now - j.started < CONNECTING_SECONDS)
+    boxes = tuner.carrying(vcn) if vcn is not None else None
+    n = 0
+    for jid, j in _jobs.items():
+        if not (j.capture and j.capturing and j.capture.box_id is None
+                and now - j.started < CONNECTING_SECONDS):
+            continue
+        if tuner.is_held(jid):
+            continue
+        if boxes is not None:
+            jvcn = j.capture._vcn()
+            if jvcn and not (tuner.carrying(jvcn) & boxes):
+                continue
+        n += 1
+    return n
 
 
 def _no_room_for_live(vcn: str) -> bool:
     # Asked of the boxes now: a status a few seconds old misses the sessions
     # started since, and a full house would be offered a tuner it has not got.
     tunerbox.forget_statuses()
-    return tuner.free(vcn) - _connecting() <= 0
+    return tuner.free(vcn) - _connecting(vcn) <= 0
 
 
 def start_live(vcn: str, title: str | None = None, channel_title: str | None = None,
