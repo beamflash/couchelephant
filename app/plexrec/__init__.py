@@ -9,7 +9,7 @@ filter on `recorded_by = 'couchelephant'` in their queries.
 import logging
 import time
 
-from .. import db, recorder
+from .. import db, health, recorder
 
 log = logging.getLogger(__name__)
 
@@ -116,3 +116,22 @@ def _scan_finished(now: int) -> None:
     with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
         rows.scan_finished(plex, now)
     db.set_setting("plexrec_scan_at", str(now))
+
+
+def rules_notice(now: int) -> None:
+    """Mode 2: Plex's own recording rules are still there. CouchElephant
+    records, so they are leftovers worth removing. Clears with none left, and
+    in every other mode."""
+    raised = []
+    if mode() == 2 and db.one(
+            "SELECT 1 FROM plex_subscriptions WHERE COALESCE(owned_by_us, 0) = 0"):
+        raised.append({
+            "code": health.PLEX_DVR_RULES, "severity": "warn",
+            "title": "Plex DVR still has recording rules. CouchElephant records "
+                     "for you, so you can remove them in Plex.",
+            "detail": "Rules in Plex's own DVR can record the same games a "
+                      "second time.",
+            "hint": "Open Plex, then Live TV and DVR, then Manage Recordings, "
+                    "and remove the rules CouchElephant did not make.",
+        })
+    health.record(raised, now, owns=health.PLEX_DVR_RULE_CODES)

@@ -3,7 +3,7 @@ import os
 import time
 import traceback
 
-from . import db, expectations, health, language, notify, passes, paths, teamcat, verify
+from . import db, expectations, health, language, notify, passes, paths, plexrec, teamcat, verify
 from .guides import plex_set_up
 from .plex import Plex, PlexError, discover, is_starting
 
@@ -1498,6 +1498,7 @@ def _sync_everything(plex):
     asked, enriched = enrich_sports(plex, provider)
     got, bad, tried = cache_logos()
     subs = sync_recordings(plex)
+    plexrec.rules_notice(_now())
     prune_history()
     check_plex_health(plex)
     idle = check_team_passes()
