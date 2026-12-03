@@ -42,6 +42,7 @@ from app import (  # noqa: E402
     adskip,
     auth,
     db,
+    plexrec,
     ratelimit,
     recorder,
     reportconfig,  # noqa: E402
@@ -109,6 +110,7 @@ def clean_db(plex_url):
     # may be left for this one to find.
     recorder.shutdown()
     adskip.shutdown()
+    plexrec.shutdown()
     tunerbox.reset_cache()
     # Nothing is remembered between asks, so a test that changes what a box
     # says sees it at once.

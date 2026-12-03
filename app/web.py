@@ -371,6 +371,7 @@ async def shutdown():
     recorder.shutdown()
     recart.stop()
     adskip.shutdown()
+    plexrec.shutdown()
 
 
 def _find_tuners():

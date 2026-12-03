@@ -242,6 +242,10 @@ def test_a_row_without_a_copy_goes_straight_to_the_final_file(mode1, plex_folder
 @pytest.mark.skipif(not teststreams.available(), reason="the real ffmpeg is not on PATH")
 def test_a_cut_final_is_held_on_the_copy(mode1, plex_folder_guard, tmp_path, monkeypatch):
     monkeypatch.setattr("app.plexrec.follow.POLL_SECONDS", 0.05)
+    monkeypatch.setattr(
+        audiomap, "build",
+        lambda *_a, **_kw: audiomap.AudioMap([], False, "untrusted"),
+    )
     _learn()
     src = str(tmp_path / "prog.ts")
     teststreams.program(src, 14, seed=7)
@@ -254,6 +258,7 @@ def test_a_cut_final_is_held_on_the_copy(mode1, plex_folder_guard, tmp_path, mon
         assert rec["state"] == "finished"
         plexrec.tick(now + 15)
         plexrec.tick(now + 140)
+        assert switch.mapper.drain(timeout=15)
         held = _row(rec["id"])
         assert held["state"] == "finished"
         assert held["plex_switch_state"] == "held"
@@ -265,6 +270,10 @@ def test_a_cut_final_is_held_on_the_copy(mode1, plex_folder_guard, tmp_path, mon
 @pytest.mark.skipif(not teststreams.available(), reason="the real ffmpeg is not on PATH")
 def test_held_plays_the_copy_and_offers_the_cut_version(mode1, plex_folder_guard, tmp_path, monkeypatch):
     monkeypatch.setattr("app.plexrec.follow.POLL_SECONDS", 0.05)
+    monkeypatch.setattr(
+        audiomap, "build",
+        lambda *_a, **_kw: audiomap.AudioMap([], False, "untrusted"),
+    )
     _learn()
     src = str(tmp_path / "prog.ts")
     teststreams.program(src, 14, seed=11)
@@ -284,6 +293,7 @@ def test_held_plays_the_copy_and_offers_the_cut_version(mode1, plex_folder_guard
 
         plexrec.tick(now + 15)
         plexrec.tick(now + 140)
+        assert switch.mapper.drain(timeout=15)
         held = _row(rec["id"])
         cut_uid = held["plex_cut_uid"]
         assert cut_uid

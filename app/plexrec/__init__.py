@@ -135,14 +135,33 @@ def _follow_step(now: int) -> None:
         log.exception("Plex non-copy recordings not finished")
 
 
+def _recheck_step(now: int) -> None:
+    """Re-check switched Plex rows inside 24 hours of switching for late changes."""
+    from . import switch, tidy
+    cutoff = now - tidy.RECHECK_SECONDS
+    for r in db.query(
+            "SELECT * FROM recordings WHERE recorded_by = ? AND state = 'in_plex' "
+            "AND COALESCE(plex_gone, '') = '' "
+            "AND plex_switched_at IS NOT NULL AND plex_switched_at > ? "
+            "ORDER BY id", (PLEX, cutoff)):
+        try:
+            switch.recheck(r, now)
+        except Exception:  # noqa: BLE001
+            log.exception("Plex recording %s not rechecked", r["id"])
+
+
 def _settle_step(now: int) -> None:
     """Find Plex's final file and move finished Plex rows onto it or hold them."""
     from . import switch
-    rows_to_settle = db.query(
-        "SELECT * FROM recordings WHERE recorded_by = ? AND state = 'finished' "
-        "AND COALESCE(plex_gone, '') = '' "
-        "AND (COALESCE(plex_switch_state, '') != 'held' OR COALESCE(plex_map_next_at, 0) <= ?) "
-        "ORDER BY id", (PLEX, now))
+    rows_to_settle = [
+        r for r in db.query(
+            "SELECT * FROM recordings WHERE recorded_by = ? AND state = 'finished' "
+            "AND COALESCE(plex_gone, '') = '' "
+            "AND (COALESCE(plex_switch_state, '') != 'held' "
+            "     OR (plex_map_next_at IS NOT NULL AND plex_map_next_at <= ?)) "
+            "ORDER BY id", (PLEX, now))
+        if not switch.mapper.queued(r["id"])
+    ]
     if not rows_to_settle:
         return
     needs_plex = any(
@@ -214,6 +233,10 @@ def slow_tick(now: int | None = None) -> None:
     except Exception:  # noqa: BLE001
         log.exception("Plex schedule not refreshed")
     _follow_step(now)
+    try:
+        _recheck_step(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex final files not rechecked")
     try:
         _settle_step(now)
     except Exception:  # noqa: BLE001
@@ -308,6 +331,12 @@ def _tidy_orphans(now: int) -> None:
         return
     tidy.orphans(now)
     db.set_setting("plexrec_orphans_at", str(now))
+
+
+def shutdown() -> None:
+    """Stop background Plex-recording workers."""
+    from . import switch
+    switch.mapper.stop()
 
 
 def rules_notice(now: int) -> None:

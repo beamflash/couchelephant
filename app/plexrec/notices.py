@@ -175,7 +175,9 @@ def sweep(now: int) -> None:
                     "hint": None,
                 })
 
-            if state == "finished" and r["plex_switch_state"] == "held":
+            if state == "finished" and (
+                    r["plex_switch_state"] == "held"
+                    or (r["plex_switch_state"] == "mapping" and r["plex_cut_uid"])):
                 raised.append({
                     "code": f"{health.PLEXREC_UNTRUSTED}{rid}",
                     "severity": "warn",

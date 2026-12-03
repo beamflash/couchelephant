@@ -9,7 +9,7 @@ import pytest
 
 from app import adskip, db, ondemand, plexrec, recorder, sync
 from app.plex import Plex
-from app.plexrec import follow, places, rows
+from app.plexrec import audiomap, follow, places, rows, switch
 from tests import teststreams
 from tests.fake_plex_dvr import PlexDvr
 from tests.test_recorder import _until
@@ -440,6 +440,10 @@ def test_copy_off_shows_the_note_and_no_play(page, tmp_path, monkeypatch, plex_c
 
 def test_held_row_offers_plex_cut_version(page, tmp_path, monkeypatch, plex_cleanup):
     dvr = _setup_mode1(monkeypatch)
+    monkeypatch.setattr(
+        audiomap, "build",
+        lambda *_a, **_kw: audiomap.AudioMap([], False, "untrusted"),
+    )
     src = str(tmp_path / "held.ts")
     teststreams.program(src, 14, seed=14)
     rec, now = _start_growing_plex(
@@ -456,6 +460,7 @@ def test_held_row_offers_plex_cut_version(page, tmp_path, monkeypatch, plex_clea
     _until(lambda: (recorder.tick(now + 10) or not recorder.busy(rec["id"])), seconds=20)
     plexrec.tick(now + 15)
     plexrec.tick(now + 140)
+    assert switch.mapper.drain(timeout=15)
 
     held = recorder.get(rec["id"])
     assert held["state"] == "finished"
