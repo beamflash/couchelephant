@@ -1558,6 +1558,37 @@ def ensure_view(rec, src: str | None = None) -> None:
         job.start_converter(src)
 
 
+def start_follow(rec, follower) -> None:
+    """Start a Job whose capture is a Plex follower, plus its viewing converter."""
+    with _lock:
+        if rec["id"] in _jobs:
+            return
+        job = Job(rec)
+        job.capture = follower
+        job.capturing = True
+        _jobs[rec["id"]] = job
+        follower.start()
+        job.start_converter()
+
+
+def follow_done(rec_id: int, state: str) -> None:
+    """Drain the follower, close the capture, and mark the copy finished."""
+    with _lock:
+        job = _jobs.get(rec_id)
+        cap = job.capture if job else None
+        if job and job.capturing:
+            job.stop_capture()
+        rec = get(rec_id)
+        if not rec or rec["state"] != "recording":
+            return
+        got = cap.bytes if cap else 0
+        copy_state = ("incomplete"
+                      if state == "incomplete" or getattr(cap, "state", None) == "incomplete"
+                      else "complete")
+        _set(rec_id, state="finished", ended_at=int(time.time()),
+             bytes=max(got, rec["bytes"] or 0), plex_copy_state=copy_state, error=None)
+
+
 def busy(rec_id: int) -> bool:
     """Is a worker of ours running for this recording right now?"""
     with _lock:
