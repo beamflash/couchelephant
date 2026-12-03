@@ -3,3 +3,6 @@ pyinstaller==6.*
 pytest==8.3.4
 playwright==1.49.1
 ruff==0.16.4
+# Test streams (tests/teststreams.py) are made with it. The shipping image
+# gets its own copy when the sound map lands.
+numpy==2.2.6
