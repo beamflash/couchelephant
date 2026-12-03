@@ -40,10 +40,14 @@ def test_server_part_has_expected_keys(client):
     p = server_part(make_scrubber())
     assert set(p) == {"version", "uptime_seconds", "os", "container", "python",
                       "log", "settings", "tuner", "recorder", "passes",
-                      "schedule_failures", "notices", "disk", "guide_sources", "playlists"}
+                      "schedule_failures", "notices", "plex_recordings", "disk",
+                      "guide_sources", "playlists"}
     assert isinstance(p["container"], bool)
     assert set(p["recorder"]) == {"available", "why_unavailable", "encoder"}
     assert set(p["tuner"]) == {"count", "detected", "boxes"}
+    assert set(p["plex_recordings"]) == {
+        "followed", "copies", "maps_trusted", "maps_untrusted", "held", "notices",
+    }
 
 
 def test_server_part_never_contains_known_secrets(client):

@@ -11,7 +11,7 @@ import uuid
 
 from .. import ondemand, recorder
 from ..plex import Plex
-from . import audiomap, number, rows
+from . import audiomap, notices, number, rows
 
 STABLE_SECONDS = 120
 HOLD_RETRY_SECONDS = 3600
@@ -94,10 +94,12 @@ def switch(rec, amap: audiomap.AudioMap, final_path: str, now: int) -> None:
             moved_at=rec["moved_at"] or now,
         )
         ondemand.forget(rec["uid"])
+        notices.bump("maps_trusted" if amap.trusted else "maps_untrusted")
 
 
 def hold(rec, reason: str, now: int) -> None:
     """Keep `rec` on the copy until Release 3 builds a sound map."""
+    was_held = rec["plex_switch_state"] == "held"
     cut_uid = rec["plex_cut_uid"] or uuid.uuid4().hex
     recorder._set(
         rec["id"],
@@ -105,6 +107,8 @@ def hold(rec, reason: str, now: int) -> None:
         plex_cut_uid=cut_uid,
         plex_map_next_at=now + HOLD_RETRY_SECONDS,
     )
+    if not was_held:
+        notices.bump("held")
 
 
 def settle(rec, plex: Plex, now: int) -> None:

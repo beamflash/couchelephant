@@ -12,7 +12,7 @@ import threading
 import time
 
 from .. import db, passes, recorder
-from . import places
+from . import notices, places
 
 log = logging.getLogger(__name__)
 
@@ -357,4 +357,5 @@ def start(rec, src: str, now: int | None = None) -> bool:
     follower = Follower(rec["id"], src, dest, needs_reopen(src))
     recorder._set(rec["id"], plex_copy_state="copying")
     recorder.start_follow(rec, follower)
+    notices.bump("copies")
     return True

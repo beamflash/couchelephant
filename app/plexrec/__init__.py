@@ -181,6 +181,14 @@ def tick(now: int | None = None) -> None:
         log.exception("Plex recordings not settled")
 
 
+def _sweep_notices(now: int) -> None:
+    try:
+        from . import notices
+        notices.sweep(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex recording notices not swept")
+
+
 def slow_tick(now: int | None = None) -> None:
     """Every minute from the outside loop."""
     now = int(time.time()) if now is None else now
@@ -191,6 +199,7 @@ def slow_tick(now: int | None = None) -> None:
             tidy.tidy(now)
         except Exception:  # noqa: BLE001
             log.exception("Plex copies not tidied")
+        _sweep_notices(now)
         return
     if not on():
         try:
@@ -198,6 +207,7 @@ def slow_tick(now: int | None = None) -> None:
             tidy.tidy(now)
         except Exception:  # noqa: BLE001
             log.exception("Plex copies not tidied")
+        _sweep_notices(now)
         return
     try:
         _refresh_grabs(now)
@@ -237,6 +247,7 @@ def slow_tick(now: int | None = None) -> None:
         _tidy_orphans(now)
     except Exception:  # noqa: BLE001
         log.exception("Plex orphan folders not tidied")
+    _sweep_notices(now)
 
 
 def _refresh_grabs(now: int) -> None:

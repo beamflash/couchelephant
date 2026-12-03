@@ -17,7 +17,7 @@ import httpx
 
 from .. import db, ondemand, passes, recart, recorder, sync
 from ..plex import Plex, PlexError, norm_title
-from . import PLEX, copying, flag, on, places
+from . import PLEX, copying, flag, notices, on, places
 
 log = logging.getLogger(__name__)
 
@@ -296,6 +296,7 @@ def from_grabs(now: int) -> list[int]:
         with db.tx() as c:
             cur = c.execute(f"INSERT INTO recordings ({names}) VALUES "
                             f"({', '.join('?' * len(cols))})", list(cols.values()))
+        notices.bump("followed")
         made.append(cur.lastrowid)
     return made
 
