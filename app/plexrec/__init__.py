@@ -72,6 +72,17 @@ def slow_tick(now: int | None = None) -> None:
         _scan_finished(now)
     except Exception:  # noqa: BLE001
         log.exception("finished Plex recordings not looked for")
+    try:
+        _read_positions(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex positions not read")
+
+
+def _read_positions(now: int) -> None:
+    from ..plex import Plex
+    from . import rows
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
+        rows.read_positions(plex, now)
 
 
 def _learn_places(now: int) -> None:

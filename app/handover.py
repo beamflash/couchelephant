@@ -435,7 +435,7 @@ def send_positions(now: int | None = None) -> None:
     now = now or int(time.time())
     rows = [r for r in db.query(
         "SELECT * FROM recordings WHERE state = 'in_plex' "
-        "AND recorded_by = 'couchelephant' "
+        "AND recorded_by IN ('couchelephant', 'plex') "
         "AND plex_rating_key IS NOT NULL AND plex_rating_key != '' "
         "AND position > 60 AND watched_at IS NOT NULL AND watched_at <= ?",
         (now - RESUME_QUIET_SECONDS,))

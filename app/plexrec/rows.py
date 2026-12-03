@@ -8,7 +8,10 @@ import json
 import logging
 import uuid
 
-from .. import db
+import httpx
+
+from .. import db, recorder
+from ..plex import PlexError
 from . import PLEX, flag, places
 
 log = logging.getLogger(__name__)
@@ -152,3 +155,38 @@ def scan_finished(plex, now: int) -> int:
         marks[key] = newest
     db.set_setting("plexrec_scan_mark", json.dumps(marks))
     return made
+
+
+POSITION_EVERY = 3600
+POSITION_MIN = 5
+
+
+def read_positions(plex, now: int) -> int:
+    """Take Plex's newer resume position for a finished Plex recording, at
+    most once an hour per row and never while someone watches it here.
+    Returns how many rows changed."""
+    changed = 0
+    for r in db.query(
+            "SELECT * FROM recordings WHERE recorded_by = 'plex' AND state = 'in_plex' "
+            "AND plex_rating_key IS NOT NULL AND plex_rating_key != '' "
+            "AND COALESCE(plex_pos_read_at, 0) <= ?", (now - POSITION_EVERY,)):
+        if recorder.watched_recently(r):
+            continue
+        try:
+            item = plex.library_item(r["plex_rating_key"])
+        except (PlexError, httpx.HTTPError) as e:
+            log.info("position of %s not read yet: %s", r["plex_rating_key"], e)
+            continue
+        cols = {"plex_pos_read_at": now}
+        if item:                            # a missing item is check_gone's
+            seen = int(item.get("lastViewedAt") or 0)
+            offset = (item.get("viewOffset") or 0) / 1000
+            if seen > (r["watched_at"] or 0):
+                if offset and abs(offset - (r["position"] or 0)) >= POSITION_MIN:
+                    cols.update(position=offset, plex_position=offset)
+                elif (not offset and (item.get("viewCount") or 0) > 0
+                        and seen > (r["watched_through_at"] or 0)):
+                    cols.update(position=0, plex_position=0, watched_through_at=seen)
+        recorder._set(r["id"], **cols)
+        changed += len(cols) > 1
+    return changed

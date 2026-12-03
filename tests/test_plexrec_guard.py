@@ -147,6 +147,7 @@ def test_ce_paths_never_touch_a_plex_row(mode1, tuner, plex_folder_guard):
             state, uid=f"plex-{state}", plex_path=plex_file, plex_rating_key=f"90{i}",
             pass_id=pid if state == "finished" else None,
             watched_through_at=old, position=500, watched_at=old,
+            plex_position=500 if state == "in_plex" else None,   # Task 7: in_plex Plex rows now send
             begins_at=old + i if state != "recording" else int(time.time()) - 60,
             ended_at=old + 60 if state != "recording" else None))
     # Two more finished ones of the same rule, so a last-N rule has something to drop.
