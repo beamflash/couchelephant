@@ -192,11 +192,15 @@ def surround(rec, src: str) -> bool:
     return codec in recorder.SURROUND
 
 
-def playlist(rec, start0: bool = False, at: float | None = None) -> str | None:
+def playlist(rec, start0: bool = False, at: float | None = None,
+             epoch: int | None = None) -> str | None:
     """A VOD playlist of every segment, so a player can go anywhere at once."""
     d = duration(rec)
     if not d:
         return None
+    if epoch is None:
+        raw_epoch = rec["source_epoch"] if "source_epoch" in rec.keys() else 0
+        epoch = int(raw_epoch or 0)
     count = int(-(-d // SEG))
     out = ["#EXTM3U", "#EXT-X-VERSION:6", f"#EXT-X-TARGETDURATION:{SEG + 1}",
            "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:VOD",
@@ -207,9 +211,9 @@ def playlist(rec, start0: bool = False, at: float | None = None) -> str | None:
         out.append(f"#EXT-X-START:TIME-OFFSET={at:.3f},PRECISE=YES")
     for i in range(count):
         length = min(SEG, d - i * SEG)
-        # The version on the address: a player keeps a segment for a day,
-        # and one made the old way must not join new ones.
-        out += [f"#EXTINF:{length:.6f},", f"seg{i:05d}.ts?v={ENC_VERSION}"]
+        # The version and epoch on the address: a player keeps a segment for a day,
+        # and one made the old way or from an old source must not join new ones.
+        out += [f"#EXTINF:{length:.6f},", f"seg{i:05d}.ts?v={ENC_VERSION}&e={epoch}"]
     out.append("#EXT-X-ENDLIST")
     return "\n".join(out) + "\n"
 

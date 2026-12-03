@@ -61,6 +61,7 @@ log = logging.getLogger("couchelephant")
 
 _SEGMENT = re.compile(r"seg[0-9]{5}\.ts")
 _AT = re.compile(r"[0-9]{1,6}(\.[0-9]{1,3})?")
+_EPOCH = re.compile(r"[0-9]{1,9}")
 _UID = re.compile(r"^[0-9a-f]{32}$")
 # A pairing code nobody approved is forgotten after this long.
 PAIR_SECONDS = 600
@@ -502,6 +503,23 @@ def _delete_words(rec, by: str) -> dict:
             "delete_in_plex_too": "Delete in Plex too"}
 
 
+def _epoch_str(rec) -> str | None:
+    if not rec:
+        return None
+    epoch = int(rec["source_epoch"] or 0)
+    if (rec["recorded_by"] or "couchelephant") == "plex" or epoch > 0:
+        return str(epoch)
+    return None
+
+
+def _epoch_matches(row, e: str) -> bool:
+    if e == "":
+        return True
+    if not _EPOCH.fullmatch(e) or not row:
+        return False
+    return int(e) == int(row["source_epoch"] or 0)
+
+
 def recording_json(request: Request, rec) -> dict:
     view = recorder.view_info(rec["uid"])
     gone = _plex_file_gone(rec, view)
@@ -540,7 +558,8 @@ def recording_json(request: Request, rec) -> dict:
         "position": round(rec["position"] or 0, 1),
         "playable": (view["segments"] > 0 or state in ("in_plex",)) and not gone,
         # The master playlist, which tells a player the captions are there.
-        "playlist": f"{_base(request)}/hls/{rec['uid']}/master.m3u8",
+        "playlist": (f"{_base(request)}/hls/{rec['uid']}/master.m3u8"
+                     + (f"?e={_epoch_str(rec)}" if _epoch_str(rec) else "")),
         "cut_playlist": (f"{_base(request)}/hls/{rec['plex_cut_uid']}/master.m3u8?start=0"
                          if rec["plex_switch_state"] == "held" and rec["plex_cut_uid"] else None),
         "epoch": rec["source_epoch"] or 0,
@@ -758,7 +777,8 @@ def recording_stream(request: Request, rec_id: int, cut: str = ""):
     want_cut = (cut in ("1", "true", "yes")
                 and rec["plex_switch_state"] == "held" and rec["plex_cut_uid"])
     uid = rec["plex_cut_uid"] if want_cut else rec["uid"]
-    suffix = "?start=0" if want_cut else ""
+    ep = None if want_cut else _epoch_str(rec)
+    suffix = "?start=0" if want_cut else (f"?e={ep}" if ep else "")
     url = f"{_base(request)}/hls/{uid}/master.m3u8{suffix}"
     if auth.mode() != "none":
         dev = device_for(request)
@@ -835,7 +855,7 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0):
 
 @router.post("/api/tv/recordings/{rec_id}/position")
 def position(rec_id: str, seconds: float = Form(...), cut: str = Form(""),
-             uid: str = Form("")):
+             uid: str = Form(""), epoch: int = Form(-1)):
     """Where the player is. Also how the app knows somebody is watching, which
     is what holds a finished recording back from being moved to Plex.
     Cut-version playback stores no resume position."""
@@ -856,6 +876,14 @@ def position(rec_id: str, seconds: float = Form(...), cut: str = Form(""),
         if rec["plex_cut_uid"]:
             from ..plexrec import tidy
             tidy.mark_cut_played(rec["plex_cut_uid"])
+        return {"ok": True}
+    if epoch >= 0:
+        from ..plexrec import switch
+        pending = switch.pending_for(rec, epoch, seconds)
+        mapped = switch.position_in(rec, seconds, epoch)
+        recorder.watching(rid, mapped)
+        if pending is not None:
+            return {"ok": True, "switch": pending}
         return {"ok": True}
     recorder.watching(rid, seconds)
     return {"ok": True}
@@ -1761,18 +1789,33 @@ def live_keepalive(rec_id: int, paused: str = Form("")):
 # ---------- the video ----------
 
 @router.get("/hls/{uid}/master.m3u8")
-def master_playlist(uid: str, start: str = "", at: str = ""):
+def master_playlist(uid: str, start: str = "", at: str = "", e: str = ""):
     """One picture and the broadcast's captions, CC1, inside it. Without this
     line Apple's player never offers captions, even though they are there."""
     od_rec = ondemand.use(uid) if _UID.match(uid) else None
     if not _UID.match(uid) or not (os.path.exists(recorder.playlist_path(uid)) or od_rec):
         return Response(status_code=404)
     is_cut = isinstance(od_rec, dict) and od_rec.get("_cut")
+    ep = ""
     if is_cut:
         from ..plexrec import tidy
         tidy.mark_cut_played(uid)
-    variant = "index.m3u8" + ("?start=0" if (start == "0" or is_cut) else
-                              f"?at={at}" if _AT.fullmatch(at) else "")
+    else:
+        row = od_rec or db.one("SELECT recorded_by, source_epoch FROM recordings WHERE uid = ?", (uid,))
+        if e != "":
+            if not _epoch_matches(row, e):
+                return Response(status_code=404)
+            ep = e
+        else:
+            ep = _epoch_str(row) or ""
+    params = []
+    if start == "0" or is_cut:
+        params.append("start=0")
+    elif _AT.fullmatch(at):
+        params.append(f"at={at}")
+    if ep:
+        params.append(f"e={ep}")
+    variant = "index.m3u8" + ("?" + "&".join(params) if params else "")
     # No language: CC1 is whatever the station captions in, English on most,
     # French or Spanish on others, and a wrong label is worse than none.
     text = ("#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-INDEPENDENT-SEGMENTS\n"
@@ -1789,7 +1832,7 @@ _TARGET_LINE = re.compile(r"^#EXT-X-TARGETDURATION:([0-9]+)$", re.M)
 
 
 @router.get("/hls/{uid}/index.m3u8")
-def playlist(uid: str, start: str = "", at: str = ""):
+def playlist(uid: str, start: str = "", at: str = "", e: str = ""):
     if not _UID.match(uid):
         return Response(status_code=404)
     rec = ondemand.use(uid)
@@ -1798,14 +1841,21 @@ def playlist(uid: str, start: str = "", at: str = ""):
         if is_cut:
             from ..plexrec import tidy
             tidy.mark_cut_played(uid)
+        elif not _epoch_matches(rec, e):
+            return Response(status_code=404)
         # "at" is where a resume begins: the player opens there, and no
         # ffmpeg is wasted on the first seconds it was never going to show.
+        ep = int(e) if (e != "" and not is_cut) else None
         text = ondemand.playlist(rec, start == "0" or bool(is_cut),
-                                 None if is_cut else (float(at) if _AT.fullmatch(at) else None))
+                                 None if is_cut else (float(at) if _AT.fullmatch(at) else None),
+                                 epoch=ep)
         if text is None:
             return Response(status_code=404)
         return Response(text, media_type="application/vnd.apple.mpegurl",
                         headers={"Cache-Control": "no-store"})
+    row = db.one("SELECT recorded_by, source_epoch FROM recordings WHERE uid = ?", (uid,))
+    if not _epoch_matches(row, e):
+        return Response(status_code=404)
     path = recorder.playlist_path(uid)
     if not os.path.exists(path):
         return Response(status_code=404)
@@ -1826,34 +1876,48 @@ def playlist(uid: str, start: str = "", at: str = ""):
     text = _TARGET_LINE.sub(
         lambda m: f"#EXT-X-TARGETDURATION:{max(int(m.group(1)), recorder.SEGMENT_SECONDS)}", text)
     token = recorder.copy_token(uid)
-    if token:
+    ep_str = e if e != "" else (_epoch_str(row) or "")
+    if token and ep_str:
+        # Both the copy token and the epoch belong on the segment address so a
+        # player never mixes segments across restarts or source switches.
+        text = _SEGMENT_LINE.sub(rf"\1?c={token}&e={ep_str}", text)
+    elif token:
         # A copy made again has segments with the old names; a player keeps
         # a segment for a day, so each start gets its own addresses.
         text = _SEGMENT_LINE.sub(rf"\1?c={token}", text)
+    elif ep_str:
+        text = _SEGMENT_LINE.sub(rf"\1?e={ep_str}", text)
     # Never cached: it is the one file that changes while a recording runs.
     return Response(text, media_type="application/vnd.apple.mpegurl",
                     headers={"Cache-Control": "no-store"})
 
 
 @router.get("/hlsk/{token}/{uid}/master.m3u8")
-def master_playlist_k(token: str, uid: str, start: str = "", at: str = ""):
-    return master_playlist(uid, start, at)
+def master_playlist_k(token: str, uid: str, start: str = "", at: str = "", e: str = ""):
+    return master_playlist(uid, start, at, e)
 
 
 @router.get("/hlsk/{token}/{uid}/index.m3u8")
-def playlist_k(token: str, uid: str, start: str = "", at: str = ""):
-    return playlist(uid, start, at)
+def playlist_k(token: str, uid: str, start: str = "", at: str = "", e: str = ""):
+    return playlist(uid, start, at, e)
 
 
 @router.get("/hlsk/{token}/{uid}/{segment}")
-async def segment_k(token: str, uid: str, segment: str, request: Request):
-    return await segment_(uid, segment, request)
+async def segment_k(token: str, uid: str, segment: str, request: Request, e: str = ""):
+    return await segment_(uid, segment, request, e)
 
 
 @router.get("/hls/{uid}/{segment}")
-async def segment_(uid: str, segment: str, request: Request):
+async def segment_(uid: str, segment: str, request: Request, e: str = ""):
     if not _UID.match(uid) or not _SEGMENT.fullmatch(segment):
         return Response(status_code=404)
+    if e != "":
+        row = db.one(
+            "SELECT source_epoch FROM recordings WHERE uid = ? OR plex_cut_uid = ?",
+            (uid, uid),
+        )
+        if not _epoch_matches(row, e):
+            return Response(status_code=404)
     # A recording made on demand: the segment is made now if it is not there
     # yet. Waited for without holding a thread, and given up when the player
     # has gone.

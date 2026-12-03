@@ -16,7 +16,7 @@ import uuid
 
 from .. import db, ondemand, recorder
 from ..plex import Plex
-from . import audiomap, notices, number, rows
+from . import audiomap, notices, rows
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +26,8 @@ RECHECK_SECONDS = 86400
 _RETRY_DELAYS = (3600, 86400)
 _NO_COPY = {"", "none", "off", "waiting", "looking", "no_room"}
 _UNSET = object()
+_BANNER_SWITCHED = "Plex finished recording. You are now watching Plex's saved copy."
+_BANNER_REMOVED = " Plex removed the ad break you were in."
 
 
 def _parse_stat(raw: str | None) -> dict | None:
@@ -80,15 +82,43 @@ def stable(rec, path: str, now: int) -> bool:
     return False
 
 
-def _is_idle(rec, now: int) -> bool:
-    """In Release 3, only switch when nobody watched within the idle window."""
-    if ondemand.running(rec["uid"]):
-        return False
-    watched = rec["watched_at"]
-    if watched is None:
-        return True
-    idle_s = max(0, number("plexrec_copy_idle_minutes")) * 60
-    return now - int(watched) >= idle_s
+def _map_from_epoch(rec, seconds: float, client_epoch: int) -> tuple[float, bool] | None:
+    """Map `seconds` from `client_epoch` into the row's current epoch, or None if current."""
+    if client_epoch < 0 or (rec["recorded_by"] or "couchelephant") != "plex":
+        return None
+    current_epoch = int(rec["source_epoch"] or 0)
+    if client_epoch >= current_epoch:
+        return None
+    if rec["state"] != "in_plex" or rec["plex_gone"]:
+        return None
+    pos = max(0.0, float(seconds))
+    amap = _parse_map(rec["plex_map"])
+    if amap is not None and amap.segments:
+        return amap.forward(pos)
+    return pos, False
+
+
+def position_in(rec, seconds: float, client_epoch: int) -> float:
+    """Map `seconds` from `client_epoch` into `rec`'s current timeline."""
+    mapped = _map_from_epoch(rec, seconds, client_epoch)
+    if mapped is None:
+        return max(0.0, float(seconds))
+    return mapped[0]
+
+
+def pending_for(rec, client_epoch: int, seconds: float) -> dict | None:
+    """Return the live-switch reply payload when `client_epoch` is behind `rec`'s epoch."""
+    mapped = _map_from_epoch(rec, seconds, client_epoch)
+    if mapped is None:
+        return None
+    pos, removed = mapped
+    banner = _BANNER_SWITCHED + (_BANNER_REMOVED if removed else "")
+    return {
+        "epoch": int(rec["source_epoch"] or 0),
+        "position": pos,
+        "removed_break": bool(removed),
+        "banner": banner,
+    }
 
 
 def _file_duration(rec, path: str) -> float:
@@ -200,29 +230,10 @@ def _forget_cut(cut_uid: str | None) -> None:
     shutil.rmtree(recorder.rec_dir(cut_uid), ignore_errors=True)
 
 
-def _stash_ready_map(rec, amap: audiomap.AudioMap) -> None:
-    if not amap.trusted:
-        return
-    cut_uid = rec["plex_cut_uid"]
-    recorder._set(
-        rec["id"],
-        plex_map=amap.to_json(),
-        plex_switch_state="ready",
-        plex_cut_uid=None,
-    )
-    _forget_cut(cut_uid)
-
-
 def switch(rec, amap: audiomap.AudioMap, final_path: str, now: int) -> None:
     """Move `rec` to `in_plex` on `final_path` with mapped resume position."""
-    if not _is_idle(rec, now):
-        _stash_ready_map(rec, amap)
-        return
     with ondemand.lock(rec["uid"]):
         rec = recorder.get(rec["id"]) or rec
-        if not _is_idle(rec, now):
-            _stash_ready_map(rec, amap)
-            return
         cut_uid = rec["plex_cut_uid"]
         mapped_pos = amap.forward(rec["position"] or 0)[0]
         stat_json = _file_stat_json(final_path, now, _parse_stat(rec["plex_final_stat"]))

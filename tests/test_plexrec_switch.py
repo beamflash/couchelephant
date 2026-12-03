@@ -302,7 +302,7 @@ def test_held_plays_the_copy_and_offers_the_cut_version(mode1, plex_folder_guard
         try:
             c = TestClient(app)
             info = c.get(f"/api/tv/recordings/{held['id']}").json()["recording"]
-            assert info["playlist"].endswith(f"/hls/{held['uid']}/master.m3u8")
+            assert info["playlist"].endswith(f"/hls/{held['uid']}/master.m3u8?e=0")
             assert info["cut_playlist"].endswith(f"/hls/{cut_uid}/master.m3u8?start=0")
             assert info["epoch"] == 0
 
@@ -345,7 +345,8 @@ def test_held_plays_the_copy_and_offers_the_cut_version(mode1, plex_folder_guard
             ondemand.shutdown()
 
 
-def test_no_switch_while_someone_watches(mode1, plex_folder_guard, monkeypatch):
+def test_switches_while_someone_watches_and_keeps_copy(mode1, plex_folder_guard, monkeypatch):
+    """Release 4 lifts the idle wait for switching; tidy still keeps the copy until idle."""
     monkeypatch.setattr("app.plexrec.follow.POLL_SECONDS", 0.05)
     _learn()
     now = int(time.time())
@@ -355,15 +356,11 @@ def test_no_switch_while_someone_watches(mode1, plex_folder_guard, monkeypatch):
 
         plexrec.tick(now + 15)
         plexrec.tick(now + 200)
-        still = _row(rec["id"])
-        assert still["state"] == "finished"
-        assert still["plex_path"] is None
-
-        # 10 idle minutes (600 s) past watched_at (now + 100): switches.
-        plexrec.tick(now + 700)
         done = _row(rec["id"])
         assert done["state"] == "in_plex"
         assert done["plex_path"] == final
+        assert done["source_epoch"] == 1
+        assert os.path.isfile(recorder.broadcast_path(rec["uid"]))
 
 
 @pytest.mark.skipif(not teststreams.available(), reason="the real ffmpeg is not on PATH")
