@@ -1,0 +1,33 @@
+{
+  "Metadata": [
+    {
+      "Media": [
+        {
+          "Part": [
+            {
+              "container": "mpegts",
+              "file": "/media/video/tv/Test Show/Season 1/Test Show - 2026-12-02 21 33 17 - Test Show.ts",
+              "size": 188000
+            }
+          ],
+          "audioChannels": 6,
+          "audioCodec": "ac3",
+          "container": "mpegts",
+          "duration": 300000,
+          "videoCodec": "mpeg2video"
+        }
+      ],
+      "addedAt": 1796268797,
+      "duration": 300000,
+      "grandparentTitle": "Test Show",
+      "guid": "plex://episode/grab-1",
+      "index": 1,
+      "originallyAvailableAt": "2026-12-02",
+      "parentIndex": 1,
+      "ratingKey": "7001",
+      "title": "Test Show",
+      "type": "episode",
+      "viewCount": 0
+    }
+  ]
+}

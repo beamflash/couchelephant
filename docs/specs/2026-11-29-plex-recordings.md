@@ -782,3 +782,41 @@ Each step ships on its own if it is complete and tested.
   is True, CouchElephant can map against the original instead.
 - `/media/subscriptions/scheduled` returned `complete` items with no
   `Metadata.title`; titles come from `plex_grabs` as today.
+
+## Addendum: probe results, pending
+
+The probe (`scripts/plex_probe.py`) is written and tested against the fake Plex,
+but it has not been run on the owner's Plex yet (the owner books a 5 to 10
+minute show through Plex DVR, and the run is on the host that runs the
+CouchElephant container). Until it is, the samples in `tests/data/plex_probe/`
+are synthetic (see the README there) and the facts below stay unconfirmed. Each
+line says what the build uses meanwhile; the probe's `--summary` prints the
+answer for each one.
+
+Already known, so not pending: the `.grab` folder is at `video/tv/.grab`; a
+finished DVR item is `mpegts`, MPEG-2 video, AC-3 5.1, with `Media/Part/file`;
+the owner's DVR has `comskipEnabled=false`; complete grabs carry no
+`Metadata.title`; the subscription's padding is the settings
+`startOffsetMinutes` and `endOffsetMinutes` in its `Setting` list (read by
+`app/sync.py` and `app/passes.py`, and checked against a live Plex on
+2026-09-13), so that name is no longer a guess.
+
+Pending, with the default in use:
+
+| Fact | Default until the probe answers | Used by |
+|---|---|---|
+| File and folder names inside `.grab` | Any `.ts` file under `.grab` at any depth that grew in the last 60 s; no name is assumed | Task 14 |
+| The `status` values and when each appears | `scheduled`, `inprogress`, `complete`; a grab that leaves the list or goes to `error` before `ends_at` is a cancel | Tasks 13, 18 |
+| Whether `/library/metadata` lists the in-progress item and gives `Media/Part/file` | It may not. Nothing waits for it; the item appearing is only one of the end signals | Tasks 13, 17 |
+| When the item appears relative to the file move | At the move or after it. The final file is stable for 120 s before anything switches | Task 17 |
+| Move by rename (same inode) or copy | Either. The follower reads by offset, never by inode, and a source shorter than the copy keeps the copy | Task 15 |
+| Whether commercial removal rewrites in place or writes a new file, before or after the move, and how long it takes | A late change inside 24 hours is caught by the final-file stat (size, mtime) and maps again | Tasks 17, 26 |
+| The field that marks a DVR item (`is_dvr_item`) | First `Media.container` is `mpegts` and the `Part.file` ends in `.ts` | Task 6 |
+| The DVR setting that says removal is on (`removal_on`) | The DVR's `comskipEnabled` setting read as true. This also holds the copy for the re-check window when Plex only marks commercials for skip, which costs disk and nothing else | Task 18 |
+| Padding field names | `startOffsetMinutes` and `endOffsetMinutes`, as above | Task 13 |
+| Whether `Part.file` is set while the item is in progress (`plex_grabs.part_file`) | Not used until seen; `.grab` discovery by growth and score is the path | Task 14 |
+
+When the probe has run, replace each default in the table with the answer and
+its evidence, put the scrubbed samples in `tests/data/plex_probe/` in place of
+the synthetic ones, and change the plan tasks named in the last column if an
+answer differs.

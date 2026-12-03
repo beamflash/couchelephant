@@ -1,0 +1,43 @@
+{
+  "Dvr": [
+    {
+      "Device": [
+        {
+          "ChannelMapping": [
+            {
+              "channelKey": "id-41-1",
+              "deviceIdentifier": "41.1"
+            },
+            {
+              "channelKey": "id-38-1",
+              "deviceIdentifier": "38.1"
+            },
+            {
+              "channelKey": "id-9-1",
+              "deviceIdentifier": "9.1"
+            },
+            {
+              "channelKey": "id-5-1",
+              "deviceIdentifier": "5.1"
+            }
+          ],
+          "key": "1"
+        }
+      ],
+      "Setting": [
+        {
+          "id": "comskipEnabled",
+          "value": "false"
+        },
+        {
+          "id": "comskipMethod",
+          "value": "0"
+        }
+      ],
+      "epgIdentifier": "tv.plex.providers.epg.cloud:5",
+      "key": "5",
+      "lineupTitle": "Test Lineup",
+      "refreshedAt": 1796268797
+    }
+  ]
+}

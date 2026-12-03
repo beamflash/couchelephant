@@ -1,0 +1,13 @@
+[
+  {
+    "event": "a .grab file exists and the grab is inprogress",
+    "grab_file": "tv/.grab/4f1c9a7be2d0-grab/0.ts",
+    "tick": 1
+  },
+  {
+    "event": "the file has moved into the library and the grab is complete",
+    "final": "/media/video/tv/Test Show/Season 1/Test Show - 2026-12-02 21 33 17 - Test Show.ts",
+    "same_inode": true,
+    "tick": 2
+  }
+]
