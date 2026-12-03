@@ -37,7 +37,7 @@ def plex_recording(tmp_path, monkeypatch):
     monkeypatch.setattr(recorder, "FFMPEG", shutil.which("ffmpeg"))
     db.set_setting("recorder_encoder", "software")
     ondemand.allow()
-    yield
+    yield dvr
     ondemand.shutdown()
 
 
@@ -63,3 +63,39 @@ def test_a_finished_plex_recording_is_listed_and_plays(page, plex_recording):
         page.wait_for_function("document.getElementById('tvvideo').currentTime > 2",
                                timeout=30000)
     assert page.csp_violations == []
+
+
+def test_delete_asks_the_red_question_and_leaves_the_file_with_the_setting_off(
+        page, plex_recording, tmp_path):
+    dvr = plex_recording
+    db.set_setting("plexrec_delete_in_plex", "0")
+    path = db.one("SELECT plex_path FROM recordings WHERE recorded_by = 'plex'")["plex_path"]
+    page.goto("/recordings")
+    page.click('.subtab[data-sub="recorded"]')
+    row = page.locator("#reclist .recrow")
+    row.first.wait_for()
+    row.first.locator("[data-del]").click()
+    assert (row.first.locator('[role="alert"]').inner_text()
+            == "Removes it from CouchElephant. Plex still has it.")
+    assert row.first.locator("[data-delplex]").inner_text() == "Delete in Plex too"
+    row.first.locator("[data-del]").click()
+    page.wait_for_function("document.querySelectorAll('#reclist .recrow').length === 0")
+    assert os.path.exists(path), "the file stays in Plex's folder"
+
+    # Setting on: the question says Plex goes too (a second recording, since
+    # the first is hidden for good).
+    src = str(tmp_path / "second.ts")
+    teststreams.program(src, 12, seed=8)
+    dvr.start("ui2", "9.1", "Royals Game", seconds=12, source=src)
+    dvr.grow("ui2", 12)
+    dvr.finish("ui2", "rename")
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as p:
+        assert rows.scan_finished(p, int(time.time())) == 1
+    db.set_setting("plexrec_delete_in_plex", "1")
+    page.goto("/recordings")
+    page.click('.subtab[data-sub="recorded"]')
+    row.first.wait_for()
+    row.first.locator("[data-del]").click()
+    assert (row.first.locator('[role="alert"]').inner_text()
+            == "Deletes it from CouchElephant and from Plex.")
+    assert row.first.locator("[data-delplex]").count() == 0

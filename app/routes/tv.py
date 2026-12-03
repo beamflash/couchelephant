@@ -474,6 +474,24 @@ def _on_demand_seconds(rec, view) -> float | None:
     return float(d) if d and d > 0 else None
 
 
+def _delete_words(rec, by: str) -> dict:
+    """What the red question says, and the second button when there is one.
+    A CouchElephant row keeps the words the pages build themselves."""
+    if by != "plex":
+        return {"delete_confirm": f"Deletes {rec['title'] or 'this recording'} for good.",
+                "delete_in_plex_too": None}
+    also = plexrec.flag("plexrec_delete_in_plex")
+    if rec["state"] == "recording":
+        return {"delete_confirm": "Stops and deletes it in Plex too." if also else
+                "Removes it from CouchElephant. Plex is still recording it.",
+                "delete_in_plex_too": None}
+    if also:
+        return {"delete_confirm": "Deletes it from CouchElephant and from Plex.",
+                "delete_in_plex_too": None}
+    return {"delete_confirm": "Removes it from CouchElephant. Plex still has it.",
+            "delete_in_plex_too": "Delete in Plex too"}
+
+
 def recording_json(request: Request, rec) -> dict:
     view = recorder.view_info(rec["uid"])
     gone = _plex_file_gone(rec, view)
@@ -493,6 +511,9 @@ def recording_json(request: Request, rec) -> dict:
         "state": state,
         "recorded_by": by,
         "locked": cannot,
+        **_delete_words(rec, by),
+        "end_note": ("This recording was deleted in Plex."
+                     if rec["plex_gone"] == "deleted" else None),
         "title": big, "subtitle": small,
         "channel": (_channel(request, rec["channel_vcn"], rec["channel_title"])
                     if rec["channel_vcn"] or by != "plex"
@@ -1577,8 +1598,9 @@ async def tv_record_move(airing_id: str = Form(...),
 
 
 @router.post("/api/tv/recordings/{rec_id}/delete")
-def tv_recording_delete(request: Request, rec_id: int):
-    """Delete a recording for good, from here and from Plex."""
+def tv_recording_delete(request: Request, rec_id: int, in_plex: str = Form("")):
+    """Delete a recording for good, from here and from Plex. A Plex
+    recording follows the setting, or `in_plex` ("1" or "0") when sent."""
     if not _may_delete(request):
         return JSONResponse({"ok": False, "error":
                              "This television is not allowed to delete. Turn it on "
@@ -1588,7 +1610,12 @@ def tv_recording_delete(request: Request, rec_id: int):
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
     try:
-        handover.delete(rec)
+        if (rec["recorded_by"] or "couchelephant") == "plex":
+            from ..plexrec import rows as plex_rows
+            asked = in_plex.strip()
+            plex_rows.delete(rec, None if asked == "" else asked == "1")
+        else:
+            handover.delete(rec)
     except handover.HandoverError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=409)
     return {"ok": True, "message": "Deleted."}

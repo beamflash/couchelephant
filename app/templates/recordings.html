@@ -1458,19 +1458,25 @@ window.passTab = 'sports';
     if (canDelete) {
       if (sure === r.id) {
         // The red step: says what goes, and only a second press removes it.
+        var plexRow = r.recorded_by === 'plex';
         h += '<button type="button" class="tiny danger sure" data-del="1">' +
-             (live ? 'Yes, stop it and delete the recording and its file'
+             (plexRow ? (live ? 'Yes, stop and delete it' : 'Yes, delete it')
+              : live ? 'Yes, stop it and delete the recording and its file'
                    : 'Yes, delete the recording and its file' +
                      (r.state === 'in_plex' && CE.plex() ? ', and from Plex' : '')) + '</button>' +
+             (plexRow && r.delete_in_plex_too
+              ? '<button type="button" class="tiny danger sure" data-delplex="1">' +
+                esc(r.delete_in_plex_too) + '</button>' : '') +
              '<button type="button" class="tiny" data-undo="1">Keep it</button>' +
-             '<span class="dim tiny" role="alert">Deletes ' + esc(r.title || 'this recording') +
-             ' for good.</span>';
+             '<span class="dim tiny" role="alert">' + (plexRow ? esc(r.delete_confirm)
+               : 'Deletes ' + esc(r.title || 'this recording') + ' for good.') + '</span>';
       } else {
         h += '<button type="button" class="tiny danger" data-del="1">' +
              (live ? 'Stop and delete' : 'Delete') + '</button>';
       }
     }
     h += '</div></div>';
+    if (r.end_note) h += '<div class="recin"><span class="dim tiny">' + esc(r.end_note) + '</span></div>';
     if (r.handover_error) {
       // Plex has not been given this one yet. Say why, and offer to try now
       // instead of waiting for the automatic try.
@@ -1598,7 +1604,8 @@ window.passTab = 'sports';
     var play = e.target.closest('[data-at]');
     if (play && CE.Player) { CE.Player.play(r, play.dataset.at); return; }
     if (e.target.closest('[data-undo]')) { disarm(r.id); return; }
-    if (e.target.closest('[data-del]')) {
+    var also = e.target.closest('[data-delplex]');
+    if (also || e.target.closest('[data-del]')) {
       if (sure !== r.id) {
         sure = r.id; draw();
         var yes = wrap.querySelector('[data-rec="' + r.id + '"] [data-del]');
@@ -1606,7 +1613,9 @@ window.passTab = 'sports';
         return;
       }
       sure = null;
-      fetch('/api/tv/recordings/' + r.id + '/delete', {method: 'POST'})
+      fetch('/api/tv/recordings/' + r.id + '/delete', {method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: also ? 'in_plex=1' : ''})
         .then(CE.readJson).then(function (j) {
           window.loadRecorded();
           // Said where it can be reported from, not in a pop-up that vanishes.

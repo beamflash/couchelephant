@@ -6,12 +6,14 @@ stream. A Plex row has `recorded_by = 'plex'`, state `in_plex`.
 """
 import json
 import logging
+import os
+import time
 import uuid
 
 import httpx
 
-from .. import db, recorder
-from ..plex import PlexError
+from .. import db, ondemand, recorder
+from ..plex import Plex, PlexError
 from . import PLEX, flag, places
 
 log = logging.getLogger(__name__)
@@ -190,3 +192,94 @@ def read_positions(plex, now: int) -> int:
         recorder._set(r["id"], **cols)
         changed += len(cols) > 1
     return changed
+
+
+def in_progress(rec) -> bool:
+    """Plex is still recording it."""
+    return rec["state"] == "recording"
+
+
+def _plex_params():
+    return db.get_setting("plex_url"), db.get_setting("plex_token")
+
+
+def _hide(*keys: str) -> None:
+    now = int(time.time())
+    with db.tx() as c:
+        for k in keys:
+            c.execute("INSERT OR IGNORE INTO plex_hidden (key, hidden_at) VALUES (?, ?)",
+                      (k, now))
+
+
+def delete(rec, also_in_plex: bool | None = None) -> None:
+    """Delete a Plex row for good. In Plex too (the setting, unless told):
+    Plex deletes its own item first, and when it cannot be reached nothing
+    changes. Otherwise the row is hidden so the next scan does not make it
+    again. Our own folder goes with the row; a Plex folder is never touched."""
+    from ..handover import HandoverError
+    if also_in_plex is None:
+        also_in_plex = flag("plexrec_delete_in_plex")
+    rk = rec["plex_rating_key"]
+    if also_in_plex:
+        if not rk:
+            # Plex has not made the item yet, so there is nothing to stop.
+            raise HandoverError("Plex has not started this recording's file yet. "
+                                "Try again in a minute.")
+        try:
+            with Plex(*_plex_params()) as plex:
+                plex.delete_item(rk)
+        except (PlexError, httpx.HTTPError) as e:
+            # Not answering at all is an httpx error and never a PlexError.
+            raise HandoverError(f"Plex did not answer, so nothing was deleted: {e}") from e
+    else:
+        keys = [_hidden_key(rk)] if rk else []
+        if in_progress(rec) and rec["plex_grab_id"]:
+            keys.append(f"grab:{rec['plex_grab_id']}")
+        _hide(*keys)
+    recorder.cancel(rec["id"])
+
+
+_checked: dict[str, int] = {}
+CHECK_EVERY = 3600
+
+
+def _root_present(rec) -> bool:
+    """Every folder of the row's section is here, so a missing item is believed."""
+    for s in places.sections():
+        if str(s.get("key")) == str(rec["plex_section"]):
+            return _section_ready(s) and all(
+                os.path.isdir(x["local"]) for x in s["locations"])
+    return False
+
+
+def check_gone(plex, now: int) -> int:
+    """Rows whose item Plex no longer has. Gone from Plex with its folder
+    here: the row goes, unless someone is watching it, when it is marked and
+    goes after they stop. Each item is asked about once an hour. Returns how
+    many rows were removed."""
+    removed = 0
+    for r in db.query(
+            "SELECT * FROM recordings WHERE recorded_by = 'plex' AND state = 'in_plex' "
+            "AND plex_rating_key IS NOT NULL AND plex_rating_key != ''"):
+        marked = r["plex_gone"] == "deleted"
+        if not marked:
+            if now - _checked.get(r["uid"], -CHECK_EVERY) < CHECK_EVERY:
+                continue
+            _checked[r["uid"]] = now
+            try:
+                if plex.library_item(r["plex_rating_key"]) is not None:
+                    continue
+            except (PlexError, httpx.HTTPError) as e:
+                log.info("item %s not checked yet: %s", r["plex_rating_key"], e)
+                continue
+        if not _root_present(r):
+            continue
+        with ondemand.lock(r["uid"]):
+            if recorder.watched_recently(r) or ondemand.running(r["uid"]):
+                if not marked:
+                    recorder._set(r["id"], plex_gone="deleted", plex_gone_at=now)
+                continue
+            recorder.cancel(r["id"])
+        _checked.pop(r["uid"], None)
+        removed += 1
+    return removed
