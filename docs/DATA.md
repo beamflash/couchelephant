@@ -214,6 +214,7 @@ New columns on existing tables:
 | `playlist_channels.user_number` | Your number for an entry. It lives on the entry so it survives the channel row moving |
 | `recordings.library_path`, `filed_at` | Where a finished recording was filed in the library folder, and when |
 | `recordings.watched_through_at` | When a recording was watched to the end |
+| `recordings.live_height`, `live_source` | A live session's size (lines high; `NULL` is the broadcast's own), and the live row whose capture it reads (`NULL`: its own). A row with a `live_source` holds no tuner |
 | `passes.keep`, `keep_n` | The keep rule: `all`, `last_n` or `days_after_watched`, and N |
 
 ## What is not covered

@@ -289,6 +289,18 @@ What it does not do:
   folder and moves it when it ends, and CouchElephant will not read a file
   Plex is still writing.
 
+**Live TV at several sizes (multiview).** A player can ask for a live
+channel at a smaller size (360, 540 or 720 lines), which the encoder scales
+down (on the graphics chip with VAAPI). One channel at two sizes is two live
+sessions on one tuner: the second follows the first one's broadcast file from
+where it is now, so it is live at once. If the first is closed while a
+second size still plays, its capture is kept for the follower (its own copy
+stops) and ends with the last follower; a recording that needs the tuner ends
+them all. Live TV with no free tuner is refused at once, with the reason,
+instead of waiting. **Most live channels at once** (Settings, Recording,
+CouchElephant DVR; 0 for no limit) caps how many live copies the server
+makes; a channel joined on a second screen does not count.
+
 Padding comes from Plex's own start and end settings when the recording or
 pass carries them, and from the two padding settings under **CouchElephant DVR**
 when it does not.

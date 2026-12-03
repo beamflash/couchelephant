@@ -336,3 +336,61 @@ def test_home_says_the_plain_statement():
 def test_site_says_the_plain_statement_once():
     site = (Path(__file__).resolve().parents[1] / "site" / "index.html").read_text(encoding="utf-8")
     assert " ".join(site.split()).count(STATEMENT) == 1
+
+
+# ---- The real wiki: Multiview ----
+#
+# The page is written in docs/wiki-pending/ on the branch that builds the
+# feature and goes into the wiki with its release. Until then the test builds
+# the wiki with it added.
+
+PENDING = Path(__file__).resolve().parents[1] / "docs" / "wiki-pending"
+MULTIVIEW_WORDS = [
+    "Adding to multiview: 2 of 4 tuners in use",
+    "No free tuner for 41.1. All 4 are in use: 3 by multiview, 1 by a recording of "
+    "Chiefs at Bills. Remove a tile or wait for the recording to end.",
+    "1 by another app (Plex or something else)",
+    "Stop all 3 channels?", "**Stop**", "**Keep watching**",
+    "Remove this tile first, then add.",
+    "Most this device plays: 4",
+    "Resume your last multiview (3 channels)",
+    "Ended: a recording of Chiefs at Bills needed this tuner.",
+    "The server ended this channel.",
+    "**Tuning**", "**Buffering**", "**Paused**", "**Try again**", "**Remove**",
+    "**Full screen**", "**Swap with...**", "**Change channel**", "**Closed captions**",
+    "**On screen**", "**Recording, no extra tuner**", "**No free tuner**",
+    "Most live channels at once (0 for no limit)",
+]
+
+
+def _multiview_wiki(tmp_path):
+    """The real wiki, with the Multiview page and its sidebar line when the
+    wiki does not have them yet."""
+    import shutil
+    wiki = tmp_path / "wiki"
+    shutil.copytree(WIKI_DIR, wiki, ignore=shutil.ignore_patterns(".git"))
+    if not (wiki / "Multiview.md").is_file():
+        shutil.copy(PENDING / "Multiview.md", wiki / "Multiview.md")
+    side = (wiki / "_Sidebar.md").read_text(encoding="utf-8")
+    if "Multiview" not in side:
+        side = side.replace("- [[The apps|The-apps]]\n", "- [[The apps|The-apps]]\n- [[Multiview]]\n")
+        (wiki / "_Sidebar.md").write_text(side, encoding="utf-8")
+    return wiki
+
+
+@real_wiki
+def test_multiview_page_is_in_the_sidebar_and_builds(tmp_path):
+    wiki = _multiview_wiki(tmp_path)
+    assert "[[Multiview]]" in (wiki / "_Sidebar.md").read_text(encoding="utf-8")
+    warns = wb.prepare(wiki, tmp_path / "work")
+    assert warns == []
+    page = next(p for p in wb.read_pages(wiki) if p.name == "Multiview")
+    assert (tmp_path / "work" / "docs" / page.out).is_file()
+
+
+def test_multiview_page_says_every_message_word_for_word():
+    page = WIKI_DIR / "Multiview.md"
+    text = (page if page.is_file() else PENDING / "Multiview.md").read_text(encoding="utf-8")
+    for words in MULTIVIEW_WORDS:
+        assert words in text, words
+    assert "—" not in text and not EMOJI.search(text)

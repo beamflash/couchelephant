@@ -26,7 +26,9 @@ server.
   as many of each as you like. CouchElephant ships no channel lists and no
   stream links.
 - **Optional apps.** Apple TV, iPhone and iPad apps are separate, optional
-  viewers of the server you run. The server never needs them.
+  viewers of the server you run. The server never needs them. On Apple TV
+  and iPad, multiview plays up to 4 live channels at once, each on its own
+  tuner, with the sound on the one in focus.
 
 Latest version and downloads: [releases](https://github.com/beamflash/couchelephant/releases/latest).
 Setup guides and help: the [CouchElephant wiki](https://couchelephant.app/wiki/).
