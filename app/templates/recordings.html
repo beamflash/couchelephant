@@ -1440,11 +1440,13 @@ window.passTab = 'sports';
     bits.push(fmtDay(r.begins_at) + ' ' + fmtTime(r.begins_at));
     bits.push(clock(r.seconds));
     var live = r.state === 'recording';
+    var locked = r.locked || (!r.playable && !!r.note);
     var h = '<div class="recrow" data-rec="' + r.id + '"><div class="pmeta"><b>' +
             esc(standsForGroup ? r.group : (episode || r.title)) + '</b>' +
-            '<span class="dim tiny">' + esc(bits.join(', ')) + '</span></div>' + badge(r) +
-            '<div class="pacts">';
-    if (r.locked) {
+            '<span class="dim tiny">' + esc(bits.join(', ')) + '</span>';
+    if (!locked && r.note) h += '<span class="dim tiny">' + esc(r.note) + '</span>';
+    h += '</div>' + badge(r) + '<div class="pacts">';
+    if (locked) {
       h += '<span class="dim tiny">' + esc(r.note || '') + '</span>';
     } else if (live) {
       h += '<button type="button" class="tiny primary" data-at="start">Start from beginning</button>' +
@@ -1455,7 +1457,7 @@ window.passTab = 'sports';
     } else {
       h += '<button type="button" class="tiny primary" data-at="start">Play</button>';
     }
-    if (!r.locked && r.cut_playlist) {
+    if (!locked && r.cut_playlist) {
       h += '<button type="button" class="tiny" data-at="cut">' + "Plex's cut version</button>";
     }
     if (canDelete) {

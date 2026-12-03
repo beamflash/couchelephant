@@ -1,15 +1,18 @@
-"""A finished Plex recording, listed on Recordings and played from Plex's file."""
+"""Plex DVR recordings, listed and played in the browser."""
+import json
 import os
 import shutil
+import subprocess
 import time
 
 import pytest
 
-from app import db, ondemand, recorder
+from app import adskip, db, ondemand, plexrec, recorder, sync
 from app.plex import Plex
-from app.plexrec import places, rows
+from app.plexrec import follow, places, rows
 from tests import teststreams
 from tests.fake_plex_dvr import PlexDvr
+from tests.test_recorder import _until
 
 pytestmark = pytest.mark.skipif(not teststreams.available(),
                                 reason="the real ffmpeg is not on PATH")
@@ -193,4 +196,356 @@ def test_plex_recordings_settings(page, plex_recording):
     page.click('.subtab[data-sub="recorded"]')
     page.wait_for_selector("#reclist .recrow")
     assert "Chiefs Game" in page.locator("#reclist .recrow").first.inner_text()
+
+
+FAKE_COMSKIP = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fake_comskip.py"
+)
+
+
+def _setup_mode1(monkeypatch):
+    lib = os.environ["COUCHELEPHANT_LIBRARY"]
+    for sub in ("films", "tv"):
+        os.makedirs(os.path.join(lib, sub), exist_ok=True)
+    db.set_setting("recorder_default", "plex")
+    db.set_setting("recorder_shows_section", "2")
+    db.set_setting("recorder_movies_section", "1")
+    db.set_setting("recorder_encoder", "software")
+    monkeypatch.setattr(recorder, "FFMPEG", shutil.which("ffmpeg"))
+    monkeypatch.setattr(follow, "POLL_SECONDS", 0.05)
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as p:
+        places.learn(p)
+    ondemand.allow()
+    return PlexDvr(lib)
+
+
+def _start_growing_plex(dvr, grab_id, vcn, title, src, src_seconds,
+                        grow_first=10, grow_second=10, now=None):
+    now = now or int(time.time())
+    dvr.start(grab_id, vcn, title, seconds=src_seconds, source=src)
+    dvr.grow(grab_id, grow_first)
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as p:
+        sync.refresh_grabs(p)
+    rows.from_grabs(now)
+    plexrec.tick(now)
+    dvr.grow(grab_id, grow_second)
+    plexrec.tick(now + 5)
+    rec = db.one("SELECT * FROM recordings WHERE plex_grab_id = ?", (grab_id,))
+    assert rec is not None
+    return rec, now
+
+
+def _has_h264(page):
+    return page.evaluate("MediaSource.isTypeSupported('video/mp4; codecs=\"avc1.64001f\"')")
+
+
+def _webm_bytes(seconds: int) -> bytes:
+    ffmpeg = shutil.which("ffmpeg")
+    out = subprocess.run(
+        [ffmpeg, "-v", "error", "-f", "lavfi",
+         "-i", f"color=c=black:s=64x64:r=10:d={seconds}",
+         "-c:v", "libvpx", "-f", "webm", "pipe:1"],
+        capture_output=True, check=True,
+    )
+    return out.stdout
+
+
+def _attach_webm_if_no_h264(page, seconds: int):
+    if _has_h264(page):
+        return
+    data = _webm_bytes(seconds)
+    page.route("**/test-video.webm",
+               lambda r: r.fulfill(body=data, content_type="video/webm"))
+    page.evaluate("""() => {
+        const v = document.getElementById('tvvideo');
+        v.src = '/test-video.webm';
+        v.load();
+    }""")
+    page.wait_for_function("document.getElementById('tvvideo').readyState >= 2",
+                           timeout=15000)
+
+
+@pytest.fixture
+def plex_cleanup():
+    yield
+    recorder.shutdown()
+    adskip.shutdown()
+    ondemand.shutdown()
+    plexrec._growth._seen.clear()
+
+
+def test_plex_recording_plays_while_plex_records(page, tmp_path, monkeypatch, plex_cleanup):
+    dvr = _setup_mode1(monkeypatch)
+    src = str(tmp_path / "live.ts")
+    teststreams.program(src, 20, seed=11)
+    rec, _now = _start_growing_plex(dvr, "ui-live1", "9.1", "Sunday Game", src, 20)
+    _until(lambda: recorder.view_info(rec["uid"])["segments"] > 0, seconds=25)
+
+    page.goto("/home")
+    card = page.locator("#tvlive .tvcard").first
+    card.wait_for()
+    assert "Sunday Game" in card.inner_text()
+    assert page.locator("#tvlive .tvcard.locked").count() == 0
+    assert card.locator(".pill.ce").inner_text().strip() == "Recording"
+    assert "Plex is recording" not in card.inner_text()
+    assert card.locator('[data-at="start"]').is_visible()
+    assert card.locator('[data-at="live"]').is_visible()
+
+    with page.expect_response(lambda r: "/seg0" in r.url, timeout=40000) as seg, \
+            page.expect_response(lambda r: "/index.m3u8" in r.url) as playlist:
+        card.locator('[data-at="start"]').click()
+    assert playlist.value.status == 200
+    assert "#EXTM3U" in playlist.value.text()
+    assert "seg00000.ts" in playlist.value.text()
+    page.wait_for_selector(".tvplayer:not([hidden])")
+    assert seg.value.status == 200 and seg.value.body()[:1] == b"\x47"
+    if _has_h264(page):
+        page.wait_for_function("document.getElementById('tvvideo').currentTime > 2",
+                               timeout=30000)
+    page.click("#tvpclose")
+
+    page.goto("/recordings")
+    page.click('.subtab[data-sub="recorded"]')
+    row = page.locator("#reclist .recrow").first
+    row.wait_for()
+    assert "Sunday Game" in row.inner_text()
+    assert row.locator(".pill").all_inner_texts() == ["Recording"]
+    assert "In Plex" not in page.locator("#reclist").inner_text()
+    assert row.locator('[data-at="start"]').is_visible()
+    assert row.locator('[data-at="live"]').is_visible()
+    assert page.csp_violations == []
+
+
+def test_skip_ad_inside_a_break_on_a_plex_copy(page, tmp_path, monkeypatch, plex_cleanup):
+    monkeypatch.setattr(adskip, "COMSKIP", FAKE_COMSKIP)
+    monkeypatch.setattr(adskip, "LIVE_START_BYTES", 1)
+    plan_path = tmp_path / "plan.json"
+    stop = tmp_path / "stop"
+    plan_path.write_text(json.dumps({
+        "stop": str(stop), "reached": 100, "live": [[4.0, 12.0]], "final": [[4.0, 12.0]],
+    }))
+    monkeypatch.setenv("FAKE_COMSKIP_PLAN", str(plan_path))
+
+    try:
+        dvr = _setup_mode1(monkeypatch)
+        src = str(tmp_path / "adshow.ts")
+        teststreams.program(src, 20, seed=12, breaks=[(4, 12)])
+        rec, now = _start_growing_plex(dvr, "ui-ad1", "9.1", "Ad Copy Show", src, 20)
+        _until(lambda: recorder.view_info(rec["uid"])["segments"] > 0, seconds=25)
+        recorder.tick(now + 5)
+        _until(lambda: (adskip.tick(now + 5)
+                        or db.query("SELECT * FROM ad_breaks WHERE recording_id = ?", (rec["id"],))),
+               seconds=15)
+
+        page.goto("/home")
+        card = page.locator("#tvlive .tvcard").first
+        card.wait_for()
+        with page.expect_response(lambda r: f"/recordings/{rec['id']}/breaks" in r.url) as brk, \
+                page.expect_response(lambda r: "/seg0" in r.url, timeout=40000):
+            card.locator('[data-at="start"]').click()
+        assert brk.value.status == 200
+        assert brk.value.json()["breaks"] == [{"start": 4.0, "end": 12.0}]
+        page.wait_for_selector(".tvplayer:not([hidden])")
+
+        _attach_webm_if_no_h264(page, 16)
+        page.evaluate("""() => {
+            const v = document.getElementById('tvvideo');
+            v.currentTime = 5.0;
+            v.dispatchEvent(new Event('timeupdate'));
+        }""")
+        page.wait_for_selector("#tvpskip:not([hidden])", timeout=10000)
+        page.click("#tvpskip")
+        page.wait_for_function("document.getElementById('tvvideo').currentTime >= 12.0",
+                               timeout=10000)
+        assert page.csp_violations == []
+    finally:
+        stop.write_text("")
+
+
+def test_scrub_inside_what_exists(page, tmp_path, monkeypatch, plex_cleanup):
+    dvr = _setup_mode1(monkeypatch)
+    src = str(tmp_path / "scrub.ts")
+    teststreams.program(src, 24, seed=13)
+    rec, now = _start_growing_plex(
+        dvr, "ui-scrub", "9.1", "Growing Show", src, 24, grow_first=8, grow_second=8
+    )
+    _until(lambda: recorder.view_info(rec["uid"])["segments"] >= 2, seconds=25)
+
+    page.goto("/home")
+    card = page.locator("#tvlive .tvcard").first
+    card.wait_for()
+    with page.expect_response(lambda r: "/index.m3u8" in r.url, timeout=40000) as idx1, \
+            page.expect_response(lambda r: "/seg0" in r.url, timeout=40000):
+        card.locator('[data-at="start"]').click()
+    assert idx1.value.status == 200
+    body1 = idx1.value.text()
+    assert "#EXT-X-ENDLIST" not in body1
+    segs1 = body1.count("#EXTINF:")
+    assert segs1 >= 2
+    page.wait_for_selector(".tvplayer:not([hidden])")
+
+    # Grow the rest while the player is open and confirm the playlist grows.
+    dvr.grow("ui-scrub", 8)
+    _until(lambda: recorder.view_info(rec["uid"])["segments"] > segs1, seconds=25)
+    idx2 = page.request.get(f"/hls/{rec['uid']}/index.m3u8")
+    assert idx2.status == 200
+    assert idx2.text().count("#EXTINF:") > segs1
+
+    _attach_webm_if_no_h264(page, 16)
+    page.evaluate("""() => {
+        const v = document.getElementById('tvvideo');
+        v.currentTime = 6.0;
+    }""")
+    page.wait_for_function("document.getElementById('tvvideo').currentTime >= 5.5",
+                           timeout=10000)
+    assert page.evaluate("document.getElementById('tvvideo').seekable.end(0) >= 6.0")
+
+    with page.expect_response(
+            lambda r: f"/recordings/{rec['id']}/position" in r.url and r.request.method == "POST"
+    ) as pos_req:
+        page.click("#tvpclose")
+    assert pos_req.value.status == 200
+    saved = db.one("SELECT position FROM recordings WHERE id = ?", (rec["id"],))["position"]
+    assert saved >= 5.5
+    assert page.csp_violations == []
+
+
+def test_copy_off_shows_the_note_and_no_play(page, tmp_path, monkeypatch, plex_cleanup):
+    dvr = _setup_mode1(monkeypatch)
+    db.set_setting("plexrec_copy", "0")
+    now = int(time.time())
+    dvr.start("ui-off", "9.1", "No Copy Show", seconds=600)
+    dvr.grow("ui-off", 10)
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as p:
+        sync.refresh_grabs(p)
+    rows.from_grabs(now)
+    plexrec.tick(now)
+
+    page.goto("/home")
+    card = page.locator("#tvlive .tvcard").first
+    card.wait_for()
+    assert "No Copy Show" in card.inner_text()
+    assert "Plex is recording. It plays here when Plex finishes." in card.inner_text()
+    assert card.locator("[data-play]").count() == 0
+
+    page.goto("/recordings")
+    page.click('.subtab[data-sub="recorded"]')
+    row = page.locator("#reclist .recrow").first
+    row.wait_for()
+    assert "No Copy Show" in row.inner_text()
+    assert "Plex is recording. It plays here when Plex finishes." in row.inner_text()
+    assert row.locator("[data-at]").count() == 0
+    assert page.csp_violations == []
+
+
+def test_held_row_offers_plex_cut_version(page, tmp_path, monkeypatch, plex_cleanup):
+    dvr = _setup_mode1(monkeypatch)
+    src = str(tmp_path / "held.ts")
+    teststreams.program(src, 14, seed=14)
+    rec, now = _start_growing_plex(
+        dvr, "ui-held", "9.1", "Held Cut Show", src, 14, grow_first=7, grow_second=7
+    )
+    dest = recorder.broadcast_path(rec["uid"])
+    _until(lambda: os.path.exists(dest) and os.path.getsize(dest) == os.path.getsize(src),
+           seconds=20)
+
+    dvr.finish("ui-held", "cut", remove=[(2, 6)])
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as p:
+        sync.refresh_grabs(p)
+    plexrec.tick(now + 10)
+    _until(lambda: (recorder.tick(now + 10) or not recorder.busy(rec["id"])), seconds=20)
+    plexrec.tick(now + 15)
+    plexrec.tick(now + 140)
+
+    held = recorder.get(rec["id"])
+    assert held["state"] == "finished"
+    assert held["plex_switch_state"] == "held"
+    cut_uid = held["plex_cut_uid"]
+    assert cut_uid
+    recorder._set(rec["id"], position=90.0)
+
+    pos_calls = []
+    page.on("request", lambda req: pos_calls.append(req.url)
+            if f"/recordings/{rec['id']}/position" in req.url else None)
+
+    page.goto("/recordings")
+    page.click('.subtab[data-sub="recorded"]')
+    row = page.locator("#reclist .recrow").first
+    row.wait_for()
+    cut_btn = row.locator('[data-at="cut"]')
+    assert cut_btn.is_visible()
+    assert cut_btn.inner_text().strip() == "Plex's cut version"
+
+    with page.expect_response(lambda r: f"/hls/{cut_uid}/index.m3u8" in r.url, timeout=40000) as idx, \
+            page.expect_response(lambda r: f"/hls/{cut_uid}/seg0" in r.url, timeout=40000) as seg:
+        cut_btn.click()
+    assert idx.value.status == 200
+    assert "start=0" in idx.value.url
+    assert seg.value.status == 200 and seg.value.body()[:1] == b"\x47"
+    page.wait_for_selector(".tvplayer:not([hidden])")
+    page.click("#tvpclose")
+
+    assert pos_calls == []
+    assert recorder.get(rec["id"])["position"] == 90.0
+    assert page.csp_violations == []
+
+
+def test_a_canceled_recording_says_so_at_the_end(page, tmp_path, monkeypatch, plex_cleanup):
+    dvr = _setup_mode1(monkeypatch)
+    src = str(tmp_path / "cancel.ts")
+    teststreams.program(src, 14, seed=15)
+    rec, now = _start_growing_plex(
+        dvr, "ui-cancel", "9.1", "Canceled Show", src, 14, grow_first=7, grow_second=7
+    )
+    _until(lambda: recorder.view_info(rec["uid"])["segments"] > 0, seconds=25)
+    dest = recorder.broadcast_path(rec["uid"])
+    _until(lambda: os.path.exists(dest) and os.path.getsize(dest) == os.path.getsize(src),
+           seconds=20)
+
+    dvr.finish("ui-cancel", "cancel")
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as p:
+        sync.refresh_grabs(p)
+    plexrec.tick(now + 10)
+    _until(lambda: (recorder.tick(now + 10) or not recorder.busy(rec["id"])), seconds=20)
+
+    canceled = recorder.get(rec["id"])
+    assert canceled["state"] == "finished"
+    assert canceled["plex_gone"] == "canceled"
+
+    page.goto("/home")
+    card = page.locator("#tvrecent .tvcard").first
+    card.wait_for()
+    assert "Canceled Show" in card.inner_text()
+    assert "Plex canceled this" in card.inner_text()
+    assert card.locator('[data-at="start"]').is_visible()
+
+    page.goto("/recordings")
+    page.click('.subtab[data-sub="recorded"]')
+    row = page.locator("#reclist .recrow").first
+    row.wait_for()
+    assert "Canceled Show" in row.inner_text()
+    assert "Plex canceled this recording." in page.locator("#reclist").inner_text()
+
+    with page.expect_response(lambda r: "/seg0" in r.url, timeout=40000):
+        row.locator('[data-at="start"]').click()
+    page.wait_for_selector(".tvplayer:not([hidden])")
+    if _has_h264(page):
+        page.evaluate("""() => {
+            const v = document.getElementById('tvvideo');
+            v.currentTime = Math.max(0, (v.duration || 14) - 0.2);
+            v.play();
+        }""")
+    else:
+        _attach_webm_if_no_h264(page, 1)
+        page.evaluate("""() => {
+            const v = document.getElementById('tvvideo');
+            v.currentTime = Math.max(0, (v.duration || 1) - 0.1);
+            v.play();
+        }""")
+    page.wait_for_function(
+        "() => { const m = document.getElementById('tvpmsg');"
+        " return m && !m.hidden && m.textContent === 'Plex canceled this recording.'; }",
+        timeout=15000,
+    )
+    assert page.csp_violations == []
 

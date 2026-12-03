@@ -121,7 +121,13 @@
       showSkip();
     });
     video.addEventListener('pause', function () { pausedAt = Date.now(); });
-    video.addEventListener('play', function () { pausedAt = null; });
+    video.addEventListener('play', function () {
+      pausedAt = null;
+      if (now && now.end_note && msg && msg.textContent === now.end_note) say('');
+    });
+    video.addEventListener('ended', function () {
+      if (now && now.end_note) say(now.end_note);
+    });
   }
 
   function breakAt(t) {
