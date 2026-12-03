@@ -47,9 +47,9 @@ At the most this device plays, the line under the grid says
 
 | | Apple TV (Siri Remote) | iPad |
 |---|---|---|
-| Move the focus and the sound | swipe or click to another tile | tap a tile |
-| Full screen | Select | tap the focused tile again, double tap, or pinch out |
-| Back to the grid | Menu | pinch in, Escape, or the close button |
+| Move the focus and the sound | swipe or click to another tile | tap a tile, or arrow keys on a keyboard |
+| Full screen | Select | tap the focused tile again, double tap, pinch out, or Return |
+| Back to the grid | Menu | pinch in, or Escape on a keyboard |
 | Tile menu | hold Select | touch and hold |
 | Pause the focused tile | Play/Pause | Space on a keyboard |
 | Leave | Menu, then **Stop** | the close button top left, or swipe down with two fingers |
