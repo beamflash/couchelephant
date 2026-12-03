@@ -455,7 +455,9 @@ def _sport_show(show) -> bool:
 
 def _plex_file_gone(rec, view) -> bool:
     """In Plex, no whole viewing copy of ours, and no file to make one from."""
-    return (rec["state"] == "in_plex" and not view["complete"]
+    is_plex_in_plex = rec["recorded_by"] == "plex" and rec["state"] == "in_plex"
+    return (rec["state"] == "in_plex"
+            and (is_plex_in_plex or not view["complete"])
             and not ondemand._source(rec))
 
 
@@ -464,9 +466,17 @@ def _on_demand_seconds(rec, view) -> float | None:
     its stream is made on demand (ondemand.py): the length the stream lists
     when that is known, else the length it was recorded for. Nothing is probed
     here, a list of recordings must stay quick."""
-    if rec["state"] != "in_plex" or view["complete"]:
+    is_plex_in_plex = rec["recorded_by"] == "plex" and rec["state"] == "in_plex"
+    if rec["state"] != "in_plex" or (view["complete"] and not is_plex_in_plex):
         return None
     d = ondemand.cached_duration(rec["uid"])
+    if d is None and rec["plex_map"]:
+        try:
+            segs = json.loads(rec["plex_map"]).get("segments") or []
+            if segs:
+                d = float(segs[-1][1])
+        except (ValueError, TypeError, IndexError):
+            pass
     if d is None and rec["started_at"] and rec["ended_at"]:
         d = rec["ended_at"] - rec["started_at"]
     if d is None:
@@ -529,6 +539,9 @@ def recording_json(request: Request, rec) -> dict:
         "playable": (view["segments"] > 0 or state in ("in_plex",)) and not gone,
         # The master playlist, which tells a player the captions are there.
         "playlist": f"{_base(request)}/hls/{rec['uid']}/master.m3u8",
+        "cut_playlist": (f"{_base(request)}/hls/{rec['plex_cut_uid']}/master.m3u8?start=0"
+                         if rec["plex_switch_state"] == "held" and rec["plex_cut_uid"] else None),
+        "epoch": rec["source_epoch"] or 0,
         "error": rec["error"] if state == "failed" else None,
         # A finished recording that Plex has not been given yet, and why, and
         # how long until the automatic try. "Retry now" does not wait for it.
@@ -730,7 +743,7 @@ def recording(request: Request, rec_id: int):
 
 
 @router.get("/api/tv/recordings/{rec_id}/stream")
-def recording_stream(request: Request, rec_id: int):
+def recording_stream(request: Request, rec_id: int, cut: str = ""):
     """The playlist address to play this recording from, asked for when play
     starts. With sign-in on and a paired device it carries a pass (see above),
     so a TV that fetches the stream over AirPlay can open it."""
@@ -738,13 +751,16 @@ def recording_stream(request: Request, rec_id: int):
     if not rec:
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
-    uid = rec["uid"]
-    url = f"{_base(request)}/hls/{uid}/master.m3u8"
+    want_cut = (cut in ("1", "true", "yes")
+                and rec["plex_switch_state"] == "held" and rec["plex_cut_uid"])
+    uid = rec["plex_cut_uid"] if want_cut else rec["uid"]
+    suffix = "?start=0" if want_cut else ""
+    url = f"{_base(request)}/hls/{uid}/master.m3u8{suffix}"
     if auth.mode() != "none":
         dev = device_for(request)
         if dev and dev["key_hash"]:
             try:
-                url = f"{_base(request)}/hlsk/{stream_pass(dev, uid)}/{uid}/master.m3u8"
+                url = f"{_base(request)}/hlsk/{stream_pass(dev, uid)}/{uid}/master.m3u8{suffix}"
             except StreamSecretError:
                 return JSONResponse({"ok": False, "error":
                                      "AirPlay video is not available: the server cannot "
@@ -814,13 +830,25 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0):
 
 
 @router.post("/api/tv/recordings/{rec_id}/position")
-def position(rec_id: int, seconds: float = Form(...)):
+def position(rec_id: str, seconds: float = Form(...), cut: str = Form(""),
+             uid: str = Form("")):
     """Where the player is. Also how the app knows somebody is watching, which
-    is what holds a finished recording back from being moved to Plex."""
-    if not recorder.get(rec_id):
+    is what holds a finished recording back from being moved to Plex.
+    Cut-version playback stores no resume position."""
+    if not rec_id.isdigit():
+        if _UID.match(rec_id) and db.one(
+                "SELECT 1 FROM recordings WHERE plex_cut_uid = ?", (rec_id,)):
+            return {"ok": True}
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
-    recorder.watching(rec_id, seconds)
+    rid = int(rec_id)
+    rec = recorder.get(rid)
+    if not rec:
+        return JSONResponse({"ok": False, "error": "That recording is gone."},
+                            status_code=404)
+    if cut in ("1", "true", "yes") or (uid and uid == rec["plex_cut_uid"]):
+        return {"ok": True}
+    recorder.watching(rid, seconds)
     return {"ok": True}
 
 
@@ -1727,10 +1755,11 @@ def live_keepalive(rec_id: int, paused: str = Form("")):
 def master_playlist(uid: str, start: str = "", at: str = ""):
     """One picture and the broadcast's captions, CC1, inside it. Without this
     line Apple's player never offers captions, even though they are there."""
-    if not _UID.match(uid) or not (os.path.exists(recorder.playlist_path(uid))
-                                   or ondemand.use(uid)):
+    od_rec = ondemand.use(uid) if _UID.match(uid) else None
+    if not _UID.match(uid) or not (os.path.exists(recorder.playlist_path(uid)) or od_rec):
         return Response(status_code=404)
-    variant = "index.m3u8" + ("?start=0" if start == "0" else
+    is_cut = isinstance(od_rec, dict) and od_rec.get("_cut")
+    variant = "index.m3u8" + ("?start=0" if (start == "0" or is_cut) else
                               f"?at={at}" if _AT.fullmatch(at) else "")
     # No language: CC1 is whatever the station captions in, English on most,
     # French or Spanish on others, and a wrong label is worse than none.
@@ -1753,9 +1782,11 @@ def playlist(uid: str, start: str = "", at: str = ""):
         return Response(status_code=404)
     rec = ondemand.use(uid)
     if rec:
+        is_cut = isinstance(rec, dict) and rec.get("_cut")
         # "at" is where a resume begins: the player opens there, and no
         # ffmpeg is wasted on the first seconds it was never going to show.
-        text = ondemand.playlist(rec, start == "0", float(at) if _AT.fullmatch(at) else None)
+        text = ondemand.playlist(rec, start == "0" or bool(is_cut),
+                                 None if is_cut else (float(at) if _AT.fullmatch(at) else None))
         if text is None:
             return Response(status_code=404)
         return Response(text, media_type="application/vnd.apple.mpegurl",

@@ -1455,6 +1455,9 @@ window.passTab = 'sports';
     } else {
       h += '<button type="button" class="tiny primary" data-at="start">Play</button>';
     }
+    if (!r.locked && r.cut_playlist) {
+      h += '<button type="button" class="tiny" data-at="cut">' + "Plex's cut version</button>";
+    }
     if (canDelete) {
       if (sure === r.id) {
         // The red step: says what goes, and only a second press removes it.

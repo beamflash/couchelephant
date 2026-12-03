@@ -9,11 +9,13 @@ import logging
 import os
 import time
 import uuid
+import zoneinfo
+from datetime import UTC, datetime
 
 import httpx
 
 from .. import db, ondemand, passes, recart, recorder, sync
-from ..plex import Plex, PlexError
+from ..plex import Plex, PlexError, norm_title
 from . import PLEX, copying, flag, on, places
 
 log = logging.getLogger(__name__)
@@ -135,7 +137,7 @@ def _note_inprogress_item(item: dict, rk: str) -> bool:
             if in_grab:
                 return True
         for g in db.query(
-                "SELECT id FROM plex_grabs WHERE status = 'inprogress' AND guid = ?",
+                "SELECT id FROM plex_grabs WHERE guid = ?",
                 (guid,)):
             if db.one("SELECT 1 FROM plex_hidden WHERE key = ?", (f"grab:{g['id']}",)):
                 _hide(_hidden_key(rk))
@@ -400,3 +402,127 @@ def check_gone(plex, now: int) -> int:
         _checked.pop(r["uid"], None)
         removed += 1
     return removed
+
+
+def _honor_hidden_grab(rec, rk: str) -> None:
+    gid = rec["plex_grab_id"]
+    if gid and db.one("SELECT 1 FROM plex_hidden WHERE key = ?", (f"grab:{gid}",)):
+        _hide(_hidden_key(rk))
+
+
+def _expected_dates(rec) -> set[str]:
+    dates: set[str] = set()
+    guid = rec["program_guid"]
+    if guid:
+        prog = db.one("SELECT originally_available FROM programs WHERE guid = ?", (guid,))
+        if prog and prog["originally_available"]:
+            dates.add(prog["originally_available"])
+    if rec["begins_at"] is not None:
+        b = int(rec["begins_at"])
+        dates.add(time.strftime("%Y-%m-%d", time.localtime(b)))
+        dates.add(datetime.fromtimestamp(b, tz=UTC).strftime("%Y-%m-%d"))
+        tz_name = db.get_setting("timezone")
+        if tz_name:
+            try:
+                dates.add(datetime.fromtimestamp(b, tz=zoneinfo.ZoneInfo(tz_name)).strftime("%Y-%m-%d"))
+            except Exception:
+                pass
+    return dates
+
+
+def _matches_row(item: dict, rec, expected_dates: set[str]) -> bool:
+    is_movie = (rec["ptype"] == "movie") or (item.get("type") == "movie")
+    if is_movie:
+        if norm_title(item.get("title")) != norm_title(rec["title"] or rec["show_title"]):
+            return False
+        oaa = item.get("originallyAvailableAt")
+        if oaa and expected_dates and oaa in expected_dates:
+            return True
+        if rec["year"] is not None and item.get("year") == rec["year"]:
+            return True
+        return not oaa and rec["year"] is None
+    if norm_title(item.get("title")) != norm_title(rec["title"]):
+        return False
+    if norm_title(item.get("grandparentTitle")) != norm_title(rec["show_title"]):
+        return False
+    se_match = (
+        rec["season"] is not None and rec["episode"] is not None
+        and item.get("parentIndex") is not None and item.get("index") is not None
+        and int(item["parentIndex"]) == int(rec["season"])
+        and int(item["index"]) == int(rec["episode"])
+    )
+    oaa = item.get("originallyAvailableAt")
+    oaa_match = bool(oaa and expected_dates and oaa in expected_dates)
+    return oaa_match or se_match
+
+
+def _claim_final(plex: Plex, rec, rk: str) -> dict | None:
+    if db.one("SELECT 1 FROM recordings WHERE id != ? AND plex_rating_key = ?", (rec["id"], rk)):
+        return None
+    full = plex.library_item(rk)
+    if not full:
+        return None
+    plex_file = _item_path(full)
+    if not plex_file or _in_grab_dir(plex_file):
+        return None
+    local = places.to_local(plex_file)
+    if not local or not os.path.isfile(local):
+        return None
+    if db.one("SELECT 1 FROM recordings WHERE id != ? AND (plex_path = ? OR plex_final_path = ?)",
+              (rec["id"], local, local)):
+        return None
+    _honor_hidden_grab(rec, rk)
+    recorder._set(rec["id"], plex_rating_key=rk, plex_final_path=local)
+    return full
+
+
+def find_final(plex: Plex, rec, now: int) -> dict | None:
+    """Find Plex's final library item for `rec`, set `plex_rating_key` and
+    `plex_final_path` (local), and return the item dict or None."""
+    if rec["plex_rating_key"]:
+        got = _claim_final(plex, rec, str(rec["plex_rating_key"]))
+        if got:
+            return got
+    sec_by_key = {str(s.get("key")): s for s in places.sections()}
+    if rec["plex_section"]:
+        sec_keys = [str(rec["plex_section"])]
+    else:
+        want = "movie" if rec["ptype"] == "movie" else "show"
+        sec_keys = [str(s["key"]) for s in places.sections()
+                    if s.get("type") == want or not rec["ptype"]]
+    pad = max(0, int(rec["begins_at"]) - int(rec["starts_at"])) \
+        if rec["begins_at"] is not None and rec["starts_at"] is not None else 0
+    anchor = (rec["started_at"] if rec["started_at"] is not None
+              else (rec["starts_at"] or rec["begins_at"] or 0))
+    cutoff = int(anchor) - pad
+    expected_dates = _expected_dates(rec)
+    for sec_key in sec_keys:
+        sec_info = sec_by_key.get(sec_key)
+        if sec_info and sec_info.get("type") in ("movie", "show"):
+            type_ = 1 if sec_info["type"] == "movie" else 4
+        else:
+            type_ = 1 if rec["ptype"] == "movie" else 4
+        start, done = 0, False
+        while not done:
+            page = plex.recently_added(sec_key, type_, start, PAGE)
+            if not page:
+                break
+            for item in page:
+                added = int(item.get("addedAt") or 0)
+                if not added:
+                    continue
+                if added < cutoff:
+                    done = True
+                    break
+                if not _matches_row(item, rec, expected_dates):
+                    continue
+                rk = str(item.get("ratingKey") or "")
+                if not rk:
+                    continue
+                full = _claim_final(plex, rec, rk)
+                if full:
+                    return full
+            start += len(page)
+            if len(page) < PAGE:
+                break
+    return None

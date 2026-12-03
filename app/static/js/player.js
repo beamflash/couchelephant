@@ -7,7 +7,7 @@
 (function () {
   var el = null, video = null, msg = null, hls = null, now = null, beat = null;
   var onNow = null, beat_n = 0, pausedAt = null;
-  var breaks = [], breaksTimer = null;
+  var breaks = [], breaksTimer = null, playingCut = false;
   var guideBox = null, guideLoadedAt = 0;
   var CC_KEY = 'ce.captions';
 
@@ -215,7 +215,7 @@
       // and then gone (a crashed tab, a lost connection) frees it in a minute.
       fetch('/api/tv/live/' + now.id + '/keepalive',
             {method: 'POST', body: new URLSearchParams({paused: video.paused ? '1' : '0'})});
-    } else {
+    } else if (!playingCut) {
       fetch('/api/tv/recordings/' + now.id + '/position',
             {method: 'POST', body: new URLSearchParams({seconds: video.currentTime || 0})});
     }
@@ -233,10 +233,12 @@
     say(text);
   }
 
-  /* `at` is 'start', 'resume' or 'live'. */
+  /* `at` is 'start', 'resume', 'live', or 'cut'. */
   function open(r, at) {
     build();
     now = r;
+    playingCut = at === 'cut' && !!r.cut_playlist;
+    var src = playingCut ? r.cut_playlist : r.playlist;
     header(r.channel, r.title);
     el.querySelector('#tvps').textContent = r.subtitle || '';
     el.querySelector('#tvpdesc').textContent = '';
@@ -252,12 +254,12 @@
       hls.on(Hls.Events.ERROR, function (e, data) {
         if (data.fatal) say('The video stopped: ' + data.details + '.');
       });
-      hls.loadSource(r.playlist);     // hls.js is told where to start above
+      hls.loadSource(src);            // hls.js is told where to start above
       hls.attachMedia(video);
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       // Safari plays it itself, and like the Apple TV it opens a growing
       // playlist at its live end unless the playlist says otherwise.
-      video.src = r.playlist + (from === 0 ? '?start=0' : '');
+      video.src = src + (from === 0 && src.indexOf('?') === -1 ? '?start=0' : '');
       if (from > 0) {
         video.addEventListener('loadedmetadata', function once() {
           video.removeEventListener('loadedmetadata', once);
@@ -271,7 +273,7 @@
     video.play().catch(function () {});
     report();
     whatIsOn();
-    loadBreaks();
+    if (!playingCut) loadBreaks();
     beat = setInterval(function () {
       report();
       // Live TV paused longer than the limit set on the server plays on from
@@ -297,7 +299,7 @@
     el.querySelector('#tvpskip').hidden = true;
     if (hls) { hls.destroy(); hls = null; }
     video.pause(); video.removeAttribute('src'); video.load();
-    now = null;
+    now = null; playingCut = false;
   }
 
   function close() {

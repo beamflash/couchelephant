@@ -81,6 +81,12 @@ def _write(uid: str, name: str, text: str):
 
 
 def _source(rec) -> str | None:
+    if isinstance(rec, dict) and rec.get("_cut"):
+        p = rec.get("plex_final_path")
+        return p if p and os.path.exists(p) else None
+    if rec["recorded_by"] == "plex" and rec["state"] == "in_plex":
+        p = rec["plex_path"]
+        return p if p and os.path.exists(p) else None
     for p in (rec["plex_path"], rec["library_path"], recorder.broadcast_path(rec["uid"])):
         if p and os.path.exists(p):
             return p
@@ -89,10 +95,25 @@ def _source(rec) -> str | None:
 
 def use(uid: str):
     """The recording row when its stream is made on demand: in Plex, nothing of
-    ours converting it, no whole viewing copy, and a file to read from."""
-    rec = db.one("SELECT * FROM recordings WHERE uid = ?", (uid,))
-    if (not rec or not (rec["state"] == "in_plex"
-                        or (rec["state"] == "finished" and rec["library_path"]))
+    ours converting it, no whole viewing copy, and a file to read from.
+    Also serves a switched Plex row even while the copy's playlist remains,
+    and a held row's `plex_cut_uid` from `plex_final_path`."""
+    rec = db.one("SELECT * FROM recordings WHERE uid = ? OR plex_cut_uid = ?", (uid, uid))
+    if not rec:
+        return None
+    if rec["plex_cut_uid"] == uid:
+        if rec["recorded_by"] != "plex" or rec["plex_switch_state"] != "held":
+            return None
+        cut = dict(rec)
+        cut["uid"] = uid
+        cut["_cut"] = True
+        return cut if _source(cut) else None
+    if rec["recorded_by"] == "plex" and rec["state"] == "in_plex":
+        if recorder.busy(rec["id"]) or not _source(rec):
+            return None
+        return rec
+    if (not (rec["state"] == "in_plex"
+             or (rec["state"] == "finished" and rec["library_path"]))
             or recorder.busy(rec["id"])
             or recorder.view_info(uid)["complete"] or not _source(rec)):
         return None

@@ -115,6 +115,47 @@ def _follow_step(now: int) -> None:
                 follow.forget(r["id"])
     except Exception:  # noqa: BLE001
         log.exception("Plex followers not finished")
+    try:
+        from . import rows
+        for r in db.query(
+                "SELECT * FROM recordings WHERE recorded_by = ? "
+                "AND state = 'recording' AND COALESCE(plex_copy_state, '') != 'copying' "
+                "ORDER BY id", (PLEX,)):
+            if recorder.busy(r["id"]):
+                continue
+            if rows.grab_end(r, now) == "complete":
+                recorder._set(r["id"], state="finished", ended_at=now, error=None)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex non-copy recordings not finished")
+
+
+def _settle_step(now: int) -> None:
+    """Find Plex's final file and move finished Plex rows onto it or hold them."""
+    from . import switch
+    rows_to_settle = db.query(
+        "SELECT * FROM recordings WHERE recorded_by = ? AND state = 'finished' "
+        "AND (COALESCE(plex_switch_state, '') != 'held' OR COALESCE(plex_map_next_at, 0) <= ?) "
+        "ORDER BY id", (PLEX, now))
+    if not rows_to_settle:
+        return
+    needs_plex = any(
+        not (r["plex_final_path"] and os.path.isfile(r["plex_final_path"]))
+        for r in rows_to_settle
+    )
+    if needs_plex:
+        from ..plex import Plex
+        with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
+            for r in rows_to_settle:
+                try:
+                    switch.settle(r, plex, now)
+                except Exception:  # noqa: BLE001
+                    log.exception("Plex recording %s not settled", r["id"])
+    else:
+        for r in rows_to_settle:
+            try:
+                switch.settle(r, None, now)
+            except Exception:  # noqa: BLE001
+                log.exception("Plex recording %s not settled", r["id"])
 
 
 def tick(now: int | None = None) -> None:
@@ -124,6 +165,10 @@ def tick(now: int | None = None) -> None:
         return
     now = int(time.time()) if now is None else now
     _follow_step(now)
+    try:
+        _settle_step(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex recordings not settled")
 
 
 def slow_tick(now: int | None = None) -> None:
@@ -136,6 +181,10 @@ def slow_tick(now: int | None = None) -> None:
     except Exception:  # noqa: BLE001
         log.exception("Plex schedule not refreshed")
     _follow_step(now)
+    try:
+        _settle_step(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex recordings not settled")
     try:
         _learn_places(now)
     except Exception:  # noqa: BLE001
