@@ -482,6 +482,11 @@ def main():
             if b["address"] == spare_url:
                 tunerbox.remove(b["id"])
         db.set_setting("live_copies_max", "0")
+        # The box frees a tuner when its reader hangs up; wait for all 4.
+        for _ in range(50):
+            if len(multi.live) == 0 and _free() == 4:
+                break
+            time.sleep(0.1)
         return {"ok": True, "free": _free(), "total": _total()}
 
     @web.app.post("/test/multiview/restore")
@@ -495,6 +500,7 @@ def main():
         return {"ok": True}
 
     def _free():
+        tunerbox.forget_statuses()
         try:
             return recorder.tuner.free()
         except Exception:
@@ -512,7 +518,8 @@ def main():
         return {"sessions": [{"id": str(r["id"]), "vcn": r["channel_vcn"],
                               "height": r["live_height"],
                               "source": str(r["live_source"]) if r["live_source"] else None,
-                              "kind": r["kind"], "kept": r["id"] in recorder._kept}
+                              "kind": r["kind"], "kept": r["id"] in recorder._kept,
+                              "paused": recorder._live_paused.get(r["id"])}
                              for r in rows],
                 "recordings": [{"id": str(r["id"]), "vcn": r["channel_vcn"],
                                 "state": r["state"], "title": r["title"]} for r in recs],
