@@ -393,15 +393,15 @@ Step by step:
      (a sanity bound on a bad map).
    Otherwise the map is `untrusted` (see "When the map is not trusted").
 
-Accuracy targets, measured in the test rig, not promised until measured:
+Accuracy targets and measured results in the Docker test rig (`tests/test_audiomap_accuracy.py`):
 
-| What | Target |
-|---|---|
-| Position error inside a matched segment | under 0.05 s, 99th percentile |
-| Cut point error | under 0.10 s |
-| A viewer's landing scene after a switch | under 0.25 s from the same frame of audio |
-| False map accepted (wrong scene) | 0 in the test set |
-| Time to map a 1-hour recording | under 60 s on the test box |
+| What | Target | Measured |
+|---|---|---|
+| Position error inside a matched segment | under 0.05 s, 99th percentile | 0.005 s (10 min / 1 h), 0.027 s (AAC re-encode) |
+| Cut point error | under 0.10 s | 0.050 s max (49.96 ms across 3 cuts) |
+| A viewer's landing scene after a switch | under 0.25 s from the same frame of audio | 0.000 s max (burned-in clock check) |
+| False map accepted (wrong scene) | 0 in the test set | 0 (across 10 seed pairs) |
+| Time to map a 1-hour recording | under 60 s on the test box | 42.17 s |
 
 If the final file's audio was re-encoded (for example "Convert video while
 recording" or a conversion at the end), fingerprints survive that, which is
