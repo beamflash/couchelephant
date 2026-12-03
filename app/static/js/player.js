@@ -5,10 +5,12 @@
    recordings and channels, Recordings plays recordings, and the guide tunes a
    channel, all through the three calls at the bottom. */
 (function () {
-  var el = null, video = null, msg = null, hls = null, now = null, beat = null;
+  var el = null, video = null, msg = null, banner = null, hls = null, now = null, beat = null;
   var onNow = null, beat_n = 0, pausedAt = null;
   var breaks = [], breaksTimer = null, playingCut = false;
   var guideBox = null, guideLoadedAt = 0;
+  var pendingSwitch = null, recoveredEpoch = -1, bannerShownEpoch = -1, pendingSeek = null;
+  var bannerTimer = null, bannerFadeTimer = null, wantedCc = false;
   var CC_KEY = 'ce.captions';
 
   // Captions on or off is kept in this browser, so the next video starts the
@@ -64,6 +66,16 @@
     document.body.appendChild(el);
     video = el.querySelector('#tvvideo');
     msg = el.querySelector('#tvpmsg');
+    banner = document.getElementById('tvpbanner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.className = 'tvpbanner';
+      banner.id = 'tvpbanner';
+      banner.setAttribute('role', 'status');
+      banner.setAttribute('aria-live', 'polite');
+      banner.hidden = true;
+      el.appendChild(banner);
+    }
     el.querySelector('#tvpclose').addEventListener('click', close);
     guideBox = el.querySelector('#tvpguidebox');
     el.querySelector('#tvpguide').addEventListener('click', function () {
@@ -71,6 +83,7 @@
     });
     el.querySelector('#tvpcc').addEventListener('click', function () {
       var on = this.getAttribute('aria-pressed') !== 'true';
+      wantedCc = on;
       keepCaptions(on);
       showCaptions(on);
     });
@@ -83,15 +96,17 @@
     // A track appears once the player has found captions in the video. It is
     // set the way this browser last left captions.
     video.textTracks.addEventListener('addtrack', function () {
-      setTimeout(function () { showCaptions(captionsWanted()); }, 0);
+      setTimeout(function () { showCaptions(wantedCc); }, 0);
     });
     // A second video on the same page reuses the track it already has, which
     // adds nothing, so the setting is laid on again once it plays.
-    video.addEventListener('playing', function () { showCaptions(captionsWanted()); });
+    video.addEventListener('playing', function () { showCaptions(wantedCc); });
     el.querySelector('#tvpstart').addEventListener('click', function () {
+      pendingSeek = null;
       video.currentTime = 0; video.play().catch(function () {});
     });
     el.querySelector('#tvplive').addEventListener('click', function () {
+      pendingSeek = null;
       video.currentTime = liveEdge(); video.play().catch(function () {});
     });
     document.addEventListener('keydown', function (e) {
@@ -114,7 +129,11 @@
       else report();
     });
     // Inside an ad break the Skip button shows. Nothing skips on its own.
-    video.addEventListener('timeupdate', showSkip);
+    video.addEventListener('seeked', function () { pendingSeek = null; });
+    video.addEventListener('timeupdate', function () {
+      if (pendingSeek != null && video.currentTime >= 0.5) pendingSeek = null;
+      showSkip();
+    });
     el.querySelector('#tvpskip').addEventListener('click', function () {
       var b = breakAt(video.currentTime);
       if (b) video.currentTime = b.end;
@@ -122,11 +141,24 @@
     });
     video.addEventListener('pause', function () { pausedAt = Date.now(); });
     video.addEventListener('play', function () {
+      var wasPaused = pausedAt !== null;
       pausedAt = null;
       if (now && now.end_note && msg && msg.textContent === now.end_note) say('');
+      if (pendingSwitch) {
+        var sw = pendingSwitch;
+        pendingSwitch = null;
+        applySwitch(sw);
+      } else if (wasPaused && now && now.recorded_by === 'plex' && !playingCut && now.kind !== 'live') {
+        report();
+      }
     });
     video.addEventListener('ended', function () {
       if (now && now.end_note) say(now.end_note);
+    });
+    video.addEventListener('error', function () {
+      if (!now || now.recorded_by !== 'plex' || playingCut || hls) return;
+      if (!video.getAttribute('src')) return;
+      recoverFrom404(true, 'playback error');
     });
   }
 
@@ -182,6 +214,220 @@
 
   function say(text) { msg.hidden = !text; msg.textContent = text || ''; }
 
+  function hideBanner() {
+    clearTimeout(bannerTimer); bannerTimer = null;
+    clearTimeout(bannerFadeTimer); bannerFadeTimer = null;
+    if (!banner) return;
+    banner.classList.remove('fading');
+    banner.hidden = true;
+    banner.textContent = '';
+  }
+
+  function showBanner(text) {
+    if (!banner) return;
+    clearTimeout(bannerTimer); bannerTimer = null;
+    clearTimeout(bannerFadeTimer); bannerFadeTimer = null;
+    if (!text) { hideBanner(); return; }
+    banner.classList.remove('fading');
+    banner.textContent = text;
+    banner.hidden = false;
+    bannerTimer = setTimeout(function () {
+      banner.classList.add('fading');
+      bannerFadeTimer = setTimeout(hideBanner, 500);
+    }, 6000);
+  }
+
+  function withEpoch(url, epoch) {
+    if (!url || epoch == null) return url;
+    try {
+      var u = new URL(url, window.location.href);
+      u.searchParams.set('e', String(epoch));
+      return u.toString();
+    } catch (e) {
+      var clean = url.replace(/([?&])e=[^&]*(&|$)/, '$1').replace(/[?&]$/, '');
+      return clean + (clean.indexOf('?') === -1 ? '?' : '&') + 'e=' + encodeURIComponent(epoch);
+    }
+  }
+
+  function isLoadError(data) {
+    if (!data || !window.Hls) return false;
+    var d = data.details;
+    return d === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
+           d === Hls.ErrorDetails.LEVEL_LOAD_ERROR ||
+           d === Hls.ErrorDetails.FRAG_LOAD_ERROR;
+  }
+
+  function isLoad404(data) {
+    return isLoadError(data) && !!(data.response && data.response.code === 404);
+  }
+
+  function currentPrefs() {
+    var ccBtn = el && el.querySelector('#tvpcc');
+    var cc = ccBtn && !ccBtn.hidden ? ccBtn.getAttribute('aria-pressed') === 'true' : wantedCc;
+    var hlsAudio = -1, hlsAudioLang = null, hlsAudioName = null;
+    if (hls && hls.audioTracks && hls.audioTrack >= 0 && hls.audioTracks[hls.audioTrack]) {
+      hlsAudio = hls.audioTrack;
+      hlsAudioLang = hls.audioTracks[hlsAudio].lang || null;
+      hlsAudioName = hls.audioTracks[hlsAudio].name || null;
+    }
+    var nativeAudio = -1, nativeAudioLang = null, nativeAudioLabel = null;
+    if (video && video.audioTracks) {
+      for (var i = 0; i < video.audioTracks.length; i++) {
+        if (video.audioTracks[i].enabled) {
+          nativeAudio = i;
+          nativeAudioLang = video.audioTracks[i].language || null;
+          nativeAudioLabel = video.audioTracks[i].label || null;
+          break;
+        }
+      }
+    }
+    wantedCc = cc;
+    return {
+      cc: cc,
+      hlsAudio: hlsAudio,
+      hlsAudioLang: hlsAudioLang,
+      hlsAudioName: hlsAudioName,
+      hlsSub: hls ? hls.subtitleTrack : -1,
+      nativeAudio: nativeAudio,
+      nativeAudioLang: nativeAudioLang,
+      nativeAudioLabel: nativeAudioLabel
+    };
+  }
+
+  function loadStream(src, from, prefs) {
+    pendingSeek = from > 0 ? from : null;
+    if (hls) { hls.destroy(); hls = null; }
+    if (video.getAttribute('src')) {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    }
+    if (window.Hls && Hls.isSupported()) {
+      hls = new Hls({startPosition: from, liveDurationInfinity: false});
+      if (prefs) {
+        var restoreAudio = function () {
+          if (!hls || !hls.audioTracks || !hls.audioTracks.length || prefs.hlsAudio < 0) return;
+          var match = -1;
+          for (var i = 0; i < hls.audioTracks.length; i++) {
+            var tr = hls.audioTracks[i];
+            if ((prefs.hlsAudioLang && tr.lang === prefs.hlsAudioLang &&
+                 (!prefs.hlsAudioName || tr.name === prefs.hlsAudioName)) ||
+                (!prefs.hlsAudioLang && prefs.hlsAudioName && tr.name === prefs.hlsAudioName)) {
+              match = i; break;
+            }
+          }
+          if (match < 0 && prefs.hlsAudio < hls.audioTracks.length) match = prefs.hlsAudio;
+          if (match >= 0) hls.audioTrack = match;
+        };
+        hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, restoreAudio);
+        hls.on(Hls.Events.MANIFEST_PARSED, function () {
+          restoreAudio();
+          if (prefs.hlsSub >= 0 && hls.subtitleTracks && prefs.hlsSub < hls.subtitleTracks.length) {
+            hls.subtitleTrack = prefs.hlsSub;
+          }
+        });
+      }
+      hls.on(Hls.Events.ERROR, function (e, data) {
+        if (now && now.recorded_by === 'plex' && !playingCut &&
+            (isLoad404(data) || (data.fatal && isLoadError(data)))) {
+          if (recoverFrom404(data.fatal, data.details)) return;
+        }
+        if (data.fatal) say('The video stopped: ' + data.details + '.');
+      });
+      hls.loadSource(src);            // hls.js is told where to start above
+      hls.attachMedia(video);
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      // Safari plays it itself, and like the Apple TV it opens a growing
+      // playlist at its live end unless the playlist says otherwise.
+      var q = src.indexOf('?') === -1 ? '?' : '&';
+      video.src = src + (from === 0 ? q + 'start=0' : '');
+      video.addEventListener('loadedmetadata', function once() {
+        video.removeEventListener('loadedmetadata', once);
+        if (from > 0) video.currentTime = from;
+        if (prefs && prefs.nativeAudio >= 0 && video.audioTracks && video.audioTracks.length) {
+          var idx = -1;
+          for (var i = 0; i < video.audioTracks.length; i++) {
+            var t = video.audioTracks[i];
+            if ((prefs.nativeAudioLang && t.language === prefs.nativeAudioLang) ||
+                (prefs.nativeAudioLabel && t.label === prefs.nativeAudioLabel)) {
+              idx = i; break;
+            }
+          }
+          if (idx < 0 && prefs.nativeAudio < video.audioTracks.length) idx = prefs.nativeAudio;
+          if (idx >= 0) {
+            for (var j = 0; j < video.audioTracks.length; j++) {
+              video.audioTracks[j].enabled = (j === idx);
+            }
+          }
+        }
+      });
+    } else {
+      say('This browser cannot play the video. Use Safari, Chrome, Edge or Firefox.');
+      return false;
+    }
+    video.play().catch(function () {});
+    if (prefs && captionTracks().length) showCaptions(prefs.cc);
+    return true;
+  }
+
+  function applySwitch(sw) {
+    if (!now || !sw) return;
+    var nextEp = Number(sw.epoch);
+    if (nextEp <= Number(now.epoch || 0)) {
+      if (sw.banner && bannerShownEpoch !== nextEp) {
+        bannerShownEpoch = nextEp;
+        showBanner(sw.banner);
+      }
+      return;
+    }
+    var prefs = currentPrefs();
+    now.epoch = nextEp;
+    now.playlist = withEpoch(now.playlist, nextEp);
+    now.complete = true;
+    el.querySelector('#tvplive').hidden = true;
+    el.querySelector('#tvpguide').hidden = !onAir();
+    say('');
+    loadStream(now.playlist, sw.position || 0, prefs);
+    loadBreaks();
+    bannerShownEpoch = nextEp;
+    showBanner(sw.banner);
+  }
+
+  function recoverFrom404(fatal, details) {
+    if (!now || now.recorded_by !== 'plex' || playingCut || !now.id) return false;
+    var asked = now;
+    var ep = Number(now.epoch || 0);
+    if (recoveredEpoch === ep) return false;
+    recoveredEpoch = ep;
+    fetch('/api/tv/recordings/' + asked.id).then(CE.readJson).then(function (d) {
+      if (now !== asked || Number(now.epoch || 0) !== ep) return;
+      if (!d || !d.ok || !d.recording) {
+        if (fatal) say((d && d.error) || 'The video stopped: ' + (details || 'error') + '.');
+        return;
+      }
+      var rec = d.recording;
+      var nextEp = Number(rec.epoch || 0);
+      if (nextEp > ep || (rec.playlist && rec.playlist !== now.playlist)) {
+        pendingSwitch = null;
+        var prefs = currentPrefs();
+        now.epoch = nextEp;
+        now.playlist = rec.playlist;
+        now.complete = rec.complete;
+        now.end_note = rec.end_note;
+        el.querySelector('#tvplive').hidden = !!now.complete;
+        el.querySelector('#tvpguide').hidden = !onAir();
+        say('');
+        loadStream(now.playlist, rec.position || 0, prefs);
+        loadBreaks();
+      } else if (fatal) {
+        say('The video stopped: ' + (details || 'error') + '.');
+      }
+    }).catch(function () {
+      if (now === asked && fatal) say('The video stopped: ' + (details || 'error') + '.');
+    });
+    return true;
+  }
+
   // The channel, its logo and the program on screen. A live channel moves on
   // to the next program while it plays, so this is asked again now and then.
   function header(channel, title) {
@@ -222,8 +468,21 @@
       fetch('/api/tv/live/' + now.id + '/keepalive',
             {method: 'POST', body: new URLSearchParams({paused: video.paused ? '1' : '0'})});
     } else if (!playingCut) {
+      var asked = now;
+      var pos = pendingSeek != null && (video.currentTime || 0) < 0.5 ? pendingSeek : (video.currentTime || 0);
+      var body = {seconds: pos};
+      if (now.epoch != null) body.epoch = now.epoch;
       fetch('/api/tv/recordings/' + now.id + '/position',
-            {method: 'POST', body: new URLSearchParams({seconds: video.currentTime || 0})});
+            {method: 'POST', body: new URLSearchParams(body)})
+        .then(CE.readJson).then(function (d) {
+          if (!d || !d.ok || now !== asked || !d.switch) return;
+          if (video.paused) {
+            pendingSwitch = d.switch;
+          } else {
+            pendingSwitch = null;
+            applySwitch(d.switch);
+          }
+        }).catch(function () {});
     }
   }
 
@@ -254,29 +513,13 @@
     el.querySelector('#tvpguide').hidden = !onAir();
     el.hidden = false;
     say('');
+    hideBanner();
+    pendingSwitch = null;
+    recoveredEpoch = -1;
+    bannerShownEpoch = -1;
+    wantedCc = captionsWanted();
     var from = at === 'resume' ? r.position : at === 'live' ? -1 : 0;
-    if (window.Hls && Hls.isSupported()) {
-      hls = new Hls({startPosition: from, liveDurationInfinity: false});
-      hls.on(Hls.Events.ERROR, function (e, data) {
-        if (data.fatal) say('The video stopped: ' + data.details + '.');
-      });
-      hls.loadSource(src);            // hls.js is told where to start above
-      hls.attachMedia(video);
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      // Safari plays it itself, and like the Apple TV it opens a growing
-      // playlist at its live end unless the playlist says otherwise.
-      video.src = src + (from === 0 && src.indexOf('?') === -1 ? '?start=0' : '');
-      if (from > 0) {
-        video.addEventListener('loadedmetadata', function once() {
-          video.removeEventListener('loadedmetadata', once);
-          video.currentTime = from;
-        });
-      }
-    } else {
-      say('This browser cannot play the video. Use Safari, Chrome, Edge or Firefox.');
-      return;
-    }
-    video.play().catch(function () {});
+    if (!loadStream(src, from, null)) return;
     report();
     whatIsOn();
     if (!playingCut) loadBreaks();
@@ -302,6 +545,11 @@
     }
     clearInterval(beat); beat = null;
     clearTimeout(breaksTimer); breaksTimer = null; breaks = [];
+    pendingSwitch = null;
+    recoveredEpoch = -1;
+    bannerShownEpoch = -1;
+    pendingSeek = null;
+    hideBanner();
     el.querySelector('#tvpskip').hidden = true;
     if (hls) { hls.destroy(); hls = null; }
     video.pause(); video.removeAttribute('src'); video.load();

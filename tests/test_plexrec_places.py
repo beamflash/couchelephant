@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from app import db, handover
+from app import db, handover, paths
 from app.plex import Plex
 from app.plexrec import places
 from tests import fake_plex
@@ -47,6 +47,7 @@ def test_the_longest_tail_wins(plex_url):
 
 
 def test_a_native_install_uses_the_path_itself(plex_url, monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "_in_container", lambda: False)
     monkeypatch.setattr(handover, "LIB_DIR", None)
     monkeypatch.delenv("COUCHELEPHANT_LIBRARY")
     real = tmp_path / "Plex TV"

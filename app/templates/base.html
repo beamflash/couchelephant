@@ -239,6 +239,9 @@ Click to sync the guide now." aria-label="Sync the guide now">
 </footer>
 {% endblock %}
 </main>
+{% if recorder_info is defined and recorder_info.available %}
+<div class="tvpbanner" id="tvpbanner" role="status" aria-live="polite" hidden></div>
+{% endif %}
 <script src="/static/js/app.js?v={{ asset_v }}"></script>
 </body>
 </html>
