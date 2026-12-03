@@ -487,6 +487,8 @@ def recording_json(request: Request, rec) -> dict:
         "id": rec["id"],
         "kind": rec["kind"],
         "state": state,
+        # A live session's size: lines high, or None for the broadcast's own.
+        "height": rec["live_height"],
         "recorded_by": "couchelephant",
         "title": big, "subtitle": small,
         "channel": _channel(request, rec["channel_vcn"], rec["channel_title"]),
@@ -1624,10 +1626,17 @@ def tv_recording_retry(rec_id: int):
 # ---------- live ----------
 
 @router.post("/api/tv/live/{vcn}")
-def live_start(request: Request, vcn: str):
+def live_start(request: Request, vcn: str, height: str = Form("")):
+    """Watch a channel. `height` (240 to 1080) asks for a smaller copy, which
+    rounds up to 360, 540 or 720; absent or above 720 is full size."""
     note = recorder.why_unavailable()
     if note:
         return JSONResponse({"ok": False, "error": note}, status_code=400)
+    try:
+        size = recorder.live_height(height)
+    except ValueError:
+        return JSONResponse({"ok": False, "error": "The height must be a whole number "
+                             "from 240 to 1080."}, status_code=400)
     now = int(time.time())
     on = db.one(
         """SELECT p.title, p.grandparent_title, p.section, a.channel_title FROM airings a
@@ -1640,7 +1649,15 @@ def live_start(request: Request, vcn: str):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     title = (_names(on["grandparent_title"], on["title"], on["section"] == "sports")[0]
              if on else f"Channel {vcn}")
-    rec_id = recorder.start_live(vcn, title, on["channel_title"] if on else None)
+    try:
+        rec_id = recorder.start_live(vcn, title, on["channel_title"] if on else None,
+                                     height=size)
+    except recorder.NoTunerForLive as e:
+        return JSONResponse({"ok": False, "no_tuner": True, "error": str(e)},
+                            status_code=409)
+    except recorder.LiveLimit as e:
+        return JSONResponse({"ok": False, "no_tuner": False, "error": str(e)},
+                            status_code=409)
     return {"ok": True, "recording": recording_json(request, recorder.get(rec_id))}
 
 
@@ -1657,8 +1674,10 @@ def live_keepalive(rec_id: int, paused: str = Form("")):
     paused it, which is what holds the tuner for the pause limit; "0" while it
     plays. An app that sends neither is held as before."""
     rec = recorder.get(rec_id)
-    if not rec:
-        return JSONResponse({"ok": False, "error": "That session has ended."},
+    why = recorder.ended_why(rec_id)
+    if not rec or (why and rec_id in recorder._kept):
+        # The server's reason when it ended the session, else the old words.
+        return JSONResponse({"ok": False, "error": why or "That session has ended."},
                             status_code=404)
     recorder.watching(rec_id, paused={"1": True, "0": False}.get(paused))
     return {"ok": True}

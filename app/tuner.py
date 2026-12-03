@@ -29,6 +29,8 @@ _hold_lock = threading.Lock()
 
 # Set by the recorder: a job id to the words for its tuner ("Recording: ...").
 describe_hold = None
+# Set by the recorder: a job id to {"session", "vcn", "kind"} for its tuner.
+describe_session = None
 
 
 def allowed_boxes():
@@ -263,19 +265,22 @@ def box_tuners(box) -> list[dict]:
     mine = _held_on(box["id"])
     out = []
 
+    def line(job, v):
+        text = describe_hold(job) if describe_hold else None
+        said = (describe_session(job) if describe_session else None) or {}
+        return {"state": "ours", "label": text or f"Live: {v}", **said}
+
     def ours(vcn):
         for i, (job, v) in enumerate(mine):
             if v == str(vcn):
                 mine.pop(i)
-                text = describe_hold(job) if describe_hold else None
-                return {"state": "ours", "label": text or f"Live: {v}"}
+                return line(job, v)
         return None
 
     if st is None:
         # No /status.json: all we know is what we hold.
         for job, v in mine:
-            text = describe_hold(job) if describe_hold else None
-            out.append({"state": "ours", "label": text or f"Live: {v}"})
+            out.append(line(job, v))
         out += [{"state": "free", "label": "Free"} for _ in range(max(0, _count(box) - len(mine)))]
         return out
     for t in st:

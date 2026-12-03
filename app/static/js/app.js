@@ -947,6 +947,10 @@ window.wireSettings = function (root) {
         say.textContent = !d.boxes.length
           ? 'No tuner found yet. Add one by address.'
           : d.free + ' of ' + d.total + ' tuners free.';
+        var feeds = root.querySelector('#tunerfeeds');
+        feeds.hidden = !d.feeds;
+        feeds.textContent = d.feeds
+          ? 'This server can feed ' + d.feeds + ' live channels at once.' : '';
         root.querySelector('#tunerbridge').hidden = d.can_find_on_network;
         var h = '';
         d.boxes.forEach(function (b) {

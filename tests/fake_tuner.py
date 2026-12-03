@@ -114,7 +114,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             st.streams.append(vcn)
-            st.live.append(vcn)
+            # This test's list: a stream the last test left ends later, and
+            # must not take an entry off the next test's list.
+            live = st.live
+            live.append(vcn)
             maker = _pattern(vcn) if VIDEO else None
             try:
                 self.send_response(200)
@@ -137,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
                 if maker:
                     maker.kill()
                     maker.wait()
-                st.live.remove(vcn)
+                live.remove(vcn)
             return
         self.send_response(404)
         self.send_header("Content-Length", "0")
