@@ -42,6 +42,7 @@ from .. import (
     ondemand,
     passes,
     paths,
+    plexrec,
     ratelimit,
     recart,
     recorder,
@@ -483,13 +484,19 @@ def recording_json(request: Request, rec) -> dict:
     big, small = _names(rec["show_title"], rec["title"], rec["section"] == "sports")
     big = big or "Recording"
     state = rec["state"]
+    by = rec["recorded_by"] or "couchelephant"
+    # A Plex row whose file cannot be read here cannot play, and says why.
+    cannot = by == "plex" and gone
     return {
         "id": rec["id"],
         "kind": rec["kind"],
         "state": state,
-        "recorded_by": "couchelephant",
+        "recorded_by": by,
+        "locked": cannot,
         "title": big, "subtitle": small,
-        "channel": _channel(request, rec["channel_vcn"], rec["channel_title"]),
+        "channel": (_channel(request, rec["channel_vcn"], rec["channel_title"])
+                    if rec["channel_vcn"] or by != "plex"
+                    else {"number": "", "name": rec["channel_title"] or "", "logo": ""}),
         "art": _art_of(request, rec),
         "begins_at": rec["begins_at"], "ends_at": rec["ends_at"],
         "started_at": rec["started_at"], "ended_at": rec["ended_at"],
@@ -509,7 +516,9 @@ def recording_json(request: Request, rec) -> dict:
                      if state == "finished" and rec["error"] else None),
         # Sports overtime: how long a game ran past its padding, or why it
         # was not followed.
-        "note": ("This recording's file is not in Plex's folder any more."
+        "note": ("Can't play here: this recording's file is not in a folder "
+                 "CouchElephant can read." if cannot else
+                 "This recording's file is not in Plex's folder any more."
                  if gone else rec["ot_note"] if rec["ot_state"] in ("in", "post") else None),
         # What a list of recordings sorts and filters by.
         "group": rec["show_title"] or rec["title"] or "",
@@ -563,6 +572,9 @@ def _plex_now(request, now):
     for g in db.query(
             "SELECT * FROM plex_grabs WHERE begins_at <= ? AND ends_at > ? "
             "ORDER BY begins_at", (now, now)):
+        if db.one("SELECT 1 FROM recordings WHERE plex_grab_id = ? AND recorded_by = 'plex'",
+                  (g["id"],)):
+            continue                    # it has a card of its own
         ours = db.one("SELECT 1 FROM recordings WHERE channel_vcn = ? AND begins_at = ? "
                       "AND kind = 'recording' AND recorded_by = 'couchelephant'", (g["channel_vcn"], g["begins_at"]))
         if ours:
@@ -571,7 +583,7 @@ def _plex_now(request, now):
         big, small = _names(g["parent_title"], g["title"], _sport_show(g["parent_title"]))
         out.append({
             "id": f"plex:{g['id']}", "kind": "recording", "state": "recording",
-            "recorded_by": "plex", "title": big, "subtitle": small,
+            "recorded_by": "plex", "locked": True, "title": big, "subtitle": small,
             "channel": _channel(request, g["channel_vcn"], ch["title"] if ch else ""),
             "art": recart.art_url(_base(request), f"plex-{g['id']}"),
             "begins_at": g["begins_at"], "ends_at": g["ends_at"],
@@ -649,16 +661,23 @@ def live_redirect():
 
 # ---------- the lists ----------
 
+def _mine_unless_plex_shown() -> str:
+    """A clause for a list: Plex's own rows only while they are followed."""
+    return "" if plexrec.on() else "AND recorded_by = 'couchelephant' "
+
+
 @router.get("/api/tv/home")
 def home(request: Request):
     now = int(time.time())
     live = [recording_json(request, r) for r in db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' AND state = 'recording' "
-        "ORDER BY begins_at")]
+        + _mine_unless_plex_shown() + "ORDER BY begins_at")
+        if plexrec.shown(r)]
     recent = [recording_json(request, r) for r in db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
         "AND state IN ('finished', 'moving', 'in_plex', 'failed') "
-        "ORDER BY begins_at DESC LIMIT 40")]
+        + _mine_unless_plex_shown() + "ORDER BY begins_at DESC LIMIT 40")
+        if plexrec.shown(r)]
     note = recorder.why_unavailable()
     return {"ok": True, "now": now,
             "recorder": note is None, "recorder_note": note,
@@ -1095,7 +1114,9 @@ def tv_recordings(request: Request):
     upcoming.sort(key=lambda u: u["begins_at"] or 0)
     recorded = [recording_json(request, r) for r in db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
-        "AND state IN ('recording', 'finished', 'moving', 'in_plex')")]
+        "AND state IN ('recording', 'finished', 'moving', 'in_plex') "
+        + _mine_unless_plex_shown().rstrip())
+        if plexrec.shown(r)]
     recorded.sort(key=lambda r: (r["group"].lower(), r["begins_at"] or 0))
     return {"ok": True, "now": now, "can_delete": _may_delete(request),
             "upcoming": upcoming, "recorded": recorded,

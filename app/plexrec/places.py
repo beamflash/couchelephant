@@ -30,9 +30,13 @@ def _handover_local(section_key: str) -> str | None:
     return None
 
 
-def _under_library(plex_location: str) -> str | None:
+_AMBIGUOUS = object()
+
+
+def _under_library(plex_location: str):
     """The longest tail of the Plex path that is a folder under the library
-    mount. Two different folders of that length: None, never a guess."""
+    mount: its path, None when there is none, or _AMBIGUOUS when two different
+    folders match at that length (never a guess)."""
     lib = paths.library_dir()
     if not lib or not os.path.isdir(lib):
         return None
@@ -65,7 +69,7 @@ def _under_library(plex_location: str) -> str | None:
         if len(hits) == 1:
             return os.path.join(lib, *hits.pop())
         if hits:
-            return None                     # ambiguous at the longest length
+            return _AMBIGUOUS
     return None
 
 
@@ -76,6 +80,8 @@ def local_root(plex_location: str, section_key: str | None = None) -> str | None
             and os.path.isdir(plex_location):
         return plex_location
     got = _under_library(plex_location)
+    if got is _AMBIGUOUS:
+        return None
     if got:
         return got
     if section_key is not None:

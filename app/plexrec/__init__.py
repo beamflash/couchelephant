@@ -68,6 +68,10 @@ def slow_tick(now: int | None = None) -> None:
         _learn_places(now)
     except Exception:  # noqa: BLE001
         log.exception("Plex folders not learned")
+    try:
+        _scan_finished(now)
+    except Exception:  # noqa: BLE001
+        log.exception("finished Plex recordings not looked for")
 
 
 def _learn_places(now: int) -> None:
@@ -79,3 +83,14 @@ def _learn_places(now: int) -> None:
     with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
         places.learn(plex)
     db.set_setting("plexrec_places_at", str(now))
+
+
+def _scan_finished(now: int) -> None:
+    """The finished Plex recordings, at start and once an hour."""
+    if not flag("plexrec_scan_finished") or now - number("plexrec_scan_at") < 3600:
+        return
+    from ..plex import Plex
+    from . import rows
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
+        rows.scan_finished(plex, now)
+    db.set_setting("plexrec_scan_at", str(now))

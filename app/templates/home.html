@@ -48,26 +48,26 @@
   }
 
   function badge(r) {
-    if (r.recorded_by === 'plex' && CE.plex()) return '<span class="pill plexsrc">Plex is recording</span>';
+    if (r.locked && r.state === 'recording' && CE.plex()) return '<span class="pill plexsrc">Plex is recording</span>';
     if (r.state === 'recording') return '<span class="pill ce">Recording</span>';
     if (r.state === 'moving') return '<span class="pill warn">' + (CE.plex() ? 'Moving to Plex' : 'Saving') + '</span>';
-    if (r.state === 'in_plex') return CE.plex() ? '<span class="pill plexsrc">In Plex</span>' : '';
+    if (r.state === 'in_plex') return CE.plex() && r.recorded_by !== 'plex' ? '<span class="pill plexsrc">In Plex</span>' : '';
     if (r.state === 'failed') return '<span class="pill bad">Did not record</span>';
     return '';
   }
 
   function card(r) {
     cards[r.id] = r;
-    var live = r.state === 'recording' && r.recorded_by !== 'plex';
-    var h = '<div class="tvcard' + (r.recorded_by === 'plex' ? ' locked' : '') + '">';
+    var live = r.state === 'recording' && !r.locked;
+    var h = '<div class="tvcard' + (r.locked ? ' locked' : '') + '">';
     h += art(r) + '<div class="tvbody">';
     h += '<div class="tvbadges">' + badge(r) + '</div>';
     h += '<b class="tvtitle">' + esc(r.title) + '</b>';
     if (r.subtitle) h += '<span class="dim tiny">' + esc(r.subtitle) + '</span>';
-    h += '<span class="dim tiny">' + esc(r.channel.number) + ' ' + esc(r.channel.name) +
+    h += '<span class="dim tiny">' + esc((r.channel.number + ' ' + r.channel.name).trim()) +
          (r.begins_at ? ', ' + (live ? '' : fmtDay(r.begins_at) + ' ') +
                         fmtTime(r.begins_at) : '') + '</span>';
-    if (r.recorded_by === 'plex') {
+    if (r.locked) {
       h += '<div class="tvlock">' + esc(r.note) + '</div>';
     } else if (r.state === 'failed') {
       h += '<div class="tvlock">' + esc(r.error || 'It did not record.') + '</div>';

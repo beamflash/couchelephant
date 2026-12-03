@@ -1426,7 +1426,7 @@ window.passTab = 'sports';
   function badge(r) {
     if (r.state === 'recording') return '<span class="pill ce">Recording</span>';
     if (r.state === 'moving') return '<span class="pill warn">' + (CE.plex() ? 'Moving to Plex' : 'Saving') + '</span>';
-    if (r.state === 'in_plex') return CE.plex() ? '<span class="pill plexsrc">In Plex</span>' : '';
+    if (r.state === 'in_plex') return CE.plex() && r.recorded_by !== 'plex' ? '<span class="pill plexsrc">In Plex</span>' : '';
     return '';
   }
 
@@ -1444,7 +1444,9 @@ window.passTab = 'sports';
             esc(standsForGroup ? r.group : (episode || r.title)) + '</b>' +
             '<span class="dim tiny">' + esc(bits.join(', ')) + '</span></div>' + badge(r) +
             '<div class="pacts">';
-    if (live) {
+    if (r.locked) {
+      h += '<span class="dim tiny">' + esc(r.note || '') + '</span>';
+    } else if (live) {
       h += '<button type="button" class="tiny primary" data-at="start">Start from beginning</button>' +
            '<button type="button" class="tiny" data-at="live">Join live</button>';
     } else if (r.position > 60) {
