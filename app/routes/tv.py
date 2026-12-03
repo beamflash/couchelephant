@@ -564,7 +564,7 @@ def _plex_now(request, now):
             "SELECT * FROM plex_grabs WHERE begins_at <= ? AND ends_at > ? "
             "ORDER BY begins_at", (now, now)):
         ours = db.one("SELECT 1 FROM recordings WHERE channel_vcn = ? AND begins_at = ? "
-                      "AND kind = 'recording'", (g["channel_vcn"], g["begins_at"]))
+                      "AND kind = 'recording' AND recorded_by = 'couchelephant'", (g["channel_vcn"], g["begins_at"]))
         if ours:
             continue
         ch = db.one("SELECT title FROM channels WHERE vcn = ?", (g["channel_vcn"],))
@@ -787,7 +787,7 @@ def _booked_slots(now):
                       "WHERE status IN ('scheduled', 'inprogress') AND ends_at > ?", (now,)):
         out[(r["channel_vcn"], r["begins_at"])] = "plex"
     for r in db.query("SELECT channel_vcn, begins_at FROM recordings WHERE kind = 'recording' "
-                      "AND state IN ('scheduled', 'recording')"):
+                      "AND recorded_by = 'couchelephant' AND state IN ('scheduled', 'recording')"):
         out[(r["channel_vcn"], r["begins_at"])] = "couchelephant"
     return out
 

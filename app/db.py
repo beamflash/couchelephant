@@ -337,6 +337,13 @@ CREATE TABLE IF NOT EXISTS recordings (
 );
 CREATE INDEX IF NOT EXISTS idx_recordings_state ON recordings(state, starts_at);
 
+-- Plex recordings CouchElephant was told to forget (deleted here with Plex
+-- left recording). `key` names the grab or the library item.
+CREATE TABLE IF NOT EXISTS plex_hidden (
+    key       TEXT PRIMARY KEY,
+    hidden_at INTEGER
+);
+
 -- Where the ads are in a recording, in seconds from the start of its file.
 -- `final` rows come from the whole file; the others from a recording still
 -- being made, and are replaced as it goes. See app/adskip.py.
@@ -593,6 +600,14 @@ DEFAULTS = {
     # CouchElephant on an install where its recorder can run, and Plex on one
     # where it cannot, so turning the recorder on is what makes it the default.
     "recorder_default": "auto",
+    # Plex recordings (Mode 1: Plex makes the recordings). Seen only there.
+    "plexrec_list": "1",
+    "plexrec_copy": "1",
+    "plexrec_copies_max": "2",
+    "plexrec_delete_in_plex": "1",
+    "plexrec_copy_idle_minutes": "10",
+    "plexrec_cancel_keep_hours": "24",
+    "plexrec_scan_finished": "1",
     "recorder_encoder": "auto",
     "recorder_lead_minutes": "1",
     # How long live TV may stay paused. The tuner is held that long for a player
@@ -674,6 +689,28 @@ def tx():
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS will not
 # add them to a database that already exists, so they are applied by hand.
 MIGRATIONS = [
+    # Plex recordings (app/plexrec). Who made the row: 'couchelephant' (every
+    # row before this) or 'plex' (a recording Plex made, followed here).
+    ("recordings", "recorded_by", "TEXT NOT NULL DEFAULT 'couchelephant'"),
+    ("recordings", "plex_grab_id", "TEXT"),
+    ("recordings", "plex_section", "TEXT"),
+    ("recordings", "plex_src_path", "TEXT"),
+    ("recordings", "plex_copy_state", "TEXT"),
+    ("recordings", "plex_final_path", "TEXT"),
+    ("recordings", "plex_final_stat", "TEXT"),
+    ("recordings", "plex_map", "TEXT"),
+    ("recordings", "plex_switch_state", "TEXT"),
+    ("recordings", "plex_switched_at", "INTEGER"),
+    ("recordings", "plex_map_tries", "INTEGER DEFAULT 0"),
+    ("recordings", "plex_map_next_at", "INTEGER"),
+    ("recordings", "plex_seen_at", "INTEGER"),
+    ("recordings", "plex_pos_read_at", "INTEGER"),
+    ("recordings", "plex_gone", "TEXT"),
+    ("recordings", "plex_gone_at", "INTEGER"),
+    ("recordings", "plex_cut_uid", "TEXT"),
+    ("recordings", "source_epoch", "INTEGER DEFAULT 0"),
+    ("plex_grabs", "guid", "TEXT"),
+    ("plex_grabs", "part_file", "TEXT"),
     # hdhr (an HDHomeRun box) or m3u (a playlist kept in step by playlist.py).
     ("tuner_boxes", "kind", "TEXT DEFAULT 'hdhr'"),
     ("tv_devices", "allow_delete", "INTEGER DEFAULT 0"),
@@ -868,6 +905,7 @@ def init() -> None:
     # After the migration and the backfill, not inside SCHEMA: on an existing
     # install the column does not exist until _migrate has run.
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS passes_uid ON passes(uid)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_recordings_grab ON recordings(plex_grab_id)")
     conn.commit()
     # The old tuner address settings become rows of the box table.
     from . import tunerbox

@@ -1087,11 +1087,13 @@ def booked(airing=None, program_guid: str | None = None, channel: str | None = N
     if airing is not None:
         return db.one(
             "SELECT * FROM recordings WHERE kind = 'recording' AND state != 'failed' "
+            "AND recorded_by = 'couchelephant' "
             "AND (airing_id = ? OR (channel_vcn = ? AND begins_at = ?)) LIMIT 1",
             (airing["id"], airing["channel_vcn"], airing["begins_at"]))
     return db.one(
         "SELECT * FROM recordings WHERE kind = 'recording' AND state != 'failed' "
-        "AND program_guid = ?" + (" AND channel_vcn = ?" if channel else "") + " LIMIT 1",
+        "AND recorded_by = 'couchelephant' AND program_guid = ?"
+        + (" AND channel_vcn = ?" if channel else "") + " LIMIT 1",
         (program_guid, channel) if channel else (program_guid,))
 
 
@@ -1212,6 +1214,7 @@ def recording_on(vcn: str):
     """The recording being made on this channel right now, if there is one."""
     return db.one(
         "SELECT * FROM recordings WHERE channel_vcn = ? AND state = 'recording' "
+        "AND recorded_by = 'couchelephant' "
         "ORDER BY kind = 'recording' DESC LIMIT 1", (str(vcn),))
 
 
@@ -1219,7 +1222,7 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
     """Watch a channel now. Joins whatever already holds it open."""
     rec = recording_on(vcn) or db.one(
         "SELECT * FROM recordings WHERE channel_vcn = ? AND kind = 'live' "
-        "AND state = 'scheduled'", (str(vcn),))
+        "AND state = 'scheduled' AND recorded_by = 'couchelephant'", (str(vcn),))
     now = int(time.time())
     if rec:
         _set(rec["id"], watched_at=now)
@@ -1339,6 +1342,7 @@ def _follow_guide(now):
     for rec in db.query(
             "SELECT r.* FROM recordings r LEFT JOIN airings a ON a.id = r.airing_id "
             "WHERE r.kind = 'recording' AND r.state = 'scheduled' "
+            "AND r.recorded_by = 'couchelephant' "
             "AND r.airing_id IS NOT NULL AND a.id IS NULL AND r.starts_at > ?", (now,)):
         moved = db.one(
             "SELECT * FROM airings WHERE program_guid = ? AND channel_vcn = ? "
@@ -1357,6 +1361,7 @@ def _start_due(now):
     paused = db.get_setting("recorder_paused") == "1"
     rows = db.query(
         "SELECT * FROM recordings WHERE state IN ('scheduled', 'recording') "
+        "AND recorded_by = 'couchelephant' "
         "AND starts_at <= ? AND stops_at > ? "
         # Recordings before live sessions, so a recording gets the tuner.
         "ORDER BY kind = 'recording' DESC, starts_at", (now, now))
@@ -1452,6 +1457,10 @@ def _stop_due(now):
         rec = get(rec_id)
         if not rec or not job.capturing or rec["stops_at"] > now:
             continue
+        # A job only ever exists for our own row, but a Plex row's copy is
+        # never stopped or finished here.
+        if rec["recorded_by"] != "couchelephant":
+            continue
         job.stop_capture()
         got = job.capture.bytes if job.capture else 0
         if rec["kind"] == "live":
@@ -1511,6 +1520,7 @@ def _give_up_on_missed(now):
     """
     rows = db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
+        "AND recorded_by = 'couchelephant' "
         "AND state IN ('scheduled', 'recording') AND stops_at <= ?", (now,))
     for rec in rows:
         if rec["id"] in _jobs:

@@ -362,6 +362,7 @@ def due(now: int) -> list:
         return []           # no Plex, so the recording stays in our library
     rows = db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
+        "AND recorded_by = 'couchelephant' "
         "AND state IN ('finished', 'moving') ORDER BY ended_at")
     return [r for r in rows
             if not recorder.watched_recently(r)
@@ -434,6 +435,7 @@ def send_positions(now: int | None = None) -> None:
     now = now or int(time.time())
     rows = [r for r in db.query(
         "SELECT * FROM recordings WHERE state = 'in_plex' "
+        "AND recorded_by = 'couchelephant' "
         "AND plex_rating_key IS NOT NULL AND plex_rating_key != '' "
         "AND position > 60 AND watched_at IS NOT NULL AND watched_at <= ?",
         (now - RESUME_QUIET_SECONDS,))
@@ -460,7 +462,7 @@ def tidy(now: int | None = None) -> None:
     except ValueError:
         keep = 2 * 86400
     for rec in db.query("SELECT * FROM recordings WHERE state = 'in_plex' "
-                        "AND moved_at <= ?", (now - keep,)):
+                        "AND recorded_by = 'couchelephant' AND moved_at <= ?", (now - keep,)):
         # Not while someone is watching it on demand: its segments are in use.
         # The check and the removal are one step under the recording's lock,
         # so a viewer cannot start in between.
@@ -480,6 +482,7 @@ def tidy(now: int | None = None) -> None:
     # Recordings in our own library: the viewing copy goes the same way, and
     # playback is then made on demand from the library file.
     for rec in db.query("SELECT * FROM recordings WHERE state = 'finished' "
+                        "AND recorded_by = 'couchelephant' "
                         "AND COALESCE(library_path, '') != '' AND filed_at <= ?",
                         (now - keep,)):
         with ondemand.lock(rec["uid"]):
@@ -509,6 +512,10 @@ def delete(rec) -> None:
     Raises HandoverError with the reason when Plex cannot be reached, and
     nothing is removed in that case.
     """
+    # The file in a Plex folder is Plex's. Deleting a Plex recording is its own
+    # path (it goes through Plex only); this one never reaches os.remove for it.
+    if rec["recorded_by"] != "couchelephant":
+        raise HandoverError("This recording is Plex's, not CouchElephant's to remove here.")
     if rec["state"] == "moving":
         raise HandoverError("This recording is being moved to Plex. Try again in a minute.")
     if rec["state"] == "in_plex" and plex_set_up():

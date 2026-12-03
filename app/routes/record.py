@@ -536,7 +536,7 @@ async def api_record_manual(vcn: str = Form(...), starts_at: str = Form(...),
     except tuner.TunerError as e:
         return _bad(str(e))
     if db.one("SELECT 1 FROM recordings WHERE kind = 'recording' AND source = 'manual' "
-              "AND channel_vcn = ? AND starts_at = ? AND stops_at = ? "
+              "AND recorded_by = 'couchelephant' AND channel_vcn = ? AND starts_at = ? AND stops_at = ? "
               "AND state IN ('scheduled', 'recording')", (str(ch["vcn"]), start, stop)):
         return JSONResponse({"ok": False, "error": "That is already booked."}, status_code=409)
     name = (title or "").strip()[:120] or f"Channel {ch['vcn']}"
@@ -554,7 +554,7 @@ async def api_record_manual(vcn: str = Form(...), starts_at: str = Form(...),
 async def api_record_cancel(airing_id: str = Form(...)):
     """Undo a recording this app scheduled."""
     ours = db.one("SELECT * FROM recordings WHERE airing_id = ? AND kind = 'recording' "
-                  "AND state IN ('scheduled', 'recording')", (airing_id,))
+                  "AND recorded_by = 'couchelephant' AND state IN ('scheduled', 'recording')", (airing_id,))
     if ours:
         running = ours["state"] == "recording"
         await asyncio.to_thread(recorder.cancel, ours["id"])

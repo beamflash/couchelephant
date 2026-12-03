@@ -79,7 +79,7 @@ def ready(rec, now: int) -> bool:
 
 def due(now: int) -> list:
     rows = db.query("SELECT * FROM recordings WHERE kind = 'recording' "
-                    "AND state = 'finished' ORDER BY ended_at")
+                    "AND state = 'finished' AND recorded_by = 'couchelephant' ORDER BY ended_at")
     return [r for r in rows if ready(r, now)]
 
 

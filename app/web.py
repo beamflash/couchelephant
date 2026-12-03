@@ -29,6 +29,7 @@ from . import (
     overtime,
     passes,
     paths,
+    plexrec,
     recart,
     recorder,
     reportsend,
@@ -396,6 +397,7 @@ async def recorder_loop():
                 threading.Thread(target=_find_tuners, daemon=True,
                                  name="tuner-discovery").start()
             await asyncio.to_thread(recorder.tick)
+            await asyncio.to_thread(plexrec.tick)
             if recorder.available():
                 await asyncio.to_thread(handover.tick)
                 await asyncio.to_thread(handover.tidy)
@@ -414,7 +416,8 @@ async def outside_loop():
     because a server slow to answer must never hold a recording up."""
     await asyncio.sleep(20)
     while True:
-        for name, job in (("overtime", overtime.tick), ("resume", handover.send_positions)):
+        for name, job in (("overtime", overtime.tick), ("resume", handover.send_positions),
+                          ("plex recordings", plexrec.slow_tick)):
             try:
                 if recorder.available():
                     await asyncio.to_thread(job)

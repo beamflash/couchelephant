@@ -256,3 +256,123 @@ def no_plex(no_plex_guard):
     db.set_setting("recorder_default", "couchelephant")
     with db.tx() as c:
         c.execute("DELETE FROM guide_sources WHERE kind = 'plex'")
+
+
+# ---------- Plex recordings (Mode 1) ----------
+
+def _tree(root):
+    """Names, sizes, mtimes and inodes under a folder."""
+    out = {}
+    for base, dirs, files in os.walk(root):
+        for n in dirs + files:
+            p = os.path.join(base, n)
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            out[os.path.relpath(p, root)] = (st.st_size, st.st_mtime_ns, st.st_ino)
+    return out
+
+
+class _PlexFolderGuard:
+    """Anything that writes inside the folder fails at once, and a snapshot of
+    the tree must be the same at the end. Plex's own doing (PlexDvr) goes
+    through `allow()` or `resync()` so it is not counted against the code."""
+
+    def __init__(self, path, monkeypatch):
+        self.root = os.path.realpath(path)
+        self.mp = monkeypatch
+        self.before = {}
+        self.paused = 0
+
+    def _inside(self, p):
+        try:
+            p = os.path.realpath(os.fspath(p))
+        except (TypeError, ValueError):
+            return False
+        return p == self.root or p.startswith(self.root + os.sep)
+
+    def _refuse(self, p):
+        if not self.paused and self._inside(p):
+            raise AssertionError(f"wrote inside a Plex folder: {p}")
+
+    def resync(self):
+        self.before = _tree(self.root)
+
+    def allow(self):
+        from contextlib import contextmanager
+
+        @contextmanager
+        def _cm():
+            self.paused += 1
+            try:
+                yield
+            finally:
+                self.paused -= 1
+                self.resync()
+        return _cm()
+
+    def __enter__(self):
+        import builtins
+        import shutil as _shutil
+        g = self
+        real_open, real_osopen = builtins.open, os.open
+
+        def guarded_open(file, mode="r", *a, **k):
+            if isinstance(file, (str, bytes, os.PathLike)) and any(c in mode for c in "wax+"):
+                g._refuse(file)
+            return real_open(file, mode, *a, **k)
+
+        def guarded_osopen(path, flags, *a, **k):
+            if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND):
+                g._refuse(path)
+            return real_osopen(path, flags, *a, **k)
+
+        self.mp.setattr(builtins, "open", guarded_open)
+        self.mp.setattr(os, "open", guarded_osopen)
+
+        def wrap(mod, name, *idx):
+            real = getattr(mod, name)
+
+            def f(*a, **k):
+                for i in idx:
+                    if len(a) > i:
+                        g._refuse(a[i])
+                return real(*a, **k)
+            self.mp.setattr(mod, name, f)
+
+        for n in ("remove", "unlink", "makedirs", "mkdir", "rmdir", "truncate"):
+            wrap(os, n, 0)
+        for n in ("rename", "replace"):
+            wrap(os, n, 0, 1)
+        wrap(_shutil, "rmtree", 0)
+        wrap(_shutil, "move", 0, 1)
+        self.resync()
+        return self
+
+    def __exit__(self, *exc):
+        if exc[0] is None:
+            after = _tree(self.root)
+            assert after == self.before, "the Plex folder changed"
+        return False
+
+
+@pytest.fixture
+def plex_folder_guard(monkeypatch):
+    """`with plex_folder_guard(path):` fails any write under `path` and any
+    change to its tree. Inside it, `g.allow()` is for what Plex itself does."""
+    def make(path):
+        return _PlexFolderGuard(path, monkeypatch)
+    return make
+
+
+@pytest.fixture
+def mode1(plex_house):
+    """Mode 1: the Plex house, Plex makes the recordings, the library folder
+    is there and the fake Plex DVR is ready. Yields the PlexDvr."""
+    from tests.fake_plex_dvr import PlexDvr
+    db.set_setting("recorder_default", "plex")
+    lib = os.environ["COUCHELEPHANT_LIBRARY"]
+    for sub in ("films", "tv"):
+        os.makedirs(os.path.join(lib, sub), exist_ok=True)
+    yield PlexDvr(lib)
