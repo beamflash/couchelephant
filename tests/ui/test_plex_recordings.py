@@ -99,3 +99,51 @@ def test_delete_asks_the_red_question_and_leaves_the_file_with_the_setting_off(
     assert (row.first.locator('[role="alert"]').inner_text()
             == "Deletes it from CouchElephant and from Plex.")
     assert row.first.locator("[data-delplex]").count() == 0
+
+
+def test_plex_recordings_settings(page, plex_recording):
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="recording"]')
+    tab = page.locator('#settabs .tab[data-tab="plex-recordings"]')
+    assert tab.inner_text().strip() == "Plex recordings"
+    tab.click()
+
+    sec = page.locator('section[data-tab="plex-recordings"]')
+    assert sec.is_visible()
+    labels = [t.strip() for t in sec.locator("label.row span").all_text_contents()]
+    assert labels == [
+        "Show Plex recordings in the list",
+        "Deleting a Plex recording also deletes it in Plex",
+        "Look for already-finished Plex recordings",
+    ]
+
+    # Turn "Show Plex recordings in the list" off and save.
+    sec.locator('input[name="plexrec_list"][type="checkbox"]').uncheck()
+    with page.expect_response(lambda r: r.url.endswith("/settings/plex-recordings")
+                              and r.request.method == "POST"):
+        sec.locator("button.primary").click()
+    sec.locator(".saved.on").wait_for()
+
+    # Recordings now has no Plex card.
+    page.goto("/recordings")
+    page.click('.subtab[data-sub="recorded"]')
+    page.wait_for_selector("#reclist .empty")
+    assert page.locator("#reclist .recrow").count() == 0
+
+    # Turn it back on and confirm the Plex card returns.
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="recording"]')
+    page.click('#settabs .tab[data-tab="plex-recordings"]')
+    sec.locator('input[name="plexrec_list"][type="checkbox"]').check()
+    with page.expect_response(lambda r: r.url.endswith("/settings/plex-recordings")
+                              and r.request.method == "POST"):
+        sec.locator("button.primary").click()
+    sec.locator(".saved.on").wait_for()
+
+    page.goto("/recordings")
+    page.click('.subtab[data-sub="recorded"]')
+    page.wait_for_selector("#reclist .recrow")
+    assert "Chiefs Game" in page.locator("#reclist .recrow").first.inner_text()
+
