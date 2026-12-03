@@ -115,6 +115,8 @@ NUMBERS = {
     "overtime_cap_minutes": (0, 360),
     "oneoff_keep_days": (1, 365),
     "plexrec_copies_max": (1, 8),
+    "plexrec_copy_idle_minutes": (0, 1440),
+    "plexrec_cancel_keep_hours": (0, 720),
 }
 # What `apply` takes. Sign-in, accounts and secrets are not here on purpose,
 # except the Plex token, which only the web form sends.
@@ -208,6 +210,8 @@ def settings_plex_recordings(
     plexrec_copy: str = Form("0"),
     plexrec_copies_max: str | None = Form(None),
     plexrec_delete_in_plex: str = Form("0"),
+    plexrec_copy_idle_minutes: str | None = Form(None),
+    plexrec_cancel_keep_hours: str | None = Form(None),
     plexrec_scan_finished: str = Form("0"),
 ):
     """Settings for Plex recordings when Plex makes the recordings."""
@@ -216,6 +220,8 @@ def settings_plex_recordings(
         "plexrec_copy": plexrec_copy,
         "plexrec_copies_max": plexrec_copies_max,
         "plexrec_delete_in_plex": plexrec_delete_in_plex,
+        "plexrec_copy_idle_minutes": plexrec_copy_idle_minutes,
+        "plexrec_cancel_keep_hours": plexrec_cancel_keep_hours,
         "plexrec_scan_finished": plexrec_scan_finished,
     })
     return RedirectResponse("/settings", status_code=303)

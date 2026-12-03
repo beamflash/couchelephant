@@ -119,14 +119,24 @@ def test_plex_recordings_settings(page, plex_recording):
         "Look for already-finished Plex recordings",
     ]
     assert sec.locator('label[for="plexrecmax"]').text_content().strip() == "Most copies at once"
+    assert (sec.locator('label[for="plexrecidle"]').text_content().strip()
+            == "Remove a copy this many minutes after the last watch")
+    assert (sec.locator('label[for="plexreccancel"]').text_content().strip()
+            == "Keep a copy that was canceled in Plex for N hours")
     max_input = sec.locator('input[name="plexrec_copies_max"]')
+    idle_input = sec.locator('input[name="plexrec_copy_idle_minutes"]')
+    cancel_input = sec.locator('input[name="plexrec_cancel_keep_hours"]')
     assert max_input.input_value() == "2"
+    assert idle_input.input_value() == "10"
+    assert cancel_input.input_value() == "24"
     copy_box = sec.locator('input[name="plexrec_copy"][type="checkbox"]')
     assert copy_box.is_checked()
 
-    # Toggle copy off and raise most copies at once to 4, then save and reload.
+    # Toggle copy off and change numeric settings, then save and reload.
     copy_box.uncheck()
     max_input.fill("4")
+    idle_input.fill("20")
+    cancel_input.fill("48")
     with page.expect_response(lambda r: r.url.endswith("/settings/plex-recordings")
                               and r.request.method == "POST"):
         sec.locator("button.primary").click()
@@ -138,12 +148,18 @@ def test_plex_recordings_settings(page, plex_recording):
     page.click('#settabs .tab[data-tab="plex-recordings"]')
     assert not copy_box.is_checked()
     assert max_input.input_value() == "4"
+    assert idle_input.input_value() == "20"
+    assert cancel_input.input_value() == "48"
     assert db.get_setting("plexrec_copy") == "0"
     assert db.get_setting("plexrec_copies_max") == "4"
+    assert db.get_setting("plexrec_copy_idle_minutes") == "20"
+    assert db.get_setting("plexrec_cancel_keep_hours") == "48"
 
     # Restore defaults.
     copy_box.check()
     max_input.fill("2")
+    idle_input.fill("10")
+    cancel_input.fill("24")
     with page.expect_response(lambda r: r.url.endswith("/settings/plex-recordings")
                               and r.request.method == "POST"):
         sec.locator("button.primary").click()

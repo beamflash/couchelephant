@@ -641,6 +641,20 @@
               <span>Deleting a Plex recording also deletes it in Plex</span>
             </label>
           </div>
+          <div class="field" data-find="plex recordings copy idle minutes remove">
+            <label for="plexrecidle">Remove a copy this many minutes after the last watch</label>
+            <label class="row">
+              <input id="plexrecidle" name="plexrec_copy_idle_minutes" type="number" min="0" max="1440"
+                     value="{{ settings.plexrec_copy_idle_minutes or 10 }}" style="width:76px">
+            </label>
+          </div>
+          <div class="field" data-find="plex recordings cancel keep hours">
+            <label for="plexreccancel">Keep a copy that was canceled in Plex for N hours</label>
+            <label class="row">
+              <input id="plexreccancel" name="plexrec_cancel_keep_hours" type="number" min="0" max="720"
+                     value="{{ settings.plexrec_cancel_keep_hours or 24 }}" style="width:76px">
+            </label>
+          </div>
           <div class="field" data-find="plex recordings scan finished already">
             <label class="row">
               <input type="hidden" name="plexrec_scan_finished" value="0">

@@ -109,7 +109,7 @@ def hold(rec, reason: str, now: int) -> None:
 
 def settle(rec, plex: Plex, now: int) -> None:
     """Advance one finished Plex row toward `in_plex` or `held`."""
-    if rec["state"] != "finished":
+    if rec["state"] != "finished" or rec["plex_gone"]:
         return
     if rec["plex_switch_state"] == "held" and (rec["plex_map_next_at"] or 0) > now:
         return

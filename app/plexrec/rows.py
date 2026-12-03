@@ -7,6 +7,7 @@ stream. A Plex row has `recorded_by = 'plex'`, state `in_plex`.
 import json
 import logging
 import os
+import shutil
 import time
 import uuid
 import zoneinfo
@@ -322,6 +323,12 @@ def _plex_params():
     return db.get_setting("plex_url"), db.get_setting("plex_token")
 
 
+def removal_on(plex: Plex) -> bool:
+    """Whether Plex DVR commercial removal is enabled."""
+    val = str(plex.dvr_settings().get("comskipEnabled") or "").strip().lower()
+    return val in ("1", "true", "yes", "on")
+
+
 def _hide(*keys: str) -> None:
     now = int(time.time())
     with db.tx() as c:
@@ -355,7 +362,15 @@ def delete(rec, also_in_plex: bool | None = None) -> None:
         if in_progress(rec) and rec["plex_grab_id"]:
             keys.append(f"grab:{rec['plex_grab_id']}")
         _hide(*keys)
+    from . import follow
+    follow.forget(rec["id"])
+    cut_uid = rec["plex_cut_uid"]
+    if recorder.busy(rec["id"]):
+        recorder.stop_follow(rec["id"], rec["plex_copy_state"] or "off")
     recorder.cancel(rec["id"])
+    if cut_uid:
+        ondemand.forget(cut_uid)
+        shutil.rmtree(recorder.rec_dir(cut_uid), ignore_errors=True)
 
 
 _checked: dict[str, int] = {}

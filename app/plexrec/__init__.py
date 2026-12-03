@@ -99,6 +99,7 @@ def _follow_step(now: int) -> None:
         except Exception:  # noqa: BLE001
             log.exception("Plex followers not started")
     try:
+        from . import rows, tidy
         for r in db.query(
                 "SELECT * FROM recordings WHERE recorded_by = ? "
                 "AND state = 'recording' AND plex_copy_state = 'copying' "
@@ -108,22 +109,27 @@ def _follow_step(now: int) -> None:
                 continue
             cap = job.capture
             if not cap.is_alive() or follow.should_end(r, now):
-                recorder.follow_done(r["id"], getattr(cap, "state", "complete"))
-                follow.forget(r["id"])
+                if rows.grab_end(r, now) == "canceled":
+                    tidy.on_cancel(r, now)
+                else:
+                    recorder.follow_done(r["id"], getattr(cap, "state", "complete"))
+                    follow.forget(r["id"])
             elif not follow.room_ok(r, now):
                 recorder.stop_follow(r["id"], "no_room")
                 follow.forget(r["id"])
     except Exception:  # noqa: BLE001
         log.exception("Plex followers not finished")
     try:
-        from . import rows
+        from . import rows, tidy
         for r in db.query(
                 "SELECT * FROM recordings WHERE recorded_by = ? "
-                "AND state = 'recording' AND COALESCE(plex_copy_state, '') != 'copying' "
-                "ORDER BY id", (PLEX,)):
+                "AND state = 'recording' ORDER BY id", (PLEX,)):
             if recorder.busy(r["id"]):
                 continue
-            if rows.grab_end(r, now) == "complete":
+            end_how = rows.grab_end(r, now)
+            if end_how == "canceled":
+                tidy.on_cancel(r, now)
+            elif end_how == "complete":
                 recorder._set(r["id"], state="finished", ended_at=now, error=None)
     except Exception:  # noqa: BLE001
         log.exception("Plex non-copy recordings not finished")
@@ -134,6 +140,7 @@ def _settle_step(now: int) -> None:
     from . import switch
     rows_to_settle = db.query(
         "SELECT * FROM recordings WHERE recorded_by = ? AND state = 'finished' "
+        "AND COALESCE(plex_gone, '') = '' "
         "AND (COALESCE(plex_switch_state, '') != 'held' OR COALESCE(plex_map_next_at, 0) <= ?) "
         "ORDER BY id", (PLEX, now))
     if not rows_to_settle:
@@ -159,11 +166,14 @@ def _settle_step(now: int) -> None:
 
 
 def tick(now: int | None = None) -> None:
-    """Every 5 seconds from the recorder loop. Later tasks add their steps,
-    each in its own try."""
+    """Every 5 seconds from the recorder loop."""
+    now = int(time.time()) if now is None else now
+    if mode() != 1:
+        from . import tidy
+        tidy.leave_mode_1(now)
+        return
     if not on():
         return
-    now = int(time.time()) if now is None else now
     _follow_step(now)
     try:
         _settle_step(now)
@@ -173,9 +183,22 @@ def tick(now: int | None = None) -> None:
 
 def slow_tick(now: int | None = None) -> None:
     """Every minute from the outside loop."""
-    if not on():
-        return
     now = int(time.time()) if now is None else now
+    if mode() != 1:
+        from . import tidy
+        tidy.leave_mode_1(now)
+        try:
+            tidy.tidy(now)
+        except Exception:  # noqa: BLE001
+            log.exception("Plex copies not tidied")
+        return
+    if not on():
+        try:
+            from . import tidy
+            tidy.tidy(now)
+        except Exception:  # noqa: BLE001
+            log.exception("Plex copies not tidied")
+        return
     try:
         _refresh_grabs(now)
     except Exception:  # noqa: BLE001
@@ -201,6 +224,19 @@ def slow_tick(now: int | None = None) -> None:
         _check_gone(now)
     except Exception:  # noqa: BLE001
         log.exception("Plex deletes not looked for")
+    try:
+        _refresh_removal_on(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex commercial removal setting not read")
+    try:
+        from . import tidy
+        tidy.tidy(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex copies not tidied")
+    try:
+        _tidy_orphans(now)
+    except Exception:  # noqa: BLE001
+        log.exception("Plex orphan folders not tidied")
 
 
 def _refresh_grabs(now: int) -> None:
@@ -244,6 +280,23 @@ def _scan_finished(now: int) -> None:
     with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
         rows.scan_finished(plex, now)
     db.set_setting("plexrec_scan_at", str(now))
+
+
+def _refresh_removal_on(now: int) -> None:
+    """Cache Plex's DVR commercial removal setting in `plexrec_removal_on`."""
+    from ..plex import Plex
+    from . import rows
+    with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
+        db.set_setting("plexrec_removal_on", "1" if rows.removal_on(plex) else "0")
+
+
+def _tidy_orphans(now: int) -> None:
+    """Remove orphan Plex folders at start and once a day."""
+    from . import tidy
+    if now - number("plexrec_orphans_at") < tidy.ORPHANS_EVERY:
+        return
+    tidy.orphans(now)
+    db.set_setting("plexrec_orphans_at", str(now))
 
 
 def rules_notice(now: int) -> None:

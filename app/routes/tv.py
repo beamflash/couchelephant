@@ -523,7 +523,9 @@ def recording_json(request: Request, rec) -> dict:
         "locked": cannot,
         **_delete_words(rec, by),
         "end_note": ("This recording was deleted in Plex."
-                     if rec["plex_gone"] == "deleted" else None),
+                     if rec["plex_gone"] == "deleted" else
+                     "Plex canceled this recording."
+                     if rec["plex_gone"] == "canceled" else None),
         "title": big, "subtitle": small,
         "channel": (_channel(request, rec["channel_vcn"], rec["channel_title"])
                     if rec["channel_vcn"] or by != "plex"
@@ -554,6 +556,8 @@ def recording_json(request: Request, rec) -> dict:
                  "CouchElephant can read." if cannot else
                  "This recording's file is not in Plex's folder any more."
                  if gone else
+                 "Plex canceled this"
+                 if rec["plex_gone"] == "canceled" else
                  "Plex is recording. It plays here when Plex finishes."
                  if by == "plex" and state == "recording" and rec["plex_copy_state"] == "off" else
                  "Plex is recording, can't copy: disk full"
@@ -838,6 +842,8 @@ def position(rec_id: str, seconds: float = Form(...), cut: str = Form(""),
     if not rec_id.isdigit():
         if _UID.match(rec_id) and db.one(
                 "SELECT 1 FROM recordings WHERE plex_cut_uid = ?", (rec_id,)):
+            from ..plexrec import tidy
+            tidy.mark_cut_played(rec_id)
             return {"ok": True}
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
@@ -847,6 +853,9 @@ def position(rec_id: str, seconds: float = Form(...), cut: str = Form(""),
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
     if cut in ("1", "true", "yes") or (uid and uid == rec["plex_cut_uid"]):
+        if rec["plex_cut_uid"]:
+            from ..plexrec import tidy
+            tidy.mark_cut_played(rec["plex_cut_uid"])
         return {"ok": True}
     recorder.watching(rid, seconds)
     return {"ok": True}
@@ -1759,6 +1768,9 @@ def master_playlist(uid: str, start: str = "", at: str = ""):
     if not _UID.match(uid) or not (os.path.exists(recorder.playlist_path(uid)) or od_rec):
         return Response(status_code=404)
     is_cut = isinstance(od_rec, dict) and od_rec.get("_cut")
+    if is_cut:
+        from ..plexrec import tidy
+        tidy.mark_cut_played(uid)
     variant = "index.m3u8" + ("?start=0" if (start == "0" or is_cut) else
                               f"?at={at}" if _AT.fullmatch(at) else "")
     # No language: CC1 is whatever the station captions in, English on most,
@@ -1783,6 +1795,9 @@ def playlist(uid: str, start: str = "", at: str = ""):
     rec = ondemand.use(uid)
     if rec:
         is_cut = isinstance(rec, dict) and rec.get("_cut")
+        if is_cut:
+            from ..plexrec import tidy
+            tidy.mark_cut_played(uid)
         # "at" is where a resume begins: the player opens there, and no
         # ffmpeg is wasted on the first seconds it was never going to show.
         text = ondemand.playlist(rec, start == "0" or bool(is_cut),
