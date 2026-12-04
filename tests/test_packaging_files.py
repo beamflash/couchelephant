@@ -82,7 +82,7 @@ def test_fpcalc_is_in_every_tools_entry_with_a_license():
     third_party = (ROOT / "THIRD_PARTY.md").read_text()
     assert "fpcalc" in third_party and "LICENSE-chromaprint.txt" in third_party
 
-    for df in ("Dockerfile", "Dockerfile.test"):
+    for df in ("Dockerfile", "Dockerfile.test", ".github/workflows/ci.yml"):
         assert "libchromaprint-tools" in (ROOT / df).read_text(), df
 
     rocky = (ROOT / "packaging" / "linux" / "build_in_rocky.sh").read_text()
