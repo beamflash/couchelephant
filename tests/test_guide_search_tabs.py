@@ -2,6 +2,7 @@
 import time
 
 from app import db, filters
+from app.guides import index as guide_index
 
 
 def _seed():
@@ -35,6 +36,9 @@ def _seed():
                                              channel_vcn, begins_at, ends_at)
                      VALUES ('u2','recording','finished','Other','Ridgemont','shows',
                              '9.1',?,?)""", (now - 90000, now - 88000))
+        guide_index.sync_channel_metadata(c)
+        guide_index.rebuild_channels_fts(c)
+        guide_index.rebuild_programs_fts(c)
 
 
 def _ids(client, **q):

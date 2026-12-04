@@ -53,6 +53,7 @@ from .. import (
 from ..guides import HIDDEN_OFF, SHOWN, no_guide, plex_set_up, shown_ch
 from ..guides import index as guide_index
 from ..guides import query as guide_query
+from ..guides import search as guide_search
 from . import guide as guide_routes
 from . import passes as pass_routes
 from . import record
@@ -1094,31 +1095,49 @@ def tv_guide(
     return {"ok": True, "now": now, "start": now, "end": until, "channels": out}
 
 
+@router.get("/api/tv/guide/search")
+def tv_guide_search(
+    request: Request,
+    q: str = "",
+    source: str = "all",
+    category: str = "all",
+    category_kind: str = "",
+    favorites: int = 0,
+    scope: str = "filtered",
+    ch_limit: int = 50,
+    ch_offset: int = 0,
+    prog_limit: int = 50,
+    prog_offset: int = 0,
+):
+    """Split search across Channels and Programs with counts and default tab."""
+    return guide_search.search_guide(
+        request,
+        q,
+        source=source,
+        category=category,
+        category_kind=category_kind,
+        favorites=favorites,
+        scope=scope,
+        ch_limit=ch_limit,
+        ch_offset=ch_offset,
+        prog_limit=prog_limit,
+        prog_offset=prog_offset,
+        unwatchable=_unwatchable(),
+    )
+
+
 @router.get("/api/tv/search")
 def tv_search(request: Request, q: str = "", limit: int = 60, tab: str = ""):
     """Search the guide: what is on or coming up whose title, show, description
     or channel matches, then recordings whose title matches. The web page and
     the apps share the one query."""
-    q = (q or "").strip()
-    if not q:
-        return {"ok": True, "q": "", "airings": [], "recordings": []}
-    now = int(time.time())
-    skip = _unwatchable()
-    booked = _booked_slots(now)
-    rows = guide_routes._airings_query("", "", 0, q, 0, max(1, min(200, limit)), tab=tab)
-    airings = []
-    for r in rows:
-        big, small = _names(r["grandparent_title"], r["title"], r["section"] == "sports")
-        airings.append({
-            "id": r["id"], "title": big, "subtitle": small,
-            "begins_at": r["begins_at"], "ends_at": r["ends_at"],
-            "live": bool(r["premiere"]), "sport": r["section"] == "sports",
-            "channel": _channel(request, r["channel_vcn"], r["channel_title"]),
-            "recording": booked.get((r["channel_vcn"], r["begins_at"])),
-            "recordable": not r["drm"] and r["channel_vcn"] not in skip,
-        })
-    recs = [recording_json(request, r) for r in guide_routes.search_recordings(q, tab=tab)]
-    return {"ok": True, "q": q, "airings": airings, "recordings": recs}
+    return guide_search.search_legacy(
+        request,
+        q,
+        limit=limit,
+        tab=tab,
+        unwatchable=_unwatchable(),
+    )
 
 
 # ---------- favorite channels ----------
