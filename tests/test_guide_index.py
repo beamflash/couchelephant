@@ -252,6 +252,21 @@ def test_indexes_explain_query_plan_and_startup_backfill(tmp_path, monkeypatch):
         "VALUES (?, ?, ?, 'tuner', 1, ?, 0)",
         [(str(i), f"CH{i}", f"Channel {i}", i) for i in range(1, 101)],
     )
+    conn.execute(
+        "INSERT INTO programs (guid, title, section, genre_mask) VALUES ('p_ref', 'Ref', 'shows', 256)"
+    )
+    conn.executemany(
+        "INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, genre_mask) "
+        "VALUES (?, 'p_ref', ?, ?, ?, 256)",
+        [
+            (f"a_ref_{i}", "4.1" if i < 10 else str((i % 50) + 1), 1000 + i * 100, 1050 + i * 100)
+            for i in range(200)
+        ],
+    )
+    conn.executemany(
+        "INSERT INTO channel_genres (genre_bit, vcn_major, vcn_minor, channel_vcn) VALUES (?, ?, 0, ?)",
+        [(bit, i, str(i)) for bit in (1, 2, 256) for i in range(1, 51)],
+    )
     conn.execute("ANALYZE")
 
     def plan(sql, params=()):
@@ -286,9 +301,16 @@ def test_indexes_explain_query_plan_and_startup_backfill(tmp_path, monkeypatch):
         "SELECT vcn FROM channels WHERE shown = 1 AND ulower(call_sign) >= 'fx' AND ulower(call_sign) < 'fy'"
     )
     assert "idx_airings_ch_window" in plan(
-        "SELECT id FROM airings WHERE channel_vcn = '4.1' AND begins_at >= 0 AND ends_at <= 1000"
+        "SELECT id FROM airings WHERE channel_vcn = '4.1' AND begins_at < ? AND ends_at > ?",
+        (2000, 1000),
     )
     assert "idx_airings_ends_at" in plan("SELECT MAX(ends_at) FROM airings")
+    cg_plan = plan(
+        "SELECT channel_vcn FROM channel_genres WHERE genre_bit = 256 "
+        "ORDER BY vcn_major, vcn_minor, channel_vcn LIMIT 60"
+    )
+    assert "USING PRIMARY KEY (genre_bit=?)" in cg_plan
+    assert "TEMP B-TREE" not in cg_plan
 
     # Startup backfill on an upgraded/unindexed DB.
     db_path = tmp_path / "backfill.db"
@@ -321,6 +343,58 @@ def test_indexes_explain_query_plan_and_startup_backfill(tmp_path, monkeypatch):
         assert db.one("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '4.10'")["genre_bit"] == 1
         assert db.one("SELECT rowid FROM channels_fts WHERE channels_fts MATCH '\"WDAF\"'") is not None
         assert db.one("SELECT rowid FROM programs_fts WHERE programs_fts MATCH 'Big'") is not None
+    finally:
+        if hasattr(db._local, "conn"):
+            db._local.conn.close()
+            del db._local.conn
+        if old_conn is not None:
+            db._local.conn = old_conn
+
+
+def test_startup_backfill_runs_once_and_skips_restarts(tmp_path, monkeypatch):
+    from app.guides import index as guide_index
+
+    db_path = tmp_path / "once.db"
+    raw = sqlite3.connect(db_path)
+    raw.executescript(db.SCHEMA)
+    now = int(time.time())
+    # Digit-prefixed non-numeric VCNs and an unmapped genre that stay 999999999 / 0.
+    raw.execute(
+        "INSERT INTO channels (vcn, call_sign, title) VALUES ('12A', 'K12A', 'Ch 12A'), ('4-1', 'K41', 'Ch 4-1')"
+    )
+    raw.execute(
+        "INSERT INTO programs (guid, title, section, genres) VALUES ('g_act', 'Action Hour', 'shows', '[\"Action\"]')"
+    )
+    raw.execute(
+        "INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at) VALUES ('a_act', 'g_act', '12A', ?, ?)",
+        (now, now + 3600),
+    )
+    raw.commit()
+    raw.close()
+
+    old_conn = getattr(db._local, "conn", None)
+    monkeypatch.setattr(db, "DB_PATH", str(db_path))
+    if hasattr(db._local, "conn"):
+        del db._local.conn
+    try:
+        db.init()
+        assert db.get_setting("guide_index_backfill_v1") == "1"
+
+        calls = {"sync": 0, "genres": 0, "c_fts": 0, "p_fts": 0}
+
+        def spy(name, fn):
+            def wrapper(*args, **kwargs):
+                calls[name] += 1
+                return fn(*args, **kwargs)
+            return wrapper
+
+        monkeypatch.setattr(guide_index, "sync_channel_metadata", spy("sync", guide_index.sync_channel_metadata))
+        monkeypatch.setattr(guide_index, "rebuild_channel_genres", spy("genres", guide_index.rebuild_channel_genres))
+        monkeypatch.setattr(guide_index, "rebuild_channels_fts", spy("c_fts", guide_index.rebuild_channels_fts))
+        monkeypatch.setattr(guide_index, "rebuild_programs_fts", spy("p_fts", guide_index.rebuild_programs_fts))
+
+        db.init()
+        assert calls == {"sync": 0, "genres": 0, "c_fts": 0, "p_fts": 0}
     finally:
         if hasattr(db._local, "conn"):
             db._local.conn.close()

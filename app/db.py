@@ -1020,6 +1020,11 @@ def _ensure_guide_indexes(conn):
 
 def _backfill_guide_indexes(conn):
     """One-time startup backfill when existing rows predate materialized guide columns or FTS5."""
+    if conn.execute(
+        "SELECT 1 FROM settings WHERE key = 'guide_index_backfill_v1' AND value = '1'"
+    ).fetchone():
+        return
+
     has_channels = conn.execute("SELECT 1 FROM channels LIMIT 1").fetchone() is not None
     has_programs = conn.execute("SELECT 1 FROM programs LIMIT 1").fetchone() is not None
     channels_fts_empty = (
@@ -1050,54 +1055,56 @@ def _backfill_guide_indexes(conn):
         is not None
     )
 
-    if not (
+    if (
         channels_need_sync
         or programs_need_mask
         or airings_need_mask
         or channels_fts_empty
         or programs_fts_empty
     ):
-        if (
-            conn.execute("SELECT 1 FROM channel_genres LIMIT 1").fetchone() is None
-            and conn.execute("SELECT 1 FROM airings WHERE genre_mask != 0 LIMIT 1").fetchone()
-            is not None
-        ):
-            from .guides import index as guide_index
+        from .guides import index as guide_index
 
-            guide_index.rebuild_channel_genres(conn)
-        return
+        if channels_need_sync:
+            guide_index.sync_channel_metadata(conn)
 
-    from .guides import index as guide_index
+        if programs_need_mask:
+            updates = []
+            for r in programs_need_mask:
+                mask = guide_index.normalize_genre_mask(
+                    r["genres"], r["section"] or "", r["type"] or ""
+                )
+                if mask:
+                    updates.append((mask, r["guid"]))
+            if updates:
+                conn.executemany("UPDATE programs SET genre_mask = ? WHERE guid = ?", updates)
 
-    if channels_need_sync:
-        guide_index.sync_channel_metadata(conn)
-
-    if programs_need_mask:
-        updates = []
-        for r in programs_need_mask:
-            mask = guide_index.normalize_genre_mask(
-                r["genres"], r["section"] or "", r["type"] or ""
+        if programs_need_mask or airings_need_mask:
+            conn.execute(
+                "UPDATE airings SET genre_mask = COALESCE("
+                "(SELECT p.genre_mask FROM programs p WHERE p.guid = airings.program_guid), 0"
+                ") WHERE genre_mask = 0"
             )
-            if mask:
-                updates.append((mask, r["guid"]))
-        if updates:
-            conn.executemany("UPDATE programs SET genre_mask = ? WHERE guid = ?", updates)
 
-    if programs_need_mask or airings_need_mask:
-        conn.execute(
-            "UPDATE airings SET genre_mask = COALESCE("
-            "(SELECT p.genre_mask FROM programs p WHERE p.guid = airings.program_guid), 0"
-            ") WHERE genre_mask = 0"
-        )
+        if channels_need_sync or programs_need_mask or airings_need_mask:
+            guide_index.rebuild_channel_genres(conn)
 
-    if channels_need_sync or programs_need_mask or airings_need_mask:
+        if channels_fts_empty or (channels_need_sync and has_channels):
+            guide_index.rebuild_channels_fts(conn)
+
+        if programs_fts_empty:
+            guide_index.rebuild_programs_fts(conn)
+    elif (
+        conn.execute("SELECT 1 FROM channel_genres LIMIT 1").fetchone() is None
+        and conn.execute("SELECT 1 FROM airings WHERE genre_mask != 0 LIMIT 1").fetchone()
+        is not None
+    ):
+        from .guides import index as guide_index
+
         guide_index.rebuild_channel_genres(conn)
 
-    if channels_fts_empty or (channels_need_sync and has_channels):
-        guide_index.rebuild_channels_fts(conn)
-
-    if programs_fts_empty:
-        guide_index.rebuild_programs_fts(conn)
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('guide_index_backfill_v1', '1')"
+    )
 
 
 def _seed_guide_sources(conn):

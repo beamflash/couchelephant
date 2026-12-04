@@ -167,8 +167,15 @@ def _fts_tables(conn):
     ]
 
 
+_FTS_SHADOW_SUFFIXES = ("_data", "_idx", "_content", "_docsize", "_config")
+
+
 def _tables(conn, fts_tables=()):
-    shadow_prefixes = tuple(f"{t}_" for t in fts_tables)
+    shadow_tables = {
+        f"{t}{suffix}"
+        for t in fts_tables
+        for suffix in _FTS_SHADOW_SUFFIXES
+    }
     fts_set = set(fts_tables)
     return [
         r[0]
@@ -176,7 +183,7 @@ def _tables(conn, fts_tables=()):
             "SELECT name FROM sqlite_master WHERE type='table' "
             "AND name NOT LIKE 'sqlite_%'"
         )
-        if r[0] not in fts_set and not r[0].startswith(shadow_prefixes)
+        if r[0] not in fts_set and r[0] not in shadow_tables
     ]
 
 
