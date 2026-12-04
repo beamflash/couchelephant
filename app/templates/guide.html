@@ -47,13 +47,90 @@
 </script>
 {% endif %}
 
-{# The tabs are named filters on the same page, and stay on a search. #}
-<nav class="tabbar" id="gtabs" aria-label="Guide tabs">
-  {% for key, label, href in tab_links %}
-    <a href="{{ href }}" id="tab-{{ key or 'all' }}" class="{{ 'on' if tab == key }}"
-       {% if tab == key %}aria-current="page"{% endif %}>{{ label }}</a>
-  {% endfor %}
-</nav>
+{# Top filter bar: Source, adaptive Category, Favorites toggle, Channel Jump, Search, and secondary Filters. #}
+<div class="g-filterbar" id="g-filterbar" role="region" aria-label="Guide filters">
+  <div class="g-controls" id="g-controls">
+    <select id="g-source" class="g-select" aria-label="Source">
+      <option value="all">All</option>
+    </select>
+
+    <div class="g-catwrap" id="g-catwrap">
+      <button type="button" id="g-category" class="g-catbtn" aria-haspopup="listbox" aria-expanded="false">Category: All</button>
+      <div class="g-catmenu" id="g-catmenu" role="listbox" aria-label="Category options" hidden>
+        <input type="search" id="g-category-search" class="g-catsearch" placeholder="Search groups..." autocomplete="off" hidden>
+        <div class="g-catlist" id="g-catlist"></div>
+      </div>
+    </div>
+
+    <button type="button" id="g-favorites" class="g-favbtn" aria-pressed="false" title="Show favorite channels only">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+      </svg>
+      Favorites
+    </button>
+
+    <div class="g-jumpwrap" id="g-jumpwrap">
+      <button type="button" id="g-jump" class="g-jumpbtn" aria-haspopup="dialog" aria-expanded="false" title="Jump to channel number (# or g)"># Jump</button>
+      <div class="g-jumppop" id="g-jump-pop" role="dialog" aria-label="Jump to channel" hidden>
+        <form id="g-jump-form" class="g-jumpform">
+          <label for="g-jump-input" class="tiny dim">Channel number</label>
+          <div class="g-jumprow">
+            <input id="g-jump-input" type="text" inputmode="decimal" placeholder="e.g. 4.1 or 1002" autocomplete="off">
+            <button type="submit" id="g-jump-go" class="primary">Go</button>
+            <button type="button" id="g-jump-cancel">Cancel</button>
+          </div>
+          <div id="g-jump-err" class="g-jumperr" role="alert" hidden></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  {# Search and secondary airing facets share one form. #}
+  <form method="get" action="/guide" class="row filterbar" id="sb">
+    {% if not q %}<input type="hidden" name="day" value="{{ day }}">{% endif %}
+    {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+    <input type="hidden" name="f" id="f_inc" value="{{ f }}">
+    <input type="hidden" name="x" id="f_exc" value="{{ x }}">
+
+    <div class="searchbox {{ 'open' if q }}" id="sbox">
+      <button type="button" class="iconbtn" id="sbtoggle" title="Search the guide (/)" aria-label="Search">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      </button>
+      <input name="q" id="sbinput" value="{{ q }}"
+             placeholder="Search channels, programs, descriptions..." autocomplete="off">
+      <a class="iconbtn" id="sbclear" href="/guide" title="Clear search" aria-label="Clear" {{ '' if q else 'hidden' }}>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+    </div>
+
+    <div class="fwrap" id="fwrap">
+      <button type="button" class="fbtn {{ 'on' if nfilters }}" id="fbtn">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        Filters{% if nfilters %} ({{ nfilters }}){% endif %}
+      </button>
+      <div class="fmenu" id="fmenu">
+        <div class="fhead"><span>Filters</span>
+          <button type="button" class="fclear" id="fclear">Clear</button>
+          <button type="button" class="fclose" id="fclose" aria-label="Close filters">&times;</button></div>
+        <input class="fsearch" id="fq" placeholder="Search filters..." autocomplete="off">
+        <div class="fapplied" id="fapplied"></div>
+        <div class="fscroll"><div class="fgrid" id="fgrid">
+          <div class="fgh">Name</div>
+          <div class="fgh c" title="Include: keep only airings that match. Several includes narrow further.">Incl</div>
+          <div class="fgh c" title="Exclude: hide airings that match, whatever else they matched. Exclude wins.">Excl</div>
+        </div></div>
+      </div>
+    </div>
+  </form>
+</div>
+
+<div id="g-restore-pill" class="g-restore-pill" role="status" hidden>
+  <span id="g-restore-text"></span>
+  <button type="button" id="g-restore-btn" class="tiny"></button>
+</div>
 
 {% if not q %}
 <div class="daybar">
@@ -65,51 +142,6 @@
   {% endfor %}
 </div>
 {% endif %}
-
-{# One form. Search and the filter panel narrow the same result set. #}
-<form method="get" action="/guide" class="row filterbar" id="sb">
-  {% if not q %}<input type="hidden" name="day" value="{{ day }}">{% endif %}
-  {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
-  <input type="hidden" name="f" id="f_inc" value="{{ f }}">
-  <input type="hidden" name="x" id="f_exc" value="{{ x }}">
-
-  <div class="searchbox {{ 'open' if q }}" id="sbox">
-    <button type="button" class="iconbtn" id="sbtoggle" title="Search the guide (/)" aria-label="Search">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
-           stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-    </button>
-    <input name="q" id="sbinput" value="{{ q }}"
-           placeholder="Search programs, teams, descriptions..." autocomplete="off">
-    {% if q %}
-      <a class="iconbtn" href="/guide" title="Clear search" aria-label="Clear">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
-             stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
-    {% endif %}
-  </div>
-
-  <div class="fwrap" id="fwrap">
-    <button type="button" class="fbtn {{ 'on' if nfilters }}" id="fbtn">
-      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
-           stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
-      Filters{% if nfilters %} ({{ nfilters }}){% endif %}
-    </button>
-    <div class="fmenu" id="fmenu">
-      <div class="fhead"><span>Filters</span>
-        <button type="button" class="fclear" id="fclear">Clear</button>
-        <!-- Only shown as a sheet on a phone, where there is no "click outside"
-             gesture that does not also hit something else. -->
-        <button type="button" class="fclose" id="fclose" aria-label="Close filters">&times;</button></div>
-      <input class="fsearch" id="fq" placeholder="Search filters..." autocomplete="off">
-      <div class="fapplied" id="fapplied"></div>
-      <div class="fscroll"><div class="fgrid" id="fgrid">
-        <div class="fgh">Name</div>
-        <div class="fgh c" title="Include: keep only airings that match. Several includes narrow further.">Incl</div>
-        <div class="fgh c" title="Exclude: hide airings that match, whatever else they matched. Exclude wins.">Excl</div>
-      </div></div>
-    </div>
-  </div>
-</form>
 
 {% if q %}
 <div class="card" style="padding:0">
@@ -142,22 +174,18 @@
   </table>
 </div>
 {% endif %}
-{% elif tab == 'favorites' and not has_favorites %}
-<div class="card empty" id="nofavorites">
-  <b>No favorite channels yet.</b><br>
-  Star a channel to add it here. On the All tab, press the star next to a
-  channel in the guide.
-</div>
 {% else %}
-{# Grid guide: channels down, time across. Both axes load more as you reach
-   the edge, and stop when the data runs out. #}
-<div class="legend">
+<div class="card empty" id="nofavorites" hidden></div>
+<div class="g-search-panel" id="g-search-panel" hidden></div>
+<div class="legend" id="g-legend">
   <span><i class="ce"></i> Recording, scheduled by CouchElephant</span>
   {% if plex %}<span><i class="plex"></i> Recording, scheduled in Plex</span>{% endif %}
   <span><i class="ce" style="opacity:.45"></i> Live broadcast</span>
 </div>
 <div class="gridwrap" id="gw" data-day="{{ day }}" data-overlay="{{ 1 if overlay else 0 }}"
-     data-tab="{{ tab }}" data-channel="{{ channel }}">
+     data-tab="{{ tab }}" data-channel="{{ channel }}"
+     data-synced="{{ 1 if last_sync and last_sync.ok else 0 }}"
+     data-plex="{{ 1 if plex else 0 }}">
   <div class="gridinner" id="gi">
     <div class="ghead" id="ghead">
       <div class="gcorner">Channel</div>
@@ -171,636 +199,5 @@
 <div id="gstatus" class="empty tiny">Loading guide...</div>
 {% endif %}
 
-<script>
-// The guide over live TV is this page in a frame inside the player. Watching
-// a channel from it goes to the player around it, which changes channel.
-(function () {
-  if (document.body.classList.contains('guideoverlay') && window.parent !== window &&
-      window.parent.CE && window.parent.CE.Player) {
-    CE.Player = window.parent.CE.Player;
-    // Escape closes what is open in the guide first, then the guide itself.
-    document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape' || document.querySelector('.ovl.show')) return;
-      CE.Player.closeGuide();
-    }, true);
-  }
-})();
-// The form and the box are different elements: the class that expands the input
-// lives on .searchbox, while submitting has to happen on the <form>. Toggling
-// the class onto the form is a silent no-op, which is exactly what it did.
-(function () {
-  var form = document.getElementById('sb'),
-      box  = document.getElementById('sbox'),
-      btn  = document.getElementById('sbtoggle'),
-      inp  = document.getElementById('sbinput');
-  if (!form || !box || !btn || !inp) return;
-
-  function open()  { box.classList.add('open'); inp.focus(); }
-  function close() { box.classList.remove('open'); }
-
-  btn.addEventListener('click', function () {
-    if (!box.classList.contains('open')) { open(); return; }
-    if (inp.value.trim()) { form.submit(); return; }
-    close();
-  });
-
-  inp.addEventListener('keydown', function (e) {
-    // The filter box is a second text field in this form, and with two the
-    // browser does not submit on Enter by itself.
-    if (e.key === 'Enter') { e.preventDefault(); if (inp.value.trim()) form.submit(); }
-    if (e.key === 'Escape') { inp.value = ''; close(); inp.blur(); }
-  });
-
-  // "/" focuses search, the way every guide should behave.
-  document.addEventListener('keydown', function (e) {
-    var t = e.target.tagName;
-    if (e.key === '/' && t !== 'INPUT' && t !== 'SELECT' && t !== 'TEXTAREA') {
-      e.preventDefault(); open();
-    }
-  });
-})();
-
-// ---- flat list paging (search results only) ----
-(function () {
-  var body = document.getElementById('gridbody'),
-      sentinel = document.getElementById('sentinel'),
-      spinner = document.getElementById('loadmore'),
-      done = document.getElementById('allloaded');
-  if (!body || !sentinel) return;
-  var offset = body.querySelectorAll('tr').length, busy = false, finished = false,
-      params = new URLSearchParams(window.location.search);
-  function load() {
-    if (busy || finished) return;
-    busy = true; spinner.style.display = 'block';
-    params.set('offset', offset);
-    fetch('/partial/airings?' + params.toString())
-      .then(function (r) {
-        if (!r.ok) throw new Error('the guide answered HTTP ' + r.status);
-        return r.text();
-      })
-      .then(function (html) {
-        var t = html.trim();
-        if (!t) { finished = true; done.style.display = 'block'; }
-        else { body.insertAdjacentHTML('beforeend', t); CE.localizeTimes(body);
-               offset = body.querySelectorAll('tr').length; }
-      })
-      .catch(function (err) {
-        // Say so, with the report button, instead of quietly ending the list.
-        finished = true;
-        done.style.display = 'block';
-        done.innerHTML = 'Could not load more results. ' + CEReport.button({
-          error: 'Loading more guide results failed: ' + (err && err.message || err),
-          screen: 'guide'});
-      })
-      .finally(function () { busy = false; spinner.style.display = 'none'; });
-  }
-  new IntersectionObserver(function (e) { if (e[0].isIntersecting) load(); },
-    {rootMargin: '600px'}).observe(sentinel);
-})();
-
-// ---- grid guide ----
-// Vertical scrolling walks the channel list, horizontal scrolling walks time.
-// Each axis pages independently and stops at the end of its own data.
-(function () {
-  var wrap = document.getElementById('gw');
-  if (!wrap) return;
-  var loadV = document.getElementById('loadv'),
-      loadH = document.getElementById('loadh'),
-      timesEl = document.getElementById('gtimes'),
-      rowsEl = document.getElementById('grows'),
-      status = document.getElementById('gstatus'),
-      SYNCED = {{ 'true' if last_sync and last_sync.ok else 'false' }};
-
-  // Fit the grid to whatever space is actually left below the controls.
-  var OVERLAY = wrap.dataset.overlay === '1';
-  function fit() {
-    var top = wrap.getBoundingClientRect().top;
-    wrap.style.height = (OVERLAY ? Math.max(120, window.innerHeight - top)
-                                 : Math.max(240, window.innerHeight - top - 18)) + 'px';
-  }
-  fit();
-
-  function blockW(b, e) { return Math.max(28, ((e - b) / 60) * PX_PER_MIN - 4); }
-
-  // Turning a phone sideways crosses the breakpoint and changes --pxmin. Every
-  // block is absolutely positioned, so redraw their coordinates from the times
-  // they were placed at. Cheaper and less jarring than reloading the page.
-  function rescale() {
-    var want = cssNum('--pxmin', 5);
-    if (want === PX_PER_MIN) return false;
-    PX_PER_MIN = want;
-    Array.prototype.forEach.call(rowsEl.querySelectorAll('.gprog'), function (el) {
-      var b = +el.dataset.b, e = +el.dataset.e, lx = x(b), w = blockW(b, e);
-      el.style.left = lx + 'px';
-      el.style.width = w + 'px';
-      el.dataset.x = String(lx);
-      el.dataset.w = String(w);
-    });
-    Array.prototype.forEach.call(timesEl.querySelectorAll('.gtick'), function (el) {
-      el.style.left = x(+el.dataset.t) + 'px';
-    });
-    widen();
-    return true;
-  }
-
-  window.addEventListener('resize', function () {
-    ROW_H = cssNum('--rowh', 62);
-    rescale(); fit(); schedule();
-  });
-
-  // Pixels per minute and row height live in the stylesheet, because the
-  // mobile breakpoint changes both. Reading them here keeps one source of
-  // truth; hardcoding 62 again is how the two drift apart.
-  var css = getComputedStyle(document.documentElement);
-  function cssNum(name, dflt) {
-    var v = parseFloat(css.getPropertyValue(name));
-    return isFinite(v) && v > 0 ? v : dflt;
-  }
-  var PX_PER_MIN = cssNum('--pxmin', 5),   // at 5, thirty minutes = 150px
-      SLOT = 30 * 60,          // tick every half hour
-      CHUNK = 4 * 3600,        // fetch four hours at a time
-      CH_PAGE = 10,            // ten channels at a time
-      ROW_H = cssNum('--rowh', 62);
-
-  var tab     = wrap.dataset.tab || '',
-      channel = wrap.dataset.channel || '',
-      day     = wrap.dataset.day || '';
-
-  // Start half an hour before now, not on the current half hour. That shows
-  // the program already running from its beginning, and keeps the "now" line
-  // clear of the channel column instead of hidden behind it.
-  var anchor;
-  var nowTs = Math.floor(Date.now() / 1000);
-  function backOne(ts) { return ts - (ts % SLOT) - SLOT; }
-  if (day) {
-    var p = day.split('-');
-    anchor = Math.floor(new Date(+p[0], +p[1] - 1, +p[2], 0, 0, 0).getTime() / 1000);
-    if (nowTs > anchor && nowTs < anchor + 86400) anchor = backOne(nowTs);
-  } else {
-    anchor = backOne(nowTs);
-  }
-
-  var startTs = anchor, endTs = anchor,
-      chOffset = 0, moreChannels = true, moreTime = true,
-      guideEnd = null, busy = false,
-      channels = [],                 // in display order
-      rowByVcn = {}, seen = {};      // lane elements, and airing ids already drawn
-
-  function x(ts) { return ((ts - startTs) / 60) * PX_PER_MIN; }
-
-  function drawTicks(fromTs, toTs) {
-    for (var t = Math.ceil(fromTs / SLOT) * SLOT; t < toTs; t += SLOT) {
-      var el = document.createElement('div');
-      el.className = 'gtick';
-      el.dataset.t = String(t);
-      el.style.left = x(t) + 'px';
-      el.textContent = CE.fmtTime(t);
-      timesEl.appendChild(el);
-    }
-  }
-
-  function addChannel(c) {
-    if (rowByVcn[c.vcn]) return;      // already on screen
-    var row = document.createElement('div');
-    row.dataset.vcn = c.vcn;
-    row.className = 'growr';
-    var label = document.createElement('div');
-    label.className = 'gch' + (c.logo ? '' : ' nologo');
-    label.title = c.vcn + (c.call_sign ? ' ' + c.call_sign : '');
-    label.innerHTML = (c.logo ? '<img src="/logo/' + c.vcn + '" alt="' + esc(c.call_sign) + '" loading="lazy">' : '') +
-      '<span class="n">' + esc(c.vcn) + '<br>' + esc(c.call_sign || '') + '</span>';
-    // Where there is a player, the channel itself is a button: watch it live.
-    if (CE.Player) {
-      label.classList.add('watch');
-      label.title += ', watch live';
-      label.setAttribute('role', 'button');
-      label.tabIndex = 0;
-      label.addEventListener('click', function () { CE.Player.watch(c.vcn); });
-      label.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') CE.Player.watch(c.vcn);
-      });
-    }
-    // A star keeps the channel in Favorites, for every device in the house.
-    var star = document.createElement('button');
-    star.type = 'button';
-    star.className = 'gstar' + (c.favorite ? ' on' : '');
-    star.setAttribute('aria-label', (c.favorite ? 'Remove ' : 'Add ') + c.vcn + ' ' +
-                      (c.call_sign || '') + (c.favorite ? ' from favorites' : ' to favorites'));
-    star.title = c.favorite ? 'Remove from favorites' : 'Add to favorites';
-    star.textContent = c.favorite ? '\u2605' : '\u2606';
-    star.addEventListener('click', function (e) {
-      e.stopPropagation();
-      var on = !star.classList.contains('on');
-      fetch('/api/tv/favorites/' + (on ? 'add' : 'remove'), {
-        method: 'POST', body: new URLSearchParams({vcn: c.vcn})
-      }).then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        c.favorite = on;
-        star.classList.toggle('on', on);
-        star.textContent = on ? '\u2605' : '\u2606';
-        star.title = on ? 'Remove from favorites' : 'Add to favorites';
-        star.setAttribute('aria-label', (on ? 'Remove ' : 'Add ') + c.vcn + ' ' +
-                          (c.call_sign || '') + (on ? ' from favorites' : ' to favorites'));
-        // Taking a star off on the Favorites tab takes the channel off it.
-        if (!on && tab === 'favorites') location.reload();
-      }).catch(function (err) {
-        status.textContent = 'Could not save that favorite. ' + err.message;
-        status.style.display = 'block';
-      });
-    });
-    var lane = document.createElement('div');
-    lane.className = 'glane';
-    // The star is beside the channel button, not inside it: a button in a
-    // button, and its Enter would also reach the channel's own key handler.
-    var col = document.createElement('div');
-    col.className = 'gchcol';
-    col.appendChild(label); col.appendChild(star);
-    row.appendChild(col); row.appendChild(lane); rowsEl.appendChild(row);
-    if (c.no_guide) noGuide(c, lane);
-    rowByVcn[c.vcn] = lane;
-    channels.push(c);
-  }
-
-  // A channel with no guide: a plain row that says so, can be watched from
-  // its number, and can be recorded for a stretch of time.
-  function two(n) { return (n < 10 ? '0' : '') + n; }
-  function stamp(d) {
-    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + 'T' +
-           two(d.getHours()) + ':' + two(d.getMinutes());
-  }
-  function noGuide(c, lane) {
-    var box = document.createElement('div');
-    box.className = 'gnoguide';
-    var t = document.createElement('span');
-    t.className = 'gng-t';
-    t.textContent = 'No guide';
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'gng-rec';
-    btn.textContent = 'Record by time';
-    var f = document.createElement('form');
-    f.className = 'gng-form';
-    f.hidden = true;
-    f.innerHTML = '<input name="title" placeholder="Title" aria-label="Title" maxlength="120">' +
-      '<input type="datetime-local" name="starts_at" aria-label="Starts" required>' +
-      '<input type="datetime-local" name="stops_at" aria-label="Ends" required>' +
-      '<button type="submit" class="primary">Record</button><span class="gng-msg"></span>';
-    var now = new Date(); now.setSeconds(0, 0);
-    f.starts_at.value = stamp(now);
-    f.stops_at.value = stamp(new Date(now.getTime() + 3600000));
-    btn.addEventListener('click', function () { f.hidden = !f.hidden; });
-    f.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var msg = f.querySelector('.gng-msg');
-      var go = f.querySelector('button[type=submit]');
-      if (go.disabled) return;
-      // The boxes hold the browser's own clock; the server wants a moment.
-      var from = Math.floor(new Date(f.starts_at.value).getTime() / 1000);
-      var to = Math.floor(new Date(f.stops_at.value).getTime() / 1000);
-      var body = new URLSearchParams({vcn: c.vcn, title: f.title.value,
-                                      starts_at: String(from), stops_at: String(to)});
-      go.disabled = true;
-      fetch('/api/record/manual', {method: 'POST', body: body})
-        .then(function (r) { return r.json(); })
-        .then(function (d) { msg.textContent = d.ok ? 'Booked.' : (d.error || 'Could not book that.'); })
-        .catch(function () { msg.textContent = 'Could not book that.'; })
-        .then(function () { go.disabled = false; });
-    });
-    box.appendChild(t); box.appendChild(btn); box.appendChild(f);
-    lane.appendChild(box);
-  }
-
-  function place(a) {
-    if (seen[a.id]) return;
-    var lane = rowByVcn[a.vcn];
-    if (!lane) return;
-    seen[a.id] = 1;
-    var el = document.createElement('div');
-    el.className = 'gprog' + (a.premiere ? ' live' : '') + (a.drm ? ' drm' : '') +
-      (a.sched === 'ce' ? ' sched-ce' : a.sched === 'plex' ? ' sched-plex' : '');
-    el.style.left = x(a.b) + 'px';
-    el.style.width = blockW(a.b, a.e) + 'px';
-    el.title = a.title + '\n' + CE.fmtTime(a.b) +
-               (a.summary ? '\n\n' + a.summary : '');
-    el.dataset.aid = a.id;
-    el.dataset.vcn = a.vcn;
-    el.dataset.b = String(a.b);
-    el.dataset.e = String(a.e);
-    el.dataset.x = String(x(a.b));
-    el.dataset.w = String(blockW(a.b, a.e));
-    el.innerHTML = '<div class="gpin">' +
-      '<div class="t">' + (a.sched ? '<i class="rec"></i>' : '') + esc(a.title) + '</div>' +
-      '<div class="m">' + esc(a.parent && a.parent !== a.title ? a.parent : '') +
-      (a.premiere ? ' &middot; LIVE' : '') + (a.drm ? ' &middot; DRM' : '') + '</div></div>';
-    lane.appendChild(el);
-  }
-
-  var esc = CE.esc;
-
-  function widen() {
-    var w = x(endTs);
-    timesEl.style.width = w + 'px';
-    Array.prototype.forEach.call(rowsEl.querySelectorAll('.glane'), function (l) {
-      l.style.width = w + 'px';
-    });
-    marker();
-  }
-
-  function marker() {
-    var old = document.getElementById('nowline');
-    if (old) old.remove();
-    var n = Math.floor(Date.now() / 1000);
-    if (n < startTs || n > endTs) return;
-    var el = document.createElement('div');
-    el.id = 'nowline'; el.className = 'gnow';
-    el.style.left = x(n) + 'px';
-    el.title = 'Now';
-    rowsEl.appendChild(el);
-  }
-  // Keep it moving without a reload.
-  setInterval(marker, 60000);
-
-  // `since` is where the guide on screen begins, so a tab picks its channels
-  // once for the whole guide. `vcns` asks for the rows already drawn, for more time.
-  function fetchWindow(s, e, off, limit, vcns) {
-    var u = '/api/grid?start=' + s + '&end=' + e + '&choffset=' + off + '&chlimit=' + limit +
-            '&since=' + startTs + (vcns ? '&vcns=' + encodeURIComponent(vcns) : '') +
-            (tab ? '&tab=' + encodeURIComponent(tab) : '') + (channel ? '&channel=' + encodeURIComponent(channel) : '');
-    return fetch(u).then(function (r) { return r.json(); });
-  }
-
-  // More channels: same time window, next slice of the channel list.
-  function loadChannels() {
-    if (busy || !moreChannels) return Promise.resolve();
-    busy = true; busyV(true);
-    var from = startTs, to = endTs > startTs ? endTs : startTs + CHUNK;
-    return fetchWindow(from, to, chOffset, CH_PAGE).then(function (d) {
-      if (guideEnd === null) guideEnd = d.guide_end;
-      if (endTs === startTs) { endTs = to; drawTicks(startTs, endTs); }
-      d.channels.forEach(addChannel);
-      chOffset += d.channels.length;
-      moreChannels = d.more_channels;
-      d.airings.forEach(place);
-      widen();
-      schedule();
-      if (moreChannels) {
-        status.textContent = '';
-        status.style.display = 'none';
-      } else if (!rowsEl.querySelector('.growr')) {
-        // Nothing at all. On a new install that means the first sync has not
-        // finished, and "End of the channel list" reads as a broken app.
-        status.textContent = SYNCED
-          ? {% if plex %}'No channels. Check that your Plex DVR has a tuner and a guide.'{% else %}'No channels. Check that a tuner and a guide source are added.'{% endif %}
-          : {% if plex %}'Fetching your channels and guide from Plex. This takes a minute '{% else %}'Fetching your channels and guide. This takes a minute '{% endif %}
-            + 'the first time, and the page fills in as it arrives.';
-        status.style.display = 'block';
-        if (!SYNCED) setTimeout(function () { location.reload(); }, 8000);
-      } else {
-        status.textContent = 'End of the channel list.';
-        status.style.display = 'block';
-      }
-      pinOverlays();
-    }).finally(function () { busy = false; busyV(false); });
-  }
-
-  // More time: every channel already on screen, next chunk to the right.
-  function loadTime() {
-    if (busy || !moreTime || !channels.length) return Promise.resolve();
-    if (guideEnd && endTs >= guideEnd) { moreTime = false; return Promise.resolve(); }
-    busy = true; busyH(true);
-    var from = endTs, to = endTs + CHUNK;
-    return fetchWindow(from, to, 0, channels.length,
-                       channels.map(function (c) { return c.vcn; }).join(',')).then(function (d) {
-      endTs = to;
-      drawTicks(from, to);
-      d.airings.forEach(place);
-      widen();
-      schedule();
-      if (guideEnd && endTs >= guideEnd) moreTime = false;
-    }).finally(function () { busy = false; busyH(false); });
-  }
-
-  rowsEl.addEventListener('click', function (e) {
-    var blk = e.target.closest('.gprog');
-    if (!blk || !blk.dataset.aid) return;
-    // Over live TV, what is on now changes to its channel, as a television
-    // does. Anything later opens its details, where it can be recorded.
-    if (OVERLAY && CE.Player && +blk.dataset.b <= Date.now() / 1000 &&
-        !blk.classList.contains('drm')) {
-      CE.Player.watch(blk.dataset.vcn);
-      return;
-    }
-    window.openProgram(blk.dataset.aid);
-  });
-
-  // Keep every visible title inside the visible part of its block. Reads only
-  // cached numbers, so it stays cheap with hundreds of blocks on screen.
-  // No channel-column offset here. The column is a flex item inside each row,
-  // so lane coordinates already begin after it: lane x 0 is the column's right
-  // edge. Adding chw again pushed every label a column-width too far right.
-  var pending = false;
-
-  function pinOverlays() {
-    // The overlays live inside the scrolling box, so they have to be moved to
-    // stay on the visible edge rather than the content edge.
-    loadV.style.transform = 'translate(' + wrap.scrollLeft + 'px,' + wrap.scrollTop + 'px)';
-    loadV.style.width = wrap.clientWidth + 'px';
-    loadV.style.bottom = 'auto';
-    loadV.style.top = (wrap.clientHeight - 96) + 'px';
-    loadH.style.transform = 'translate(' + wrap.scrollLeft + 'px,' + wrap.scrollTop + 'px)';
-    loadH.style.height = wrap.clientHeight + 'px';
-    loadH.style.right = 'auto';
-    loadH.style.left = (wrap.clientWidth - 150) + 'px';
-  }
-
-  function busyV(on) { loadV.classList.toggle('on', on); if (on) pinOverlays(); }
-  function busyH(on) { loadH.classList.toggle('on', on); if (on) pinOverlays(); }
-
-  function nudge() {
-    pending = false;
-    pinOverlays();
-    var sl = wrap.scrollLeft, vis = sl + wrap.clientWidth, edge = sl + 10;
-    var blocks = rowsEl.querySelectorAll('.gprog');
-    for (var i = 0; i < blocks.length; i++) {
-      var el = blocks[i], bx = +el.dataset.x, bw = +el.dataset.w;
-      if (bx + bw < sl || bx > vis) continue;          // off screen, leave it
-      var pin = el.firstChild;
-      if (!pin) continue;
-      // Slide the label to the visible edge and shrink it by the same amount,
-      // so the text keeps ellipsizing against the block's real right edge.
-      var want = edge - bx;
-      if (want < 0) want = 0;
-      // A block whose tail is behind the channel column has no room worth
-      // using. Leave its label at the start, where the column hides it, rather
-      // than squeezing an unreadable stub against its right edge.
-      if (bx + bw < sl + 46) want = 0;
-      var max = bw - 46;
-      if (max < 0) max = 0;
-      if (want > max) want = max;
-      var cur = +(el.dataset.off || -1);
-      if (Math.abs(cur - want) > 0.5) {
-        pin.style.transform = 'translateX(' + want + 'px)';
-        pin.style.width = (bw - want) + 'px';
-        el.dataset.off = String(want);
-      }
-    }
-  }
-
-  function schedule() {
-    if (pending) return;
-    pending = true;
-    requestAnimationFrame(nudge);
-  }
-
-  wrap.addEventListener('scroll', function () {
-    schedule();
-    if (wrap.scrollTop + wrap.clientHeight > wrap.scrollHeight - ROW_H * 3) loadChannels();
-    if (wrap.scrollLeft + wrap.clientWidth > wrap.scrollWidth - 400) loadTime();
-  });
-
-  loadChannels().then(function () {
-    fit();
-    // Fill the viewport before waiting on a scroll event.
-    var guard = 0;
-    (function fill() {
-      if (guard++ > 12) return;
-      if (wrap.scrollWidth <= wrap.clientWidth + 200 && moreTime) return loadTime().then(fill);
-      if (wrap.scrollHeight <= wrap.clientHeight + 40 && moreChannels) return loadChannels().then(fill);
-    })();
-  });
-})();
-
-// ---- filter panel ----
-// Same shape as the Ludodex one: sections that collapse, a search that filters
-// the rows and auto-expands whatever matched, and a tri-state per row.
-(function () {
-  var wrap = document.getElementById('fwrap');
-  if (!wrap) return;
-  var btn = document.getElementById('fbtn'), menu = document.getElementById('fmenu'),
-      grid = document.getElementById('fgrid'), fq = document.getElementById('fq'),
-      applied = document.getElementById('fapplied'), form = document.getElementById('sb'),
-      incEl = document.getElementById('f_inc'), excEl = document.getElementById('f_exc'),
-      clear = document.getElementById('fclear');
-
-  var inc = new Set((incEl.value || '').split(',').filter(Boolean));
-  var exc = new Set((excEl.value || '').split(',').filter(Boolean));
-  var sections = null, openSecs = {}, names = {};
-
-  var esc = CE.esc;
-
-  function apply() {
-    incEl.value = Array.from(inc).join(',');
-    excEl.value = Array.from(exc).join(',');
-    form.submit();
-  }
-
-  function setState(id, state) {
-    inc.delete(id); exc.delete(id);
-    if (state === 'inc') inc.add(id);
-    if (state === 'exc') exc.add(id);
-    render();
-  }
-
-  function renderApplied() {
-    var all = [];
-    inc.forEach(function (id) { all.push({id: id, s: 'incl'}); });
-    exc.forEach(function (id) { all.push({id: id, s: 'excl'}); });
-    applied.innerHTML = all.length ? all.map(function (a) {
-      return '<button type="button" class="fchip ' + a.s + '" data-clear="' + esc(a.id) + '">' +
-'<span class="tag">' + (a.s === 'incl' ? 'Incl' : 'Excl') + '</span>' +
-        '<span>' + esc(names[a.id] || a.id) + '</span><span class="xx">&times;</span>'  + '</button>';
-    }).join('') : '';
-    applied.querySelectorAll('[data-clear]').forEach(function (b) {
-      b.addEventListener('click', function () { setState(b.dataset.clear, null); });
-    });
-  }
-
-  function render() {
-    if (!sections) return;
-    var q = (fq.value || '').trim().toLowerCase();
-    var html = '<div class="fgh">Name</div>' +
-      '<div class="fgh c" title="Include: keep only airings that match.">Incl</div>' +
-      '<div class="fgh c" title="Exclude: hide airings that match. Exclude wins.">Excl</div>';
-    var any = false;
-    sections.forEach(function (sec) {
-      var rows = q ? sec.rows.filter(function (r) {
-        return r.name.toLowerCase().indexOf(q) >= 0;
-      }) : sec.rows;
-      if (!rows.length) return;
-      any = true;
-      var open = q ? true : !!openSecs[sec.title];
-      html += '<button type="button" class="fsec" data-sec="' + esc(sec.title) + '">' +
-        '<span class="chev' + (open ? ' open' : '') + '">&#9656;</span>' +
-        '<span>' + esc(sec.title) + '</span><span class="n">' + rows.length + '</span></button>';
-      if (!open) return;
-      rows.forEach(function (r) {
-        var isI = inc.has(r.id), isE = exc.has(r.id);
-        html += '<div class="frow-name">' +
-          (r.logo ? '<img src="/logo/' + esc(r.id.split(":")[1]) + '" alt="">' : '') +
-          '<span class="t">' + esc(r.name) + '</span>' +
-          '<span class="c">' + r.count + '</span></div>' +
-          '<div class="fcell"><span class="fbox' + (isI ? ' on' : '') +
-            '" data-id="' + esc(r.id) + '" data-k="inc"></span></div>' +
-          '<div class="fcell"><span class="fbox ex' + (isE ? ' on' : '') +
-            '" data-id="' + esc(r.id) + '" data-k="exc"></span></div>';
-      });
-    });
-    grid.innerHTML = any ? html : html + '<div class="fempty" style="grid-column:1/-1">No filters match.</div>';
-    grid.querySelectorAll('[data-sec]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        openSecs[b.dataset.sec] = !openSecs[b.dataset.sec]; render();
-      });
-    });
-    grid.querySelectorAll('.fbox').forEach(function (b) {
-      b.addEventListener('click', function () {
-        var id = b.dataset.id, k = b.dataset.k;
-        var now = inc.has(id) ? 'inc' : exc.has(id) ? 'exc' : null;
-        setState(id, now === k ? null : k);
-        apply();
-      });
-    });
-    renderApplied();
-  }
-
-  function load() {
-    if (sections) return Promise.resolve();
-    return fetch('/api/facets').then(function (r) { return r.json(); })
-      .then(function (d) {
-        sections = d;
-        d.forEach(function (sec) {
-          sec.rows.forEach(function (r) { names[r.id] = r.name; });
-        });
-        // Open the section holding anything already applied.
-        d.forEach(function (sec) {
-          if (sec.rows.some(function (r) { return inc.has(r.id) || exc.has(r.id); }))
-            openSecs[sec.title] = true;
-        });
-        if (!Object.keys(openSecs).length && d.length) openSecs[d[0].title] = true;
-        render();
-      });
-  }
-
-  var closeBtn = document.getElementById('fclose');
-  // Autofocus on a phone throws up the keyboard over the sheet the user just
-  // opened, hiding the very list they came to read.
-  var coarse = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
-
-  btn.addEventListener('click', function () {
-    var open = menu.classList.toggle('open');
-    if (open) load().then(function () { if (!coarse) fq.focus(); });
-  });
-  if (closeBtn) closeBtn.addEventListener('click', function () {
-    menu.classList.remove('open');
-  });
-  document.addEventListener('click', function (e) {
-    if (!wrap.contains(e.target)) menu.classList.remove('open');
-  });
-  document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') menu.classList.remove('open');
-  });
-  fq.addEventListener('input', render);
-  clear.addEventListener('click', function () { inc.clear(); exc.clear(); apply(); });
-})();
-
-</script>
+<script src="/static/js/guide.js?v={{ asset_v }}" defer></script>
 {% endblock %}

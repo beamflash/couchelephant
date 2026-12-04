@@ -197,6 +197,10 @@ def purge(row) -> dict:
             src.purge(row, c)
         # The settings and the login live on this row.
         c.execute("DELETE FROM guide_sources WHERE id = ?", (sid,))
+        from .guides import index as guide_index
+        guide_index.rebuild_channel_genres(c, now=now)
+        guide_index.rebuild_programs_fts(c)
+    guide_index.bump_meta_version()
     _files(sid, urls, keys_)
     try:
         from .guides import linking
@@ -287,6 +291,7 @@ def purge_playlist(pl) -> dict:
     """Remove a playlist: its upcoming bookings, its channels, its tuner row.
     A recording on air is not stopped, and finished ones stay."""
     from . import playlist as plmod
+    from .guides import index as guide_index
     pid = pl["id"]
     now = int(time.time())
     before = playlist_counts(pl, now)
@@ -300,11 +305,32 @@ def purge_playlist(pl) -> dict:
         # starts clean. One a recording, pass or booking leans on stays, still
         # marked as a playlist's: no entry holds it, so listings leave it out,
         # and its number stays taken.
-        for v in vcns:
-            if c.execute("SELECT 1 FROM playlist_channels WHERE vcn = ?", (v,)).fetchone():
-                continue
-            if not plmod._in_use(c, v):
-                c.execute("DELETE FROM channels WHERE vcn = ? AND made_by = 'm3u'", (v,))
+        still_in_pl = {
+            r[0]
+            for r in c.execute(
+                "SELECT DISTINCT vcn FROM playlist_channels WHERE vcn IS NOT NULL"
+            )
+        }
+        candidates = [v for v in dict.fromkeys(vcns) if v not in still_in_pl]
+        if candidates:
+            used = (
+                plmod._in_use_vcns(c, candidates)
+                if len(candidates) > 50
+                else {v for v in candidates if plmod._in_use(c, v)}
+            )
+            to_delete = [(v,) for v in candidates if v not in used]
+            if to_delete:
+                c.executemany(
+                    "DELETE FROM channels WHERE vcn = ? AND made_by = 'm3u'",
+                    to_delete,
+                )
+        guide_index.sync_channel_metadata(c)
+        guide_index.rebuild_channels_fts(c)
+        c.execute(
+            "DELETE FROM channel_genres WHERE NOT EXISTS ("
+            "SELECT 1 FROM channels ch WHERE ch.vcn = channel_genres.channel_vcn AND ch.shown = 1)"
+        )
     plmod._sync_box(pid)
+    guide_index.bump_meta_version()
     log.info("playlist removed: %d bookings canceled", before["cancels"])
     return before

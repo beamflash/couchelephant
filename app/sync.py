@@ -4,6 +4,7 @@ import time
 import traceback
 
 from . import db, expectations, health, language, notify, passes, paths, plexrec, teamcat, verify
+from .guides import index as guide_index
 from .guides import plex_set_up
 from .plex import Plex, PlexError, discover, is_starting, library_key
 
@@ -61,12 +62,13 @@ def _int_or_none(v):
 def _upsert_program(c, m, section, now):
     teams = [{"id": t.get("id"), "name": t.get("tag")} for t in (m.get("Team") or [])]
     genres = [g.get("tag") for g in (m.get("Genre") or [])]
+    mask = guide_index.normalize_genre_mask(genres, section or "", m.get("type") or "")
     c.execute(
         """INSERT INTO programs (guid, rating_key, title, grandparent_title, summary, type,
                                  section, genres, teams, thumb, art, originally_available,
                                  year, content_rating, duration, season, episode,
-                                 updated_at, source_id)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                 genre_mask, updated_at, source_id)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(guid) DO UPDATE SET
              rating_key=excluded.rating_key, title=excluded.title,
              grandparent_title=excluded.grandparent_title, summary=excluded.summary,
@@ -89,6 +91,7 @@ def _upsert_program(c, m, section, now):
              duration=COALESCE(excluded.duration, programs.duration),
              season=COALESCE(excluded.season, programs.season),
              episode=COALESCE(excluded.episode, programs.episode),
+             genre_mask=excluded.genre_mask,
              updated_at=excluded.updated_at,
              source_id=COALESCE(excluded.source_id, programs.source_id)""",
         (m.get("guid"), m.get("ratingKey"), m.get("title"), m.get("grandparentTitle"),
@@ -96,8 +99,9 @@ def _upsert_program(c, m, section, now):
          m.get("thumb") or m.get("grandparentThumb"), m.get("art"),
          m.get("originallyAvailableAt"), m.get("year"), m.get("contentRating"),
          _int_or_none(m.get("duration")), _int_or_none(m.get("parentIndex")),
-         _int_or_none(m.get("index")), now, _plex_source_id(c)),
+         _int_or_none(m.get("index")), mask, now, _plex_source_id(c)),
     )
+    return mask
 
 
 def _plex_source_id(c):
@@ -147,13 +151,16 @@ def _upsert_channel_row(c, med, now):
     )
 
 
-def _upsert_airings(c, m, now, seen, channels_seen=None):
+def _upsert_airings(c, m, now, seen, channels_seen=None, section="", genre_mask=None):
     """Write this program's broadcasts, and record which ids were seen.
 
     `seen` is required. It decides what the prune keeps, so a caller that
     omitted it would write airings and have them deleted moments later.
     """
     guid = m.get("guid")
+    if genre_mask is None:
+        genres = [g.get("tag") for g in (m.get("Genre") or [])]
+        genre_mask = guide_index.normalize_genre_mask(genres, section or "", m.get("type") or "")
     for med in (m.get("Media") or []):
         aid = _airing_id(guid, med)
         seen.add(aid)
@@ -161,20 +168,20 @@ def _upsert_airings(c, m, now, seen, channels_seen=None):
         c.execute(
             """INSERT INTO airings (id, program_guid, channel_vcn, channel_call_sign,
                                     channel_identifier, channel_title, begins_at, ends_at,
-                                    premiere, resolution, drm, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                                    premiere, resolution, drm, genre_mask, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(id) DO UPDATE SET
                  channel_vcn=excluded.channel_vcn, channel_call_sign=excluded.channel_call_sign,
                  channel_identifier=excluded.channel_identifier,
                  channel_title=excluded.channel_title, begins_at=excluded.begins_at,
                  ends_at=excluded.ends_at, premiere=excluded.premiere,
                  resolution=excluded.resolution, drm=excluded.drm,
-                 updated_at=excluded.updated_at""",
+                 genre_mask=excluded.genre_mask, updated_at=excluded.updated_at""",
             (aid, guid, med.get("channelVcn"), med.get("channelCallSign"),
              med.get("channelIdentifier"), med.get("channelTitle"),
              int(med.get("beginsAt") or 0) or None, int(med.get("endsAt") or 0) or None,
              1 if str(med.get("premiere") or "0") == "1" else 0,
-             med.get("videoResolution"), 1 if med.get("drm") else 0, now),
+             med.get("videoResolution"), 1 if med.get("drm") else 0, genre_mask, now),
         )
 
 
@@ -198,8 +205,8 @@ def sync_guide(plex: Plex, provider: str, shows, sports, movies=None) -> dict[st
             if not section:
                 continue
             for m in plex.section_all(provider, section, type=itype):
-                _upsert_program(c, m, label, now)
-                _upsert_airings(c, m, now, seen, channels_seen)
+                mask = _upsert_program(c, m, label, now)
+                _upsert_airings(c, m, now, seen, channels_seen, section=label, genre_mask=mask)
                 counts["programs"] += 1
                 counts["airings"] += len(m.get("Media") or [])
         # Drop anything that fell out of the guide window.
@@ -207,6 +214,16 @@ def sync_guide(plex: Plex, provider: str, shows, sports, movies=None) -> dict[st
         _prune(c, "airings", "id", seen,
                "AND program_guid NOT LIKE 'xmltv:%' AND program_guid NOT LIKE 'sd:%'")
         c.execute("DELETE FROM programs WHERE guid NOT IN (SELECT program_guid FROM airings)")
+        if channels_seen:
+            vcns = [mark[0] for mark in channels_seen if mark[0]]
+            if vcns:
+                guide_index.sync_channel_metadata(c, vcns)
+                guide_index.rebuild_channels_fts(c)
+        guide_index.rebuild_channel_genres(c, now=now)
+        guide_index.rebuild_programs_fts(c)
+        if counts["programs"] > 500 or counts["airings"] > 500:
+            c.execute("ANALYZE")
+    guide_index.bump_meta_version()
     return counts
 
 
@@ -1170,6 +1187,9 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
     plex_vcns = {ch.get("deviceIdentifier") for dvr in dvrs for dev in (dvr.get("Device") or [])
                  for ch in (dev.get("ChannelMapping") or []) if ch.get("deviceIdentifier")}
     with db.tx() as c:
+        was_shown = {
+            r[0] for r in c.execute("SELECT vcn FROM channels WHERE shown = 1")
+        }
         for dvr in dvrs:
             for dev in (dvr.get("Device") or []):
                 for ch in (dev.get("ChannelMapping") or []):
@@ -1193,8 +1213,21 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
         if n:
             c.execute("UPDATE channels SET hidden = 1 WHERE made_by = 'tuner' "
                       "AND identifier IS NULL")
+        guide_index.sync_channel_metadata(c)
+        guide_index.rebuild_channels_fts(c)
+        c.execute(
+            "DELETE FROM channel_genres WHERE NOT EXISTS ("
+            "SELECT 1 FROM channels ch WHERE ch.vcn = channel_genres.channel_vcn AND ch.shown = 1)"
+        )
+        now_shown = {
+            r[0] for r in c.execute("SELECT vcn FROM channels WHERE shown = 1")
+        }
+        enabled_vcns = [v for v in now_shown if v not in was_shown]
+        if enabled_vcns:
+            guide_index.rebuild_channel_genres_for(c, enabled_vcns)
     for pid in sorted(freed):
         _renumber_playlist(pid)
+    guide_index.bump_meta_version()
     return n
 
 
@@ -1223,9 +1256,13 @@ def _free_playlist_number(c, vcn, plex_vcns) -> set:
         while str(n) in used:
             n += 1
     new = str(n)
+    major, minor = guide_index.parse_vcn(new)
     c.execute("UPDATE channels SET vcn = ? WHERE vcn = ?", (new, vcn))
     c.execute("UPDATE airings SET channel_vcn = ? WHERE channel_vcn = ? "
               "AND program_guid NOT LIKE 'plex://%'", (new, vcn))
+    c.execute("UPDATE OR REPLACE channel_genres SET channel_vcn = ?, "
+              "vcn_major = ?, vcn_minor = ? WHERE channel_vcn = ?",
+              (new, major, minor, vcn))
     c.execute("UPDATE recordings SET channel_vcn = ? WHERE channel_vcn = ?", (new, vcn))
     c.execute("UPDATE favorite_channels SET vcn = ? WHERE vcn = ?", (new, vcn))
     c.execute("UPDATE playlist_channels SET vcn = ?, number_clash = 1 WHERE vcn = ?", (new, vcn))

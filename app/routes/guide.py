@@ -224,7 +224,10 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
             })
 
     # How far the guide itself runs, so the client knows when to stop asking.
-    span = db.one("SELECT MIN(begins_at) lo, MAX(ends_at) hi FROM airings")
+    span = db.one(
+        "SELECT (SELECT MIN(begins_at) FROM airings) lo, "
+        "(SELECT MAX(ends_at) FROM airings) hi"
+    )
     return JSONResponse({
         "channels": channels, "airings": airings,
         "more_channels": more_channels,

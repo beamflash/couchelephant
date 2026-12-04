@@ -32,6 +32,14 @@ CREATE TABLE IF NOT EXISTS channels (
     logo_source TEXT,
     logo_fetched_at INTEGER,
     logo_attempts INTEGER DEFAULT 0,
+    source_kind TEXT NOT NULL DEFAULT 'antenna',
+    playlist_id INTEGER,
+    group_title TEXT,
+    active      INTEGER NOT NULL DEFAULT 1,
+    shown       INTEGER NOT NULL DEFAULT 1,
+    is_favorite INTEGER NOT NULL DEFAULT 0,
+    vcn_major   INTEGER NOT NULL DEFAULT 999999999,
+    vcn_minor   INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER
 );
 
@@ -64,6 +72,7 @@ CREATE TABLE IF NOT EXISTS programs (
     -- sports program that has none is most of them, and without this the
     -- row qualifies for enrichment again on every sync, forever.
     teams_tried_at        INTEGER,
+    genre_mask            INTEGER NOT NULL DEFAULT 0,
     updated_at            INTEGER
 );
 
@@ -81,12 +90,15 @@ CREATE TABLE IF NOT EXISTS airings (
     premiere           INTEGER DEFAULT 0,
     resolution         TEXT,
     drm                INTEGER DEFAULT 0,
+    genre_mask         INTEGER NOT NULL DEFAULT 0,
     updated_at         INTEGER,
     FOREIGN KEY (program_guid) REFERENCES programs(guid)
 );
 CREATE INDEX IF NOT EXISTS idx_airings_begins ON airings(begins_at);
 CREATE INDEX IF NOT EXISTS idx_airings_program ON airings(program_guid);
 CREATE INDEX IF NOT EXISTS idx_airings_channel ON airings(channel_vcn, begins_at);
+CREATE INDEX IF NOT EXISTS idx_airings_ch_window ON airings(channel_vcn, begins_at, ends_at, id);
+CREATE INDEX IF NOT EXISTS idx_airings_ends_at ON airings(ends_at);
 
 CREATE TABLE IF NOT EXISTS teams (
     id         INTEGER PRIMARY KEY,
@@ -570,6 +582,34 @@ CREATE TABLE IF NOT EXISTS sd_images (
     path        TEXT,
     fetched_at  INTEGER
 );
+
+CREATE TABLE IF NOT EXISTS channel_genres (
+    genre_bit   INTEGER NOT NULL,
+    vcn_major   INTEGER NOT NULL,
+    vcn_minor   INTEGER NOT NULL,
+    channel_vcn TEXT NOT NULL,
+    PRIMARY KEY (genre_bit, vcn_major, vcn_minor, channel_vcn)
+) WITHOUT ROWID;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS channels_fts USING fts5(
+    vcn,
+    call_sign,
+    title,
+    network,
+    group_title,
+    content='channels',
+    content_rowid='rowid',
+    tokenize='trigram'
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS programs_fts USING fts5(
+    title,
+    grandparent_title,
+    summary,
+    content='programs',
+    content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 2'
+);
 """
 
 DEFAULTS = {
@@ -883,6 +923,17 @@ MIGRATIONS = [
     # The Schedules Direct lineup a guide channel came from.
     ("guide_channels", "lineup_id", "TEXT"),
     ("sd_programs", "picture_due", "INTEGER DEFAULT 1"),
+    # Materialized guide browse, filter, and genre bitmask columns.
+    ("channels", "source_kind", "TEXT NOT NULL DEFAULT 'antenna'"),
+    ("channels", "playlist_id", "INTEGER"),
+    ("channels", "group_title", "TEXT"),
+    ("channels", "active", "INTEGER NOT NULL DEFAULT 1"),
+    ("channels", "shown", "INTEGER NOT NULL DEFAULT 1"),
+    ("channels", "is_favorite", "INTEGER NOT NULL DEFAULT 0"),
+    ("channels", "vcn_major", "INTEGER NOT NULL DEFAULT 999999999"),
+    ("channels", "vcn_minor", "INTEGER NOT NULL DEFAULT 0"),
+    ("programs", "genre_mask", "INTEGER NOT NULL DEFAULT 0"),
+    ("airings", "genre_mask", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -912,6 +963,8 @@ def init() -> None:
     # install the column does not exist until _migrate has run.
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS passes_uid ON passes(uid)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_recordings_grab ON recordings(plex_grab_id)")
+    _ensure_guide_indexes(conn)
+    _backfill_guide_indexes(conn)
     conn.commit()
     # The old tuner address settings become rows of the box table.
     from . import tunerbox
@@ -921,6 +974,142 @@ def init() -> None:
     if guides.plex_set_up() or (tunerbox.rows(enabled_only=True)
                                 and guides.sources(enabled_only=True)):
         set_setting("setup_done", "1")
+
+
+def _ensure_guide_indexes(conn):
+    """Partial browse and call-sign indexes created after column migrations."""
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_channels_shown_order "
+        "ON channels(shown, vcn_major, vcn_minor, vcn) WHERE shown = 1"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_channels_source_order "
+        "ON channels(shown, source_kind, playlist_id, vcn_major, vcn_minor, vcn) WHERE shown = 1"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_channels_group_order "
+        "ON channels(shown, playlist_id, group_title, vcn_major, vcn_minor, vcn) WHERE shown = 1"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_channels_all_group_order "
+        "ON channels(shown, group_title, vcn_major, vcn_minor, vcn) "
+        "WHERE shown = 1 AND source_kind = 'm3u'"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_channels_fav_order "
+        "ON channels(shown, is_favorite, vcn_major, vcn_minor, vcn) "
+        "WHERE shown = 1 AND is_favorite = 1"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_channels_meta_counts "
+        "ON channels(shown, source_kind, playlist_id, group_title) WHERE shown = 1"
+    )
+    idx_sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_channels_callsign_lower'"
+    ).fetchone()
+    if idx_sql and idx_sql[0] and "ulower(" in idx_sql[0]:
+        conn.execute("DROP INDEX idx_channels_callsign_lower")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_channels_callsign_lower "
+        "ON channels(lower(call_sign)) WHERE shown = 1"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_airings_ch_window "
+        "ON airings(channel_vcn, begins_at, ends_at, id)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_airings_ends_at "
+        "ON airings(ends_at)"
+    )
+
+
+def _backfill_guide_indexes(conn):
+    """One-time startup backfill when existing rows predate materialized guide columns or FTS5."""
+    if conn.execute(
+        "SELECT 1 FROM settings WHERE key = 'guide_index_backfill_v1' AND value = '1'"
+    ).fetchone():
+        return
+
+    has_channels = conn.execute("SELECT 1 FROM channels LIMIT 1").fetchone() is not None
+    has_programs = conn.execute("SELECT 1 FROM programs LIMIT 1").fetchone() is not None
+    channels_fts_empty = (
+        has_channels
+        and conn.execute("SELECT 1 FROM channels_fts_docsize LIMIT 1").fetchone() is None
+    )
+    programs_fts_empty = (
+        has_programs
+        and conn.execute("SELECT 1 FROM programs_fts_docsize LIMIT 1").fetchone() is None
+    )
+    channels_need_sync = bool(
+        channels_fts_empty
+        or conn.execute(
+            "SELECT 1 FROM channels WHERE vcn_major = 999999999 AND vcn GLOB '[0-9]*' LIMIT 1"
+        ).fetchone()
+    )
+    programs_need_mask = conn.execute(
+        "SELECT guid, genres, section, type FROM programs "
+        "WHERE genre_mask = 0 AND ("
+        "(genres IS NOT NULL AND genres != '' AND genres != '[]') "
+        "OR section IN ('sports', 'movies') OR type = 'movie')"
+    ).fetchall()
+    airings_need_mask = (
+        conn.execute(
+            "SELECT 1 FROM airings a JOIN programs p ON p.guid = a.program_guid "
+            "WHERE a.genre_mask = 0 AND p.genre_mask != 0 LIMIT 1"
+        ).fetchone()
+        is not None
+    )
+
+    if (
+        channels_need_sync
+        or programs_need_mask
+        or airings_need_mask
+        or channels_fts_empty
+        or programs_fts_empty
+    ):
+        from .guides import index as guide_index
+
+        if channels_need_sync:
+            guide_index.sync_channel_metadata(conn)
+
+        if programs_need_mask:
+            updates = []
+            for r in programs_need_mask:
+                mask = guide_index.normalize_genre_mask(
+                    r["genres"], r["section"] or "", r["type"] or ""
+                )
+                if mask:
+                    updates.append((mask, r["guid"]))
+            if updates:
+                conn.executemany("UPDATE programs SET genre_mask = ? WHERE guid = ?", updates)
+
+        if programs_need_mask or airings_need_mask:
+            conn.execute(
+                "UPDATE airings SET genre_mask = COALESCE("
+                "(SELECT p.genre_mask FROM programs p WHERE p.guid = airings.program_guid), 0"
+                ") WHERE genre_mask = 0"
+            )
+
+        if channels_need_sync or programs_need_mask or airings_need_mask:
+            guide_index.rebuild_channel_genres(conn)
+
+        if channels_fts_empty or (channels_need_sync and has_channels):
+            guide_index.rebuild_channels_fts(conn)
+
+        if programs_fts_empty:
+            guide_index.rebuild_programs_fts(conn)
+    elif (
+        conn.execute("SELECT 1 FROM channel_genres LIMIT 1").fetchone() is None
+        and conn.execute("SELECT 1 FROM airings WHERE genre_mask != 0 LIMIT 1").fetchone()
+        is not None
+    ):
+        from .guides import index as guide_index
+
+        guide_index.rebuild_channel_genres(conn)
+
+    conn.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES ('guide_index_backfill_v1', '1')"
+    )
 
 
 def _seed_guide_sources(conn):

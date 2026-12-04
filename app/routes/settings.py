@@ -37,6 +37,7 @@ from .. import (
     tuner,
     tunerbox,
 )
+from ..guides import index as guide_index
 from ..guides import linking, plex_set_up, sd, sd_client, xmltv
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
@@ -709,6 +710,10 @@ def guide_source_edit(request: Request, source_id: int, name: str | None = Form(
         with db.tx() as c:
             c.execute("UPDATE guide_sources SET " + ", ".join(f"{k} = ?" for k in sets)
                       + " WHERE id = ?", (*sets.values(), source_id))
+            if "enabled" in sets:
+                guide_index.rebuild_channel_genres(c)
+        if "enabled" in sets:
+            guide_index.bump_meta_version()
     return JSONResponse({"ok": True, "source": _source_out(_source_row(source_id))})
 
 
@@ -913,6 +918,8 @@ def playlist_edit(request: Request, pid: int, name: str | None = Form(None),
     playlist._sync_box(pid)
     if {"enabled", "number_start", "number_from_name"} & set(sets) or new_loc:
         _after_numbers(pid)
+    elif "name" in sets:
+        guide_index.bump_meta_version()
     return JSONResponse({"ok": True, "playlist": _playlist_out(_playlist_row(pid))})
 
 
@@ -1133,6 +1140,7 @@ def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
                     "SELECT 1 FROM guide_channels WHERE id = ?", (int(gid),)):
                 return _no("No such guide channel.")
         link = gid
+    changed_meta = bool(sets or favorite is not None)
     with db.tx() as c:
         if sets:
             c.execute("UPDATE channels SET " + ", ".join(f"{k} = ?" for k in sets)
@@ -1143,6 +1151,14 @@ def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
                           "VALUES (?, ?)", (vcn, int(time.time())))
             else:
                 c.execute("DELETE FROM favorite_channels WHERE vcn = ?", (vcn,))
+        if "hidden" in sets or favorite is not None or "user_number" in sets:
+            guide_index.sync_channel_metadata(c, [vcn])
+        if sets.get("hidden") == 1:
+            c.execute("DELETE FROM channel_genres WHERE channel_vcn = ?", (vcn,))
+        elif sets.get("hidden") == 0:
+            guide_index.rebuild_channel_genres_for(c, [vcn])
+    if changed_meta:
+        guide_index.bump_meta_version()
     if link is not None:
         if link == "":
             with db.tx() as c:
@@ -1151,6 +1167,9 @@ def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
             linking.link_all()
         else:
             linking.set_link(vcn, None if link == "none" else int(link))
+        with db.tx() as c:
+            guide_index.rebuild_channel_genres_for(c, [vcn])
+        guide_index.bump_meta_version()
     row = db.one(_CHANNEL_SQL + " WHERE c.vcn = ?", (vcn,))
     return JSONResponse({"ok": True, "channel": _channel_out(row) if row else None})
 

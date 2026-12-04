@@ -111,6 +111,10 @@ def clean_db(plex_url):
     recorder.shutdown()
     adskip.shutdown()
     plexrec.shutdown()
+    from app.guides import index as guide_index
+    from app.guides import query as guide_query
+    guide_query.clear_meta_cache()
+    guide_index.bump_meta_version()
     tunerbox.reset_cache()
     # Nothing is remembered between asks, so a test that changes what a box
     # says sees it at once.
@@ -125,7 +129,10 @@ def clean_db(plex_url):
     # first time somebody added one. Turning the constraints off for the
     # duration says what is meant: start from nothing.
     conn.executescript("PRAGMA foreign_keys=OFF")
-    for table in _tables(conn):
+    fts = _fts_tables(conn)
+    for table in fts:
+        conn.execute(f"INSERT INTO {table}({table}) VALUES('delete-all')")
+    for table in _tables(conn, fts):
         conn.execute(f"DELETE FROM {table}")
     conn.commit()
     conn.executescript("PRAGMA foreign_keys=ON")
@@ -154,10 +161,34 @@ def clean_db(plex_url):
     yield
 
 
-def _tables(conn):
-    return [r[0] for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' "
-        "AND name NOT LIKE 'sqlite_%'")]
+def _fts_tables(conn):
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND sql LIKE '%USING fts5%'"
+        )
+    ]
+
+
+_FTS_SHADOW_SUFFIXES = ("_data", "_idx", "_content", "_docsize", "_config")
+
+
+def _tables(conn, fts_tables=()):
+    shadow_tables = {
+        f"{t}{suffix}"
+        for t in fts_tables
+        for suffix in _FTS_SHADOW_SUFFIXES
+    }
+    fts_set = set(fts_tables)
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%'"
+        )
+        if r[0] not in fts_set and r[0] not in shadow_tables
+    ]
 
 
 @pytest.fixture(scope="session")

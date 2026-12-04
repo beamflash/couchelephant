@@ -252,8 +252,6 @@ def _everywhere(client, aid, vcn="7.1"):
             "", "", 0, "Evening", 0, 10)),
         "series": any(s["name"] == "Evening News" for s in client.get(
             "/api/series", params={"q": "Evening"}).json()["series"]),
-        "facet_channel": any(r["id"] == f"channel:{vcn}" for sec in client.get(
-            "/api/facets").json() for r in sec["rows"]),
         "facet_genre": any(r["id"] == "genre:News" for sec in client.get(
             "/api/facets").json() for r in sec["rows"]),
         "booking": record._airing_row(aid) is not None,

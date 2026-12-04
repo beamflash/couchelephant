@@ -22,6 +22,7 @@ from defusedxml.ElementTree import ParseError, iterparse
 
 from .. import db, paths
 from . import Source, keys, linking, register
+from . import index as guide_index
 
 log = logging.getLogger("couchelephant.guides.xmltv")
 
@@ -162,9 +163,9 @@ def _write(c, source_id, progs, airs, stamp):
     c.executemany(
         """INSERT INTO programs (guid, rating_key, title, grandparent_title, summary, type,
                                  section, genres, thumb, originally_available, year,
-                                 content_rating, duration, season, episode, updated_at,
-                                 source_id)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                 content_rating, duration, season, episode, genre_mask,
+                                 updated_at, source_id)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(guid) DO UPDATE SET
              rating_key=excluded.rating_key, title=excluded.title,
              grandparent_title=excluded.grandparent_title, summary=excluded.summary,
@@ -172,19 +173,20 @@ def _write(c, source_id, progs, airs, stamp):
              thumb=excluded.thumb, originally_available=excluded.originally_available,
              year=excluded.year, content_rating=excluded.content_rating,
              duration=excluded.duration, season=excluded.season, episode=excluded.episode,
-             updated_at=excluded.updated_at, source_id=excluded.source_id""",
+             genre_mask=excluded.genre_mask, updated_at=excluded.updated_at,
+             source_id=excluded.source_id""",
         progs)
     c.executemany(
         """INSERT INTO airings (id, program_guid, channel_vcn, channel_call_sign,
                                 channel_identifier, channel_title, begins_at, ends_at,
-                                premiere, drm, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,0,?)
+                                premiere, drm, genre_mask, updated_at)
+           VALUES (?,?,?,?,?,?,?,?,?,0,?,?)
            ON CONFLICT(id) DO UPDATE SET
              channel_call_sign=excluded.channel_call_sign,
              channel_identifier=excluded.channel_identifier,
              channel_title=excluded.channel_title, begins_at=excluded.begins_at,
              ends_at=excluded.ends_at, premiere=excluded.premiere,
-             updated_at=excluded.updated_at""",
+             genre_mask=excluded.genre_mask, updated_at=excluded.updated_at""",
         airs)
 
 
@@ -202,7 +204,7 @@ def parse(stream, source_id: int, offset_hours: int = 0, now: int | None = None)
     return _parse(stream, source_id, offset_hours, now)[0]
 
 
-def _parse(stream, source_id, offset_hours, now):
+def _parse(stream, source_id, offset_hours, now, rebuild_index: bool = True):
     now = int(time.time()) if now is None else now
     counts = {"channels": 0, "programs": 0, "airings": 0, "skipped": 0}
     src = _open(stream)
@@ -277,14 +279,17 @@ def _parse(stream, source_id, offset_hours, now):
             if p["stop"] < now or not links.get(p["channel"]):
                 continue
             guid = keys.make_xmltv(source_id, p["key"])
+            mask = guide_index.normalize_genre_mask(
+                p["cats"], p["section"] or "", p["type"] or ""
+            )
             progs.append((guid, p["series"], p["title"], p["show"], p["summary"],
                           p["type"], p["section"], db.js(p["cats"]), p["thumb"],
                           p["date"], p["year"], p["rating"],
                           (p["stop"] - p["start"]) * 1000, p["season"], p["episode"],
-                          stamp, source_id))
+                          mask, stamp, source_id))
             for vcn, cs, ident, title in links[p["channel"]]:
                 airs.append((f"{guid}#{vcn}@{p['start']}", guid, vcn, cs, ident, title,
-                             p["start"], p["stop"], p["premiere"], stamp))
+                             p["start"], p["stop"], p["premiere"], mask, stamp))
             if len(progs) >= BATCH:
                 counts["airings"] += len(airs)
                 flush()
@@ -295,6 +300,13 @@ def _parse(stream, source_id, offset_hours, now):
         counts["programs"] = c.execute(
             "SELECT COUNT(*) FROM programs WHERE source_id = ? AND updated_at = ?",
             (source_id, stamp)).fetchone()[0]
+        if rebuild_index:
+            guide_index.rebuild_channel_genres(c, now=now)
+            guide_index.rebuild_programs_fts(c)
+            if counts["programs"] > 500 or counts["airings"] > 500:
+                c.execute("ANALYZE")
+    if rebuild_index:
+        guide_index.bump_meta_version()
     return counts, stamp
 
 
@@ -314,6 +326,18 @@ def tidy(source_id: int, stamp: int | None = None, now: int | None = None) -> di
         p = c.execute(
             "DELETE FROM programs WHERE source_id = ? AND guid NOT IN "
             "(SELECT program_guid FROM airings)", (source_id,)).rowcount
+        guide_index.rebuild_channel_genres(c, now=now)
+        guide_index.rebuild_programs_fts(c)
+        if (
+            a > 500
+            or p > 500
+            or c.execute(
+                "SELECT COUNT(*) FROM programs WHERE source_id = ?", (source_id,)
+            ).fetchone()[0]
+            > 500
+        ):
+            c.execute("ANALYZE")
+    guide_index.bump_meta_version()
     return {"airings": a, "programs": p}
 
 
@@ -409,10 +433,10 @@ def check(location: str) -> None:
             logging.getLogger(n).removeFilter(quiet)
 
 
-def _parse_file(path, source_id, offset, now):
+def _parse_file(path, source_id, offset, now, rebuild_index: bool = True):
     try:
         with open(path, "rb") as f:
-            return _parse(f, source_id, offset, now)
+            return _parse(f, source_id, offset, now, rebuild_index=rebuild_index)
     except DefusedXmlException:
         raise Failed("the file is not safe to read (it declares entities)") from None
     except ParseError:
@@ -463,7 +487,7 @@ class XmltvSource(Source):
         now = int(time.time())
         path, ours = _fetch(location)
         try:
-            counts, stamp = _parse_file(path, source_id, offset, now)
+            counts, stamp = _parse_file(path, source_id, offset, now, rebuild_index=False)
             with db.tx() as c:
                 before = _pairs(_linked(c, source_id))
             linking.link_all(source_id)
@@ -472,7 +496,7 @@ class XmltvSource(Source):
             # Links that appeared only now (a file with its channels last):
             # one more pass writes their airings.
             if not after <= before:
-                counts, stamp = _parse_file(path, source_id, offset, now)
+                counts, stamp = _parse_file(path, source_id, offset, now, rebuild_index=False)
         finally:
             if ours:
                 _cleanup(path)

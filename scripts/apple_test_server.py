@@ -155,7 +155,20 @@ def _cursor_rows():
     @web.app.middleware("http")
     async def _add_rows(request, call_next):
         response = await call_next(request)
-        if request.url.path != "/api/tv/guide" or request.query_params.get("tab"):
+        qp = request.query_params
+        source = (qp.get("source") or "all").strip().lower()
+        category = (qp.get("category") or "all").strip().lower()
+        if (
+            request.url.path != "/api/tv/guide"
+            or response.status_code != 200
+            or qp.get("tab")
+            or qp.get("cursor")
+            or qp.get("anchor")
+            or qp.get("vcns")
+            or qp.get("favorites") in ("1", "true", "yes")
+            or source != "all"
+            or category != "all"
+        ):
             return response
         body = b"".join([part async for part in response.body_iterator])
         guide = json.loads(body)

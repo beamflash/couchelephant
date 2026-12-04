@@ -1,34 +1,38 @@
-"""The guide's tabs, the star on a channel, and search from the page."""
+"""The guide filter bar, the star on a channel, and search from the page."""
 from app import db
+from app.guides import index as guide_index
 
 
 def _channels(page):
     return page.locator(".gch").count()
 
 
-def test_the_four_tabs_are_there_and_all_is_chosen(guide):
-    tabs = guide.locator("#gtabs a")
-    assert [tabs.nth(i).inner_text() for i in range(tabs.count())] == \
-        ["All", "Favorites", "News", "Sports"]
-    assert guide.locator("#tab-all.on").count() == 1
+def test_the_filter_bar_renders_and_all_is_chosen(guide):
+    assert guide.locator("#g-filterbar").is_visible()
+    assert guide.locator("#g-source").input_value() == "all"
+    assert guide.locator("#g-category").inner_text() == "Category: All"
+    assert guide.locator("#g-favorites").get_attribute("aria-pressed") == "false"
+    assert guide.locator("#g-jump").is_visible()
+    assert guide.locator("#sbtoggle").is_visible()
 
 
-def test_an_empty_favorites_tab_says_how_to_add_one(page):
+def test_an_empty_favorites_filter_says_how_to_add_one(page):
     page.goto("/guide")
-    page.click("#tab-favorites")
+    page.wait_for_selector(".gprog")
+    page.click("#g-favorites")
     page.wait_for_selector("#nofavorites")
     assert "Star a channel" in page.locator("#nofavorites").inner_text()
     assert page.locator(".gch").count() == 0
 
 
-def test_starring_a_channel_puts_it_on_the_favorites_tab_and_unstarring_removes_it(guide):
+def test_starring_a_channel_puts_it_on_favorites_and_unstarring_removes_it(guide):
     all_channels = _channels(guide)
     star = guide.locator(".gchcol .gstar").first
     star.click()
     guide.wait_for_selector(".gchcol .gstar.on")
     assert db.one("SELECT COUNT(*) n FROM favorite_channels")["n"] == 1
 
-    guide.click("#tab-favorites")
+    guide.click("#g-favorites")
     guide.wait_for_selector(".gprog")
     assert _channels(guide) == 1 < all_channels
 
@@ -37,10 +41,11 @@ def test_starring_a_channel_puts_it_on_the_favorites_tab_and_unstarring_removes_
     assert db.one("SELECT COUNT(*) n FROM favorite_channels")["n"] == 0
 
 
-def test_the_sports_tab_keeps_only_channels_with_sport(guide):
-    guide.click("#tab-sports")
+def test_the_sports_category_keeps_only_channels_with_sport(guide):
+    guide.click("#g-category")
+    guide.click('.g-catopt[data-cat="Sports"][data-kind="genre"]')
     guide.wait_for_selector(".gprog")
-    assert guide.locator("#tab-sports.on").count() == 1
+    assert guide.locator("#g-category").inner_text() == "Category: Sports"
     titles = [guide.locator(".gprog").nth(i).get_attribute("title") or ""
               for i in range(guide.locator(".gprog").count())]
     assert titles and all("Chiefs" in t or "Bills" in t or "\n" in t for t in titles)
@@ -53,8 +58,8 @@ def test_searching_for_a_channel_finds_what_is_on_it(page):
     page.click("#sbtoggle")
     page.fill("#sbinput", row["call_sign"])
     page.keyboard.press("Enter")
-    page.wait_for_selector("#grid tbody tr")
-    assert page.locator("#gtabs").count() == 1, "the tabs stay on a search"
+    page.wait_for_selector("#g-search-panel #grid")
+    assert page.locator("#g-filterbar").is_visible(), "the filter bar stays on a search"
 
 
 def test_the_star_is_not_inside_the_channel_button(guide):
@@ -91,13 +96,14 @@ def test_enter_on_the_star_toggles_it_and_does_not_start_playback(browser, base_
         ctx.close()
 
 
-def test_the_tabs_mark_the_current_page_without_tab_roles(guide):
-    assert guide.locator("#gtabs [role=tab]").count() == 0
-    assert guide.locator('#gtabs a[aria-current="page"]').inner_text() == "All"
+def test_the_filter_controls_carry_accessible_state(guide):
+    assert guide.locator("#g-filterbar [role=tab]").count() == 0
+    assert guide.locator("#g-favorites").get_attribute("aria-pressed") == "false"
+    assert guide.locator("#g-category").get_attribute("aria-expanded") == "false"
+    assert guide.locator("#g-jump").get_attribute("aria-expanded") == "false"
 
 
 def test_a_search_result_recording_opens_on_the_recordings_page(page):
-    from app import db
     with db.tx() as c:
         c.execute("""INSERT INTO recordings (uid, kind, state, title, show_title, section,
                                              channel_vcn, begins_at, ends_at)
@@ -109,81 +115,99 @@ def test_a_search_result_recording_opens_on_the_recordings_page(page):
     page.wait_for_selector(f'[data-rec="{rid}"].hit')
 
 
-def test_scrolling_a_tab_for_more_time_keeps_every_row_once(page):
-    from app import db
+def test_scrolling_favorites_for_more_time_keeps_every_row_once(page):
     with db.tx() as c:
         for r in db.query("SELECT vcn FROM channels"):
             c.execute("INSERT OR IGNORE INTO favorite_channels (vcn, added_at) VALUES (?, 1)",
                       (r["vcn"],))
+        guide_index.sync_channel_metadata(c)
+    guide_index.bump_meta_version()
     page.goto("/guide?tab=favorites")
     page.wait_for_selector(".gprog")
     rows = page.locator(".growr").count()
-    ticks = page.locator(".gtick").count()
+    initial_max_t = page.eval_on_selector_all(
+        ".gtick", "els => Math.max.apply(null, els.map(e => +e.dataset.t))")
     assert rows >= 2
-    for _ in range(3):
-        page.evaluate("var w = document.getElementById('gw'); w.scrollLeft = w.scrollWidth")
-        page.wait_for_timeout(700)
-    assert page.locator(".gtick").count() > ticks, "more time was loaded"
+    page.evaluate("var w = document.getElementById('gw'); w.scrollLeft = w.scrollWidth")
+    page.wait_for_timeout(600)
+    later_max_t = page.eval_on_selector_all(
+        ".gtick", "els => Math.max.apply(null, els.map(e => +e.dataset.t))")
+    assert later_max_t > initial_max_t, "more time was loaded"
     vcns = page.eval_on_selector_all(".growr", "els => els.map(e => e.dataset.vcn)")
     assert len(vcns) == rows == len(set(vcns)), "no row repeated, none lost"
     assert page.locator(".growr .glane:empty").count() < rows
 
 
-def test_scrolling_a_tab_for_more_channels_keeps_every_row_once(page):
+def test_scrolling_a_category_for_more_channels_keeps_every_row_once(page):
     import time
 
-    from app import db
     now = int(time.time())
+    news_mask = guide_index.normalize_genre_mask(["News"])
     with db.tx() as c:
-        c.execute("INSERT INTO programs (guid, title, section, genres, teams) "
-                  "VALUES ('nz','Zed News','shows','[\"News\"]','[]')")
-        for i in range(14):
+        c.execute("INSERT INTO programs (guid, title, section, genres, teams, genre_mask) "
+                  "VALUES ('nz','Zed News','shows','[\"News\"]','[]',?)", (news_mask,))
+        for i in range(75):
             vcn = f"{70 + i}.1"
             c.execute("INSERT INTO channels (vcn, call_sign, title) VALUES (?,?,?)",
                       (vcn, f"Z{i}", f"{vcn} Z{i}"))
             c.execute("""INSERT INTO airings (id, program_guid, channel_vcn, channel_call_sign,
-                                              channel_title, begins_at, ends_at)
-                         VALUES (?,?,?,?,?,?,?)""",
-                      (f"nz{i}", "nz", vcn, f"Z{i}", vcn, now - 600, now + 7200))
+                                              channel_title, begins_at, ends_at, genre_mask)
+                         VALUES (?,?,?,?,?,?,?,?)""",
+                      (f"nz{i}", "nz", vcn, f"Z{i}", vcn, now - 600, now + 7200, news_mask))
+        guide_index.sync_channel_metadata(c)
+        guide_index.rebuild_channel_genres(c, now=now)
+        guide_index.rebuild_channels_fts(c)
+        guide_index.rebuild_programs_fts(c)
+    guide_index.bump_meta_version()
+
     page.goto("/guide?tab=news")
     page.wait_for_selector(".gprog")
-    for _ in range(6):
+    for _ in range(10):
         page.evaluate("var w = document.getElementById('gw'); w.scrollTop = w.scrollHeight")
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(400)
+        if page.locator('.growr[data-vcn="144.1"]').count():
+            break
     vcns = page.eval_on_selector_all(".growr", "els => els.map(e => e.dataset.vcn)")
-    assert len(vcns) == 14 == len(set(vcns))
+    assert len(vcns) == 75 == len(set(vcns))
     assert vcns == sorted(vcns, key=float), "in channel order"
 
 
-def test_a_tab_channel_whose_match_is_past_the_first_chunk_shows_once(page, synced):
+def test_a_genre_channel_whose_match_is_past_the_first_chunk_shows_once(page, synced):
     """Page down through more channels than one page holds, then right past the
-    first four hours: the channel with its only match late must appear once,
-    with its programme, and none repeated or empty."""
+    first eight hours: the channel with its only match late must appear once,
+    with its program, and none repeated or empty."""
     import time
     now = int(time.time()) // 1800 * 1800
+    news_mask = guide_index.normalize_genre_mask(["News"])
     with db.tx() as c:
-        c.execute("INSERT OR REPLACE INTO programs (guid, title, section, genres, teams) "
-                  "VALUES ('nt','Tab News','shows','[\"News\"]','[]')")
-        for i in range(25):
+        c.execute("INSERT OR REPLACE INTO programs (guid, title, section, genres, teams, genre_mask) "
+                  "VALUES ('nt','Tab News','shows','[\"News\"]','[]',?)", (news_mask,))
+        for i in range(65):
             vcn = f"80.{i}"
             c.execute("INSERT INTO channels (vcn, call_sign, title) VALUES (?,?,?)",
                       (vcn, f"T{i}", vcn))
             c.execute("""INSERT INTO airings (id, program_guid, channel_vcn, channel_call_sign,
-                         channel_title, begins_at, ends_at) VALUES (?,?,?,?,?,?,?)""",
-                      (f"tn{i}", "nt", vcn, f"T{i}", vcn, now, now + 1800))
+                         channel_title, begins_at, ends_at, genre_mask) VALUES (?,?,?,?,?,?,?,?)""",
+                      (f"tn{i}", "nt", vcn, f"T{i}", vcn, now, now + 1800, news_mask))
         c.execute("INSERT INTO channels (vcn, call_sign, title) VALUES ('99.9','LATE','99.9')")
         c.execute("""INSERT INTO airings (id, program_guid, channel_vcn, channel_call_sign,
-                     channel_title, begins_at, ends_at) VALUES ('tlate','nt','99.9','LATE','99.9',?,?)""",
-                  (now + 6 * 3600, now + 7 * 3600))
+                     channel_title, begins_at, ends_at, genre_mask) VALUES ('tlate','nt','99.9','LATE','99.9',?,?,?)""",
+                  (now + 9 * 3600, now + 10 * 3600, news_mask))
+        guide_index.sync_channel_metadata(c)
+        guide_index.rebuild_channel_genres(c, now=now)
+        guide_index.rebuild_channels_fts(c)
+        guide_index.rebuild_programs_fts(c)
+    guide_index.bump_meta_version()
+
     page.goto("/guide?tab=news")
     page.wait_for_selector(".gprog")
-    for _ in range(40):
+    for _ in range(30):
         page.evaluate("var w = document.getElementById('gw'); w.scrollTop = w.scrollHeight;")
         page.wait_for_timeout(250)
         if page.locator('.growr[data-vcn="99.9"]').count():
             break
     assert page.locator('.growr[data-vcn="99.9"]').count() == 1
-    for _ in range(40):
+    for _ in range(30):
         page.evaluate("var w = document.getElementById('gw'); w.scrollLeft = w.scrollWidth;")
         page.wait_for_timeout(250)
         if page.locator('.gprog[data-vcn="99.9"]').count():

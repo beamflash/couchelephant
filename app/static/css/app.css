@@ -249,6 +249,9 @@ tr:hover td{background:var(--panel2)}
   text-overflow:ellipsis}
 .gprog.live{border-color:var(--accent-bd)}
 .gprog.drm{opacity:.5}
+.gprog.catdim{opacity:.62}
+.growr.ghit{outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-soft)}
+.gridwrap[hidden],.legend[hidden]{display:none}
 /* Who asked for the recording. Amber is CouchElephant's own color, so its
    recordings wear it; Plex's own get its blue-gray. The dot repeats the
    distinction for anyone who cannot separate the two hues. */
@@ -773,7 +776,73 @@ button.danger.sure{background:var(--bad-fg);color:var(--bg);border-color:var(--b
 .banner.ok{background:var(--ok-soft);border:1px solid var(--ok-bd);color:var(--ok-fg)}
 .banner a{text-decoration:underline}
 .empty{padding:28px;text-align:center;color:var(--dim)}
+.empty[hidden]{display:none}
 .filterbar{margin-bottom:14px}
+/* Top guide filter bar: Source, adaptive Category, Favorites, Jump, Search, Filters. */
+.g-filterbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.g-filterbar .filterbar{margin-left:auto;margin-bottom:0}
+.g-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.g-select{font-size:13px;padding:6px 10px}
+.g-catwrap,.g-jumpwrap{position:relative}
+.g-catbtn,.g-favbtn,.g-jumpbtn{display:inline-flex;align-items:center;gap:6px;padding:6px 11px;
+  font-size:13px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+  color:var(--text);white-space:nowrap}
+.g-catbtn:hover,.g-favbtn:hover,.g-jumpbtn:hover{background:var(--hover);border-color:var(--hover-bd)}
+.g-catbtn.on,.g-favbtn.on{background:var(--accent-soft);border-color:var(--accent);
+  color:var(--accent-ink);font-weight:600}
+.g-favbtn.on svg{fill:currentColor}
+.g-catmenu{position:absolute;top:calc(100% + 6px);left:0;z-index:45;width:300px;max-width:90vw;
+  background:var(--panel);border:1px solid var(--line);border-radius:9px;
+  box-shadow:var(--shadow-lg);display:none;overflow:hidden}
+.g-catmenu.open{display:flex;flex-direction:column}
+.g-catmenu[hidden]{display:none}
+.g-catsearch{margin:10px 10px 6px;width:calc(100% - 20px);font-size:13px;padding:6px 9px}
+.g-catsearch[hidden]{display:none}
+.g-catlist{max-height:min(52vh,380px);overflow-y:auto;padding:4px 0}
+.g-catsec{padding:7px 12px 4px;font-size:11px;font-weight:700;text-transform:uppercase;
+  letter-spacing:.5px;color:var(--dim);border-top:1px solid var(--line);margin-top:4px}
+.g-catsec:first-child{border-top:none;margin-top:0}
+.g-catopt{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
+  text-align:left;background:none;border:none;border-radius:0;color:var(--text);
+  padding:7px 12px;font-size:13px;cursor:pointer}
+.g-catopt:hover{background:var(--hover)}
+.g-catopt.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.g-catopt .c{font-size:11px;color:var(--dim);flex:0 0 auto}
+.g-catempty{padding:14px 12px;text-align:center;color:var(--dim);font-size:13px}
+.g-jumppop{position:absolute;top:calc(100% + 6px);left:0;z-index:45;width:270px;max-width:90vw;
+  background:var(--panel);border:1px solid var(--line);border-radius:9px;
+  box-shadow:var(--shadow-lg);padding:12px;display:none}
+.g-jumppop.open{display:block}
+.g-jumppop[hidden]{display:none}
+.g-jumpform{display:flex;flex-direction:column;gap:8px}
+.g-jumprow{display:flex;gap:6px;align-items:center}
+.g-jumprow input{flex:1 1 auto;min-width:0;padding:6px 8px;font-size:14px}
+.g-jumperr{font-size:12px;color:var(--bad-fg);background:var(--bad-soft);
+  border:1px solid var(--bad-bd);border-radius:6px;padding:6px 8px}
+.g-jumperr[hidden]{display:none}
+.g-restore-pill{display:inline-flex;align-items:center;gap:10px;padding:5px 10px;
+  border-radius:999px;background:var(--info-soft);border:1px solid var(--info-bd);
+  color:var(--info-fg);font-size:12px;margin-bottom:10px}
+.g-restore-pill[hidden]{display:none}
+.g-restore-pill button{padding:2px 9px;font-size:12px;border-radius:999px;
+  border-color:var(--info-bd);background:var(--panel);color:var(--text)}
+.g-search-panel{display:flex;flex-direction:column;gap:12px;overflow-y:auto;padding-bottom:18px}
+.g-search-panel[hidden]{display:none}
+.g-search-scope{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 12px;
+  border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:13px;color:var(--dim)}
+.g-chlist{display:flex;flex-direction:column}
+.g-chitem{display:flex;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.g-chitem:last-child{border-bottom:none}
+.g-chitem img{width:48px;height:28px;object-fit:contain;flex:0 0 48px;background:var(--tile);
+  border-radius:4px;padding:2px}
+.g-chmeta{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:2px}
+.g-chhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.g-chacts{display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:wrap}
+.g-sstar{border:none;background:transparent;color:var(--dim);font-size:18px;line-height:1;
+  width:28px;height:28px;padding:0;cursor:pointer}
+.g-sstar.on{color:var(--accent)}
+.g-prog-row{cursor:pointer}
+#sbclear[hidden]{display:none}
 /* Collapsed, this is a square button. The input must give up its padding and
    the flex gap as well as its width, or the box stays wide and the icon looks
    pushed to the left inside it. */
@@ -1044,6 +1113,9 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
   .searchbox{flex:1;min-width:0}
   .searchbox.open{flex:1}
   .searchbox.open input{width:100%;min-width:0}
+  .g-filterbar{gap:6px;margin-bottom:8px}
+  .g-filterbar .filterbar{width:100%;margin-left:0}
+  .g-controls{width:100%;gap:6px}
   .filterbar{flex-wrap:nowrap}
   .field{max-width:none}
   /* On the grid page every line above the guide is a line stolen from it. The
@@ -1210,10 +1282,13 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
   border-top:2px solid var(--accent);background:transparent;box-shadow:0 -12px 40px rgba(0,0,0,.5)}
 .tvpguidebox[hidden]{display:none}
 .tvpguidebox iframe{width:100%;height:100%;border:0;display:block}
-/* The guide page inside it: only the grid. */
+/* The guide page inside it: compact filter bar + grid, no chrome or search. */
 body.guideoverlay .topbar,body.guideoverlay h1,body.guideoverlay .sub,
-body.guideoverlay .daybar,body.guideoverlay .tabbar,body.guideoverlay .filterbar,body.guideoverlay .legend,
+body.guideoverlay .daybar,body.guideoverlay .tabbar,body.guideoverlay #sb,body.guideoverlay .legend,
 body.guideoverlay #gstatus,body.guideoverlay footer{display:none}
+body.guideoverlay .g-filterbar{margin:0;padding:6px 10px;gap:6px;
+  background:rgba(var(--bg-rgb),.88);border-bottom:1px solid var(--line)}
+body.guideoverlay .g-restore-pill{margin:4px 10px}
 body.guideoverlay main{padding:0}
 body.guideoverlay .gridwrap{border:0;border-radius:0}
 /* Half see-through, so the picture shows behind the guide. The channel column

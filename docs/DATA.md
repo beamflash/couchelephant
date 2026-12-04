@@ -245,6 +245,21 @@ New columns added for Plex recordings:
 | `recordings.source_epoch` | Increments when a row switches to Plex's final file or updates after a late rewrite; carried in playlist URLs (`?e=`) and `/position` updates |
 | `plex_grabs.guid`, `part_file` | Program guid and in-progress `Part.file` reported by Plex, used to match `.grab` files and final items |
 
+## Large guide indexes and lookup tables
+
+Materialized columns, lookup tables, and indexes live in the guide cache and
+rebuild automatically on startup or guide sync:
+
+| Column or table | What it holds |
+| --- | --- |
+| `programs.genre_mask`, `airings.genre_mask` | 11-bit curated genre mask computed from program genres, section, and type |
+| `channels.source_kind`, `playlist_id`, `group_title`, `active`, `shown`, `is_favorite`, `vcn_major`, `vcn_minor` | Materialized channel filter and numeric sort fields maintained on sync and channel edits |
+| `channel_genres` | `WITHOUT ROWID` lookup table keyed by `(genre_bit, vcn_major, vcn_minor, channel_vcn)` for channels airing a curated genre in the next 24 hours |
+| `channels_fts` | FTS5 `trigram` external-content index over `channels` (`vcn`, `call_sign`, `title`, `network`, `group_title`) |
+| `programs_fts` | FTS5 `unicode61 remove_diacritics 2` external-content index over `programs` (`title`, `grandparent_title`, `summary`) |
+
+Nine indexes accelerate keyset pagination, metadata counts, call-sign prefix lookup, and airing window fetches: `idx_channels_shown_order`, `idx_channels_source_order`, `idx_channels_group_order`, `idx_channels_all_group_order`, `idx_channels_fav_order`, `idx_channels_meta_counts`, `idx_channels_callsign_lower`, `idx_airings_ch_window`, and `idx_airings_ends_at`.
+
 ## What is not covered
 
 Recordings themselves. Those are files in your recordings folder or your Plex

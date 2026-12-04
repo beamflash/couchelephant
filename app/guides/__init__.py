@@ -38,6 +38,11 @@ def shown_ch(alias: str = "") -> str:
     return f"COALESCE({alias}hidden, 0) = 0 AND NOT {dead_ch(alias)}"
 
 
+def shown_ch_indexed(alias: str = "") -> str:
+    """Indexed materialized check equivalent to shown_ch() for hot browse queries."""
+    return f"{alias}shown = 1"
+
+
 # A hidden channel is left out of every listing and new booking. Passes that
 # already exist keep recording on it, so the pass queries use HIDDEN_OFF only.
 HIDDEN_CH = ("(a.channel_vcn IS NULL OR a.channel_vcn NOT IN "
@@ -226,4 +231,4 @@ def _run_due(now):
     return out
 
 
-from . import plex, sd, xmltv  # noqa: E402,F401  (registers the plex, sd and xmltv kinds)
+from . import index, plex, sd, xmltv  # noqa: E402,F401  (registers the plex, sd and xmltv kinds)
