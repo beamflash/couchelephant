@@ -51,6 +51,7 @@ from .. import (
     tuner,
 )
 from ..guides import HIDDEN_OFF, SHOWN, no_guide, plex_set_up, shown_ch
+from ..guides import index as guide_index
 from . import guide as guide_routes
 from . import passes as pass_routes
 from . import record
@@ -1013,6 +1014,8 @@ def favorites_add(request: Request, vcn: str = Form(...)):
     with db.tx() as c:
         c.execute("INSERT OR IGNORE INTO favorite_channels (vcn, added_at) VALUES (?, ?)",
                   (vcn, int(time.time())))
+        guide_index.sync_channel_metadata(c, [vcn])
+    guide_index.bump_meta_version()
     return _favorites_json(request)
 
 
@@ -1020,6 +1023,8 @@ def favorites_add(request: Request, vcn: str = Form(...)):
 def favorites_remove(request: Request, vcn: str = Form(...)):
     with db.tx() as c:
         c.execute("DELETE FROM favorite_channels WHERE vcn = ?", (vcn,))
+        guide_index.sync_channel_metadata(c, [vcn])
+    guide_index.bump_meta_version()
     return _favorites_json(request)
 
 

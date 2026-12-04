@@ -370,28 +370,39 @@ def refresh(playlist_id: int) -> dict:
     with db.tx() as c:
         have = {r["ext_key"] for r in c.execute(
             "SELECT ext_key FROM playlist_channels WHERE playlist_id = ?", (playlist_id,))}
+        updates = []
+        inserts = []
+        default_on = 0 if big else 1
         for e in entries:
             number = _num(e["chno"]) or _num(e["channel_number"])
             if e["ext_key"] in have:
-                c.execute(
-                    "UPDATE playlist_channels SET name = ?, tvg_id = ?, tvg_name = ?, "
-                    "group_title = ?, logo_url = ?, url = ?, number = ? "
-                    "WHERE playlist_id = ? AND ext_key = ?",
+                updates.append(
                     (e["name"], e["tvg_id"], e["tvg_name"], e["group_title"],
                      e["logo_url"], e["url"], number, playlist_id, e["ext_key"]))
             else:
-                c.execute(
-                    "INSERT INTO playlist_channels (playlist_id, ext_key, name, tvg_id, "
-                    "tvg_name, group_title, logo_url, url, number, enabled) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                inserts.append(
                     (playlist_id, e["ext_key"], e["name"], e["tvg_id"], e["tvg_name"],
-                     e["group_title"], e["logo_url"], e["url"], number, 0 if big else 1))
+                     e["group_title"], e["logo_url"], e["url"], number, default_on))
+        if updates:
+            c.executemany(
+                "UPDATE playlist_channels SET name = ?, tvg_id = ?, tvg_name = ?, "
+                "group_title = ?, logo_url = ?, url = ?, number = ? "
+                "WHERE playlist_id = ? AND ext_key = ?", updates)
+        if inserts:
+            c.executemany(
+                "INSERT INTO playlist_channels (playlist_id, ext_key, name, tvg_id, "
+                "tvg_name, group_title, logo_url, url, number, enabled) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", inserts)
         # Gone from the list: turned off, not forgotten, so a recording that
         # points at the number still finds its channel.
-        for r in c.execute("SELECT id, ext_key FROM playlist_channels WHERE playlist_id = ?",
-                           (playlist_id,)).fetchall():
-            if r["ext_key"] not in keys:
-                c.execute("UPDATE playlist_channels SET enabled = 0 WHERE id = ?", (r["id"],))
+        gone = [
+            (r["id"],)
+            for r in c.execute("SELECT id, ext_key FROM playlist_channels WHERE playlist_id = ?",
+                               (playlist_id,)).fetchall()
+            if r["ext_key"] not in keys
+        ]
+        if gone:
+            c.executemany("UPDATE playlist_channels SET enabled = 0 WHERE id = ?", gone)
     nums = assign_numbers(playlist_id)
     _write_channels(playlist_id)
     try:
@@ -419,38 +430,110 @@ def _in_use(c, vcn):
     return False
 
 
+def _in_use_vcns(c, vcns) -> set[str]:
+    """Set-based equivalent of _in_use(c, vcn) for bulk cleanup."""
+    check_list = list(dict.fromkeys(str(v) for v in vcns if v is not None))
+    if not check_list:
+        return set()
+    c.execute("CREATE TEMP TABLE IF NOT EXISTS _chk_vcns (vcn TEXT PRIMARY KEY)")
+    c.execute("DELETE FROM _chk_vcns")
+    c.executemany("INSERT OR IGNORE INTO _chk_vcns (vcn) VALUES (?)",
+                  [(v,) for v in check_list])
+    used = {
+        r[0]
+        for r in c.execute(
+            "SELECT t.vcn FROM _chk_vcns t WHERE EXISTS "
+            "(SELECT 1 FROM airings a WHERE a.channel_vcn = t.vcn) "
+            "UNION "
+            "SELECT t.vcn FROM _chk_vcns t WHERE EXISTS "
+            "(SELECT 1 FROM plex_grabs g WHERE g.channel_vcn = t.vcn) "
+            "UNION "
+            "SELECT DISTINCT channel_vcn FROM pass_actions "
+            "WHERE channel_vcn IN (SELECT vcn FROM _chk_vcns) "
+            "UNION "
+            "SELECT DISTINCT channel_vcn FROM our_grabs "
+            "WHERE channel_vcn IN (SELECT vcn FROM _chk_vcns) "
+            "UNION "
+            "SELECT DISTINCT channel_vcn FROM recordings "
+            "WHERE channel_vcn IN (SELECT vcn FROM _chk_vcns) "
+            "UNION "
+            "SELECT t.vcn FROM _chk_vcns t WHERE EXISTS "
+            "(SELECT 1 FROM favorite_channels f WHERE f.vcn = t.vcn)"
+        )
+    }
+    check_set = set(check_list)
+    for (ch_json,) in c.execute("SELECT channels FROM passes WHERE channels IS NOT NULL"):
+        parsed = db.unjs(ch_json, None)
+        if isinstance(parsed, list):
+            for item in parsed:
+                sv = str(item)
+                if sv in check_set:
+                    used.add(sv)
+        elif ch_json:
+            for v in check_set:
+                if v in ch_json:
+                    used.add(v)
+    c.execute("DELETE FROM _chk_vcns")
+    return used
+
+
 def _write_channels(playlist_id):
     """Channel rows for the enabled entries, in a Plex house too: Plex's own
     rows are never touched (the upsert only changes a row it made).
     `hidden` is the person's choice: it is never written here. A playlist that is off is hidden by the
     listings' own test, so nothing is rewritten when it goes off or comes back."""
+    from .guides import index as guide_index
+
     now = int(time.time())
     with db.tx() as c:
         rows = c.execute("SELECT * FROM playlist_channels WHERE playlist_id = ? "
                          "AND enabled = 1", (playlist_id,)).fetchall()
-        for r in rows:
-            if not r["vcn"]:
-                continue
-            c.execute(
+        upsert_rows = [
+            (r["vcn"], r["name"], r["name"], r["logo_url"], r["tvg_id"], now)
+            for r in rows
+            if r["vcn"]
+        ]
+        if upsert_rows:
+            c.executemany(
                 "INSERT INTO channels (vcn, call_sign, title, thumb_url, tvg_id, "
                 "made_by, hidden, updated_at) VALUES (?, ?, ?, ?, ?, 'm3u', 0, ?) "
                 "ON CONFLICT(vcn) DO UPDATE SET call_sign = excluded.call_sign, "
                 "title = excluded.title, thumb_url = excluded.thumb_url, "
                 "tvg_id = excluded.tvg_id, updated_at = excluded.updated_at "
                 "WHERE channels.made_by = 'm3u'",
-                (r["vcn"], r["name"], r["name"], r["logo_url"], r["tvg_id"], now))
+                upsert_rows)
         # A number nobody holds any more (moved, switched off, gone): the row
         # goes when nothing leans on it. One the person set up, or that a
         # booking uses, stays and is left out of listings by the same test.
         live = {r["vcn"] for r in c.execute(
             "SELECT vcn FROM playlist_channels WHERE enabled = 1 AND vcn IS NOT NULL")}
-        for r in c.execute("SELECT * FROM channels WHERE made_by = 'm3u'").fetchall():
-            if r["vcn"] in live:
-                continue
-            # The number lives on the entry; a left-behind row never keeps it.
-            c.execute("UPDATE channels SET user_number = NULL WHERE vcn = ?", (r["vcn"],))
-            if not (_customised(r) or _in_use(c, r["vcn"])):
-                c.execute("DELETE FROM channels WHERE vcn = ?", (r["vcn"],))
+        stale = [
+            r for r in c.execute("SELECT * FROM channels WHERE made_by = 'm3u'").fetchall()
+            if r["vcn"] not in live
+        ]
+        if stale:
+            clear_num = [(r["vcn"],) for r in stale if r["user_number"] is not None]
+            if clear_num:
+                c.executemany("UPDATE channels SET user_number = NULL WHERE vcn = ?", clear_num)
+            candidates = [r["vcn"] for r in stale if not _customised(r)]
+            if candidates:
+                used = (
+                    _in_use_vcns(c, candidates)
+                    if len(candidates) > 50
+                    else {v for v in candidates if _in_use(c, v)}
+                )
+                to_delete = [(v,) for v in candidates if v not in used]
+                if to_delete:
+                    c.executemany("DELETE FROM channels WHERE vcn = ?", to_delete)
+        guide_index.sync_channel_metadata(c)
+        guide_index.rebuild_channels_fts(c)
+        c.execute(
+            "DELETE FROM channel_genres WHERE NOT EXISTS ("
+            "SELECT 1 FROM channels ch WHERE ch.vcn = channel_genres.channel_vcn AND ch.shown = 1)"
+        )
+        if len(upsert_rows) > 500 or len(stale) > 500:
+            c.execute("ANALYZE")
+    guide_index.bump_meta_version()
 
 
 def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:

@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 
 from .. import db, health, teamcat
 from . import Source, keys, linking, register
+from . import index as guide_index
 from .xmltv import _HTTP_LOGGERS, _linked, _QuietHere, _stamp, _write
 
 log = logging.getLogger("couchelephant.guides.sd")
@@ -180,15 +181,18 @@ def _program(p, stamp, source_id, minutes, pics=()):
             text = desc[k][0].get("description") or ""
             break
     section = _section(p)
+    genres = p.get("genres") or []
+    ptype = "movie" if pid.startswith("MV") else "episode"
+    mask = guide_index.normalize_genre_mask(genres, section, ptype)
     season, episode = _gracenote(p)
     year = (p.get("movie") or {}).get("year")
     air = p.get("originalAirDate")
     return (keys.make_sd(pid), pid[:10] if pid[:2] in ("EP", "SH") else title,
             ep or title, title if ep else None, text or None,
-            "movie" if pid.startswith("MV") else "episode", section,
-            db.js(p.get("genres") or []), route_for(pid) if pid in pics else None, air,
+            ptype, section,
+            db.js(genres), route_for(pid) if pid in pics else None, air,
             int(year) if str(year or "").isdigit() else (int(air[:4]) if air else None),
-            None, minutes * 60000, season, episode, stamp, source_id)
+            None, minutes * 60000, season, episode, mask, stamp, source_id)
 
 
 # ----- pictures
@@ -383,7 +387,7 @@ class SdSource(Source):
         use = [x for x in on_account if not wanted or x in wanted]
         seen = self._channels(client, sid, use)
         linking.link_all(sid)
-        written = self._airings(client, sid, now)
+        written = self._airings(client, sid, now, rebuild_index=False)
         pics = _pictures(client, sid, now)
         self._tidy(sid, now)
         linking.link_all(sid)
@@ -435,7 +439,7 @@ class SdSource(Source):
                     c.execute("DELETE FROM guide_channels WHERE id = ?", (g["id"],))
         return len(ids)
 
-    def _airings(self, client, sid, now) -> list:
+    def _airings(self, client, sid, now, rebuild_index: bool = True) -> list:
         """Fetch the changed station-days and write them. Returns the program
         ids of the airings written."""
         with db.tx() as c:
@@ -471,10 +475,13 @@ class SdSource(Source):
             if st in want and day in want[st]:
                 entries.append((st, day, item["programs"]))
         known = {r[0]: r[1] for r in db.query("SELECT program_id, md5 FROM sd_programs")}
-        have = {r[0] for r in db.query("SELECT guid FROM programs WHERE guid LIKE 'sd:%'")}
+        have_masks = {
+            r[0]: r[1]
+            for r in db.query("SELECT guid, genre_mask FROM programs WHERE guid LIKE 'sd:%'")
+        }
         need = sorted({e["programID"] for _, _, ps in entries for e in ps
                        if isinstance(e, dict) and e.get("programID")
-                       and (keys.make_sd(e["programID"]) not in have
+                       and (keys.make_sd(e["programID"]) not in have_masks
                             or known.get(e["programID"]) != e.get("md5"))})
         pics = {r[0] for r in db.query("SELECT program_key FROM sd_images")}
         progs, md5s, ok_ids = [], {}, set()
@@ -489,6 +496,7 @@ class SdSource(Source):
             row = _program(p, stamp, sid, mins.get(p["programID"], 0), pics)
             if row:
                 progs.append(row)
+                have_masks[row[0]] = row[15]
                 md5s[p["programID"]] = sched_md5.get(p["programID"])
                 ok_ids.add(p["programID"])
                 if _section(p) == "sports":
@@ -500,13 +508,14 @@ class SdSource(Source):
             for e in ps:
                 pid = e.get("programID") if isinstance(e, dict) else None
                 start = _iso(e.get("airDateTime")) if pid else None
-                if not start or not (pid in ok_ids or keys.make_sd(pid) in have):
+                if not start or not (pid in ok_ids or keys.make_sd(pid) in have_masks):
                     continue
                 g = keys.make_sd(pid)
+                mask = have_masks.get(g, 0)
                 end = start + int(e.get("duration") or 0)
                 for vcn, cs, ident, title in links[st]:
                     airs.append((f"{g}#{vcn}@{start}", g, vcn, cs, ident, title, start, end,
-                                 1 if e.get("new") else 0, stamp))
+                                 1 if e.get("new") else 0, mask, stamp))
         with db.tx() as c:
             _write(c, sid, progs, airs, stamp)
             for guid, t in teams.items():
@@ -527,6 +536,13 @@ class SdSource(Source):
                 c.execute("INSERT OR REPLACE INTO sd_days (source_id, station_id, day, md5, "
                           "vcns) VALUES (?,?,?,?,?)",
                           (sid, st, day, newmd5[(st, day)], vcns[st]))
+            if rebuild_index:
+                guide_index.rebuild_channel_genres(c, now=now)
+                guide_index.rebuild_programs_fts(c)
+                if len(progs) > 500 or len(airs) > 500:
+                    c.execute("ANALYZE")
+        if rebuild_index:
+            guide_index.bump_meta_version()
         return sorted({a[1][3:] for a in airs})
 
     def _tidy(self, sid, now) -> None:
@@ -549,6 +565,11 @@ class SdSource(Source):
                 c.execute("DELETE FROM sd_images WHERE program_key = ?", (g["program_key"],))
             c.execute("DELETE FROM sd_programs WHERE 'sd:' || program_id NOT IN "
                       "(SELECT guid FROM programs)")
+            guide_index.rebuild_channel_genres(c, now=now)
+            guide_index.rebuild_programs_fts(c)
+            if c.execute("SELECT COUNT(*) FROM programs WHERE source_id = ?", (sid,)).fetchone()[0] > 500:
+                c.execute("ANALYZE")
+        guide_index.bump_meta_version()
         for g in gone:
             try:
                 os.remove(g["path"])

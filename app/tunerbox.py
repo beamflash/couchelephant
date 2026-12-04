@@ -554,11 +554,13 @@ def sync_channels() -> int:
     """Make a channel for every station an enabled box lists, so a guide has
     something to link to when there is no Plex to have made them. Never changes
     one that exists. Returns how many are new."""
+    from .guides import index as guide_index
     from .guides import plex_set_up
     if plex_set_up():
         return 0            # Plex's own mapping makes the channels there
     now = int(time.time())
     new = 0
+    touched = []
     with db.tx() as c:
         for box in rows(enabled_only=True):
             if is_m3u(box):
@@ -569,9 +571,17 @@ def sync_channels() -> int:
                 if not vcn or ch.get("DRM"):
                     continue
                 name = str(ch.get("GuideName") or "").strip() or None
-                new += c.execute(
+                added = c.execute(
                     "INSERT OR IGNORE INTO channels (vcn, call_sign, title, made_by, "
                     "updated_at) VALUES (?, ?, ?, 'tuner', ?)", (vcn, name, name, now)).rowcount
+                if added:
+                    new += added
+                    touched.append(vcn)
+        if new:
+            guide_index.sync_channel_metadata(c, touched)
+            guide_index.rebuild_channels_fts(c)
+    if new:
+        guide_index.bump_meta_version()
     return new
 
 
