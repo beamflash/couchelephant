@@ -92,19 +92,19 @@ def test_final_found_by_title_and_date(mode1):
         "ratingKey": "501", "type": "episode", "title": "Week 1",
         "grandparentTitle": "Football", "originallyAvailableAt": day_old,
         "addedAt": now + 10, "duration": 60000, "_section": "2",
-        "Media": [{"container": "mpegts", "Part": [{"file": "/media/video/tv/Football/Season 1/old.ts"}]}],
+        "Media": [{"container": "mpegts", "origin": "dvr", "Part": [{"file": "/media/video/tv/Football/Season 1/old.ts"}]}],
     }
     fake_plex.STATE.items["502"] = {
         "ratingKey": "502", "type": "episode", "title": "Week 1",
         "grandparentTitle": "Football", "originallyAvailableAt": day_now,
         "addedAt": now - 600, "duration": 60000, "_section": "2",
-        "Media": [{"container": "mpegts", "Part": [{"file": "/media/video/tv/Football/Season 1/new.ts"}]}],
+        "Media": [{"container": "mpegts", "origin": "dvr", "Part": [{"file": "/media/video/tv/Football/Season 1/new.ts"}]}],
     }
     fake_plex.STATE.items["503"] = {
         "ratingKey": "503", "type": "episode", "title": "Week 1",
         "grandparentTitle": "Football", "originallyAvailableAt": day_now,
         "addedAt": now + 20, "duration": 60000, "_section": "2",
-        "Media": [{"container": "mpegts", "Part": [{"file": "/media/video/tv/Football/Season 1/new.ts"}]}],
+        "Media": [{"container": "mpegts", "origin": "dvr", "Part": [{"file": "/media/video/tv/Football/Season 1/new.ts"}]}],
     }
 
     with db.tx() as c:
@@ -463,3 +463,57 @@ def test_send_positions_sends_the_mapped_position_after_the_switch(mode1, tmp_pa
     handover.send_positions(now)
     assert fake_plex.STATE.positions["888"] == 90_000
     assert _row(rid)["plex_position"] == 90.0
+
+
+def test_prefix_copy_switches_at_offset_0_trusted(mode1, tmp_path):
+    now = 5_000_000
+    uid = "p" * 32
+    copy_path = recorder.broadcast_path(uid)
+    os.makedirs(os.path.dirname(copy_path), exist_ok=True)
+    final_path = str(tmp_path / "final_prefix.ts")
+    # 256 KiB copy identical to the prefix of a 320 KiB final file (last 64 KiB appended).
+    prefix = bytes((i % 251) for i in range(256 * 1024))
+    tail = b"\x47" * (64 * 1024)
+    with open(copy_path, "wb") as f:
+        f.write(prefix)
+    with open(final_path, "wb") as f:
+        f.write(prefix + tail)
+    os.utime(final_path, (now - 200, now - 200))
+    st = os.stat(final_path)
+
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO recordings (uid, kind, state, recorded_by, plex_copy_state, "
+            "plex_final_path, plex_final_stat, begins_at, ends_at, created_at, updated_at) "
+            "VALUES (?, 'recording', 'finished', 'plex', 'complete', ?, ?, ?, ?, ?, ?)",
+            (uid, final_path,
+             json.dumps({"size": st.st_size, "mtime": st.st_mtime, "since": now - 200}),
+             now - 360, now - 300, now - 300, now - 300),
+        )
+        rid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+    assert not audiomap.same_bytes(copy_path, final_path)
+    assert audiomap.same_prefix(copy_path, final_path)
+
+    switch.settle(_row(rid), None, now)
+    done = _row(rid)
+    assert done["state"] == "in_plex"
+    assert done["plex_switch_state"] == "ready"
+    assert done["plex_path"] == final_path
+    amap = audiomap.AudioMap.from_json(done["plex_map"])
+    assert amap.trusted
+    assert amap.forward(12.5) == (12.5, False)
+    assert db.query("SELECT * FROM notices WHERE code LIKE 'plexrec_untrusted%'") == []
+
+    # Differing middle block or too-large tail must not match same_prefix.
+    bad_mid = str(tmp_path / "bad_mid.ts")
+    mid_mut = bytearray(prefix + tail)
+    mid_mut[len(prefix) // 2] ^= 0xFF
+    with open(bad_mid, "wb") as f:
+        f.write(mid_mut)
+    assert not audiomap.same_prefix(copy_path, bad_mid)
+
+    too_long = str(tmp_path / "too_long.ts")
+    with open(too_long, "wb") as f:
+        f.write(prefix + b"\x00" * (33 * 1024 * 1024))
+    assert not audiomap.same_prefix(copy_path, too_long)

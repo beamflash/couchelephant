@@ -20,6 +20,7 @@ import httpx
 
 from . import db, health, paths
 from .guides import plex_set_up
+from .plex import library_key
 
 log = logging.getLogger("couchelephant.recart")
 
@@ -237,13 +238,14 @@ def fetch_art(rec, plex) -> bool:
             art, thumb = _found(got.get("art"), got.get("thumb"))
         except Exception as e:
             log.info("no picture from Plex's catalog for %s: %s", guid, e)
-    if not (art or thumb) and plex is not None and rec["plex_rating_key"]:
+    rk = library_key(rec["plex_rating_key"])
+    if not (art or thumb) and plex is not None and rk:
         try:
-            m = plex.metadata("library", rec["plex_rating_key"]) or {}
+            m = plex.metadata("library", rk) or {}
             art, thumb = _found(m.get("art") or m.get("grandparentArt"),
                                 m.get("thumb") or m.get("grandparentThumb"))
         except Exception as e:
-            log.info("no picture from the library for %s: %s", rec["plex_rating_key"], e)
+            log.info("no picture from the library for %s: %s", rk, e)
     now = int(time.time())
     if art or thumb:
         with db.tx() as c:
@@ -305,12 +307,13 @@ def backfill(plex, now: int | None = None, limit: int = PER_PASS,
 
 def _repair_identity(rec, plex) -> bool:
     """A recording with no title: ask the library for what it is."""
-    if plex is None or not rec["plex_rating_key"]:
+    rk = library_key(rec["plex_rating_key"])
+    if plex is None or not rk:
         return False
     try:
-        m = plex.metadata("library", rec["plex_rating_key"]) or {}
+        m = plex.metadata("library", rk) or {}
     except Exception as e:
-        log.info("could not read %s from the library: %s", rec["plex_rating_key"], e)
+        log.info("could not read %s from the library: %s", rk, e)
         return False
     if not m.get("title"):
         return False

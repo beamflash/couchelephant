@@ -5,7 +5,7 @@ import traceback
 
 from . import db, expectations, health, language, notify, passes, paths, plexrec, teamcat, verify
 from .guides import plex_set_up
-from .plex import Plex, PlexError, discover, is_starting
+from .plex import Plex, PlexError, discover, is_starting, library_key
 
 LOGO_DIR = paths.logos_dir()
 
@@ -1340,14 +1340,16 @@ def refresh_grabs(plex: Plex) -> int:
                  int(chosen.get("endsAt") or 0) or None,
                  meta.get("guid") or None, part_file, now),
             )
-            rk = meta.get("ratingKey")
+            rk = library_key(meta.get("ratingKey"))
             if rk:
-                rkeys[str(grab_id)] = str(rk)
+                rkeys[str(grab_id)] = rk
                 c.execute(
                     "UPDATE recordings SET plex_rating_key = ? "
                     "WHERE plex_grab_id = ? AND recorded_by = 'plex' "
-                    "AND (plex_rating_key IS NULL OR plex_rating_key = '')",
-                    (str(rk), str(grab_id)))
+                    "AND (plex_rating_key IS NULL OR plex_rating_key = '' "
+                    "     OR instr(plex_rating_key, '://') > 0 "
+                    "     OR instr(lower(plex_rating_key), '%3a') > 0)",
+                    (rk, str(grab_id)))
         _prune(c, "plex_grabs", "id", seen_grabs)
     _grab_rating_keys.clear()
     _grab_rating_keys.update(rkeys)

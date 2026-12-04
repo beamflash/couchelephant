@@ -20,6 +20,7 @@ from fastapi import APIRouter
 from fastapi.responses import Response
 
 from .. import db, recart
+from ..plex import library_key
 
 router = APIRouter()
 log = logging.getLogger("couchelephant.art")
@@ -158,7 +159,7 @@ def _download(url, headers=None):
 
 
 def _library_picture(rec):
-    key = rec["plex_rating_key"]
+    key = library_key(rec["plex_rating_key"])
     base, token = db.get_setting("plex_url"), db.get_setting("plex_token")
     if not (key and base and token):
         return None

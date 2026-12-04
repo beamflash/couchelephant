@@ -527,3 +527,32 @@ def test_no_tuner_is_used(mode1, tuner, plex_folder_guard, monkeypatch):
 
     assert tuner.streams == []
     assert tuner.live == []
+
+
+def test_follower_drains_open_fd_after_os_rename(tmp_path):
+    src = str(tmp_path / "grab.ts")
+    final = str(tmp_path / "final.ts")
+    dest = str(tmp_path / "broadcast.ts")
+    part1 = b"\x47\x1f\xff\x10" + b"A" * 184
+    part2 = (b"\x47\x1f\xff\x11" + b"B" * 184) * 7000  # > 1.3 MB (> 1 CHUNK_SIZE)
+
+    with open(src, "wb") as f:
+        f.write(part1)
+
+    follower = follow.Follower(1, src, dest, reopen=False)
+    follower.start()
+    try:
+        _until(lambda: os.path.exists(dest) and os.path.getsize(dest) == len(part1))
+        # Append remaining bytes and atomically rename src while Follower waits on POLL_SECONDS.
+        with open(src, "ab") as f:
+            f.write(part2)
+        os.rename(src, final)
+        follower.stop(drain=True)
+        follower.join(timeout=5)
+    finally:
+        if follower.is_alive():
+            follower.stop(drain=False)
+            follower.join(timeout=2)
+
+    assert follower.state == "complete"
+    assert open(dest, "rb").read() == part1 + part2

@@ -159,7 +159,7 @@ class PlexDvr:
             "parentIndex": 1, "index": self._next,
             "addedAt": now, "originallyAvailableAt": time.strftime("%Y-%m-%d"),
             "duration": dur * 1000, "viewCount": 0,
-            "Media": [{"container": "mpegts", "videoCodec": "mpeg2video",
+            "Media": [{"container": "mpegts", "origin": "dvr", "videoCodec": "mpeg2video",
                        "audioCodec": "ac3", "audioChannels": 6,
                        "duration": dur * 1000,
                        "Part": [{"file": f"{PLEX_ROOT}/{rel}",

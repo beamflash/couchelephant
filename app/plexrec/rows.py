@@ -17,6 +17,7 @@ import httpx
 
 from .. import db, ondemand, passes, recart, recorder, sync
 from ..plex import Plex, PlexError, norm_title
+from ..plex import library_key as _library_key
 from . import PLEX, copying, flag, notices, on, places
 
 log = logging.getLogger(__name__)
@@ -25,12 +26,12 @@ PAGE = 100
 
 
 def is_dvr_item(item: dict) -> bool:
-    """A recording Plex made, not something added to the library by hand.
-    Until the probe on a real Plex says otherwise: an MPEG-TS file ending .ts."""
-    media = (item.get("Media") or [{}])[0]
-    part = (media.get("Part") or [{}])[0]
-    return (media.get("container") == "mpegts"
-            and str(part.get("file") or "").lower().endswith(".ts"))
+    """A recording Plex made, not something added to the library by hand."""
+    return any(
+        m.get("origin") == "dvr"
+        and any(str(p.get("file") or "").strip() for p in (m.get("Part") or ()))
+        for m in (item.get("Media") or ())
+    )
 
 
 def _item_path(item: dict) -> str:
@@ -90,7 +91,7 @@ def row_from_item(item: dict, section_key: str, now: int) -> int:
     cols = {
         "uid": uuid.uuid4().hex, "kind": "recording", "state": "in_plex",
         "recorded_by": PLEX, "source": "plex", "plex_copy_state": "none",
-        "plex_rating_key": str(item["ratingKey"]), "plex_section": str(section_key),
+        "plex_rating_key": _library_key(item.get("ratingKey")), "plex_section": str(section_key),
         "plex_path": places.to_local(_item_path(item)),
         "program_guid": guid, "title": title, "show_title": show,
         "ptype": "movie" if movie else "episode",
@@ -133,7 +134,7 @@ def _note_inprogress_item(item: dict, rk: str) -> bool:
                 "SELECT id, plex_rating_key FROM recordings "
                 "WHERE recorded_by = 'plex' AND state = 'recording' AND program_guid = ?",
                 (guid,)):
-            if not r["plex_rating_key"]:
+            if not _library_key(r["plex_rating_key"]):
                 recorder._set(r["id"], plex_rating_key=rk)
             if in_grab:
                 return True
@@ -173,7 +174,7 @@ def scan_finished(plex, now: int) -> int:
                     done = True
                     break
                 newest = max(newest, added)
-                rk = str(item.get("ratingKey") or "")
+                rk = _library_key(item.get("ratingKey"))
                 if not rk or not is_dvr_item(item):
                     continue
                 if _note_inprogress_item(item, rk):
@@ -205,12 +206,13 @@ def read_positions(plex, now: int) -> int:
             "SELECT * FROM recordings WHERE recorded_by = 'plex' AND state = 'in_plex' "
             "AND plex_rating_key IS NOT NULL AND plex_rating_key != '' "
             "AND COALESCE(plex_pos_read_at, 0) <= ?", (now - POSITION_EVERY,)):
-        if recorder.watched_recently(r):
+        rk = _library_key(r["plex_rating_key"])
+        if not rk or recorder.watched_recently(r):
             continue
         try:
-            item = plex.library_item(r["plex_rating_key"])
+            item = plex.library_item(rk)
         except (PlexError, httpx.HTTPError) as e:
-            log.info("position of %s not read yet: %s", r["plex_rating_key"], e)
+            log.info("position of %s not read yet: %s", rk, e)
             continue
         cols = {"plex_pos_read_at": now}
         if item:                            # a missing item is check_gone's
@@ -272,7 +274,7 @@ def from_grabs(now: int) -> list[int]:
             "plex_grab_id": gid,
             "plex_section": (sub["target_section"] or None) if sub else None,
             "plex_copy_state": copy_state,
-            "plex_rating_key": sync._grab_rating_keys.get(gid),
+            "plex_rating_key": _library_key(sync._grab_rating_keys.get(gid)),
             "program_guid": guid, "title": title, "show_title": show,
             "ptype": prog["type"] if prog else None,
             "season": prog["season"] if prog else None,
@@ -310,7 +312,7 @@ def grab_end(rec, now: int) -> str | None:
     before_end = rec["ends_at"] is not None and now < rec["ends_at"]
     if before_end and (g is None or g["status"] == "error"):
         return "canceled"
-    if g is None and rec["plex_rating_key"]:
+    if g is None and _library_key(rec["plex_rating_key"]):
         return "complete"
     return None
 
@@ -346,7 +348,7 @@ def delete(rec, also_in_plex: bool | None = None) -> None:
     from ..handover import HandoverError
     if also_in_plex is None:
         also_in_plex = flag("plexrec_delete_in_plex")
-    rk = rec["plex_rating_key"]
+    rk = _library_key(rec["plex_rating_key"])
     if also_in_plex:
         if not rk:
             # Plex has not made the item yet, so there is nothing to stop.
@@ -396,16 +398,19 @@ def check_gone(plex, now: int) -> int:
     for r in db.query(
             "SELECT * FROM recordings WHERE recorded_by = 'plex' AND state = 'in_plex' "
             "AND plex_rating_key IS NOT NULL AND plex_rating_key != ''"):
+        rk = _library_key(r["plex_rating_key"])
+        if not rk:
+            continue
         marked = r["plex_gone"] == "deleted"
         if not marked:
             if now - _checked.get(r["uid"], -CHECK_EVERY) < CHECK_EVERY:
                 continue
             _checked[r["uid"]] = now
             try:
-                if plex.library_item(r["plex_rating_key"]) is not None:
+                if plex.library_item(rk) is not None:
                     continue
             except (PlexError, httpx.HTTPError) as e:
-                log.info("item %s not checked yet: %s", r["plex_rating_key"], e)
+                log.info("item %s not checked yet: %s", rk, e)
                 continue
         if not _root_present(r):
             continue
@@ -473,6 +478,9 @@ def _matches_row(item: dict, rec, expected_dates: set[str]) -> bool:
 
 
 def _claim_final(plex: Plex, rec, rk: str) -> dict | None:
+    rk = _library_key(rk) or ""
+    if not rk:
+        return None
     if db.one("SELECT 1 FROM recordings WHERE id != ? AND plex_rating_key = ?", (rec["id"], rk)):
         return None
     full = plex.library_item(rk)
@@ -495,8 +503,9 @@ def _claim_final(plex: Plex, rec, rk: str) -> dict | None:
 def find_final(plex: Plex, rec, now: int) -> dict | None:
     """Find Plex's final library item for `rec`, set `plex_rating_key` and
     `plex_final_path` (local), and return the item dict or None."""
-    if rec["plex_rating_key"]:
-        got = _claim_final(plex, rec, str(rec["plex_rating_key"]))
+    existing_rk = _library_key(rec["plex_rating_key"])
+    if existing_rk:
+        got = _claim_final(plex, rec, existing_rk)
         if got:
             return got
     sec_by_key = {str(s.get("key")): s for s in places.sections()}
@@ -532,7 +541,7 @@ def find_final(plex: Plex, rec, now: int) -> dict | None:
                     break
                 if not _matches_row(item, rec, expected_dates):
                     continue
-                rk = str(item.get("ratingKey") or "")
+                rk = _library_key(item.get("ratingKey"))
                 if not rk:
                     continue
                 full = _claim_final(plex, rec, rk)

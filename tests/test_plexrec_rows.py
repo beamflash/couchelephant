@@ -42,7 +42,7 @@ def _item(key, added, path=None, section="2", **kw):
             "grandparentTitle": f"Show {key}", "parentIndex": 1, "index": 1,
             "addedAt": added, "duration": 60000, "viewCount": 0,
             "guid": f"plex://episode/{key}",
-            "Media": [{"container": "mpegts",
+            "Media": [{"container": "mpegts", "origin": "dvr",
                        "Part": [{"file": path, "container": "mpegts"}]}],
             "_section": section}
     item.update(kw)
@@ -107,10 +107,26 @@ def test_it_plays_on_demand_from_plex_file(mode1, plex_folder_guard, tmp_path, m
 def test_a_non_dvr_item_is_not_listed(mode1):
     _ready(mode1)
     it = _item(1, 1000)
+    it["Media"][0].pop("origin", None)
     it["Media"][0]["container"] = "mkv"
     it["Media"][0]["Part"][0]["file"] = "/media/video/tv/X/a.mkv"
     _item(2, 1001)
     _scan()
+    assert [r["plex_rating_key"] for r in _rows()] == ["2"]
+
+
+def test_non_dvr_ts_item_is_ignored(mode1):
+    _ready(mode1)
+    non_dvr = _item(1, 1000, "/media/video/tv/Napoleon/Napoleon HDTV-1080p.ts")
+    non_dvr["Media"][0].pop("origin", None)
+    dvr_item = _item(2, 1001)
+    empty_part = _item(3, 1002)
+    empty_part["Media"][0]["Part"] = [{"file": "", "container": "mpegts"}]
+
+    assert not rows.is_dvr_item(non_dvr)
+    assert rows.is_dvr_item(dvr_item)
+    assert not rows.is_dvr_item(empty_part)
+    assert _scan() == 1
     assert [r["plex_rating_key"] for r in _rows()] == ["2"]
 
 

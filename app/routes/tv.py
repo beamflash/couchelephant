@@ -397,11 +397,12 @@ def _art(program_guid, base=""):
 
 
 def _art_of(request, rec):
-    """The picture for a recording: its own copy first, the guide second, and
-    last a title card, so a tile is never blank."""
-    return (recart.best(rec["art"], rec["thumb"]) or _art(rec["program_guid"], _base(request))
-            or (_art_on_now(rec["channel_vcn"], _base(request)) if rec["kind"] == "live" else "")
-            or recart.art_url(_base(request), rec["uid"]))
+    """The picture for a recording: always our own /api/tv/art/{uid} proxy when
+    it has a uid, so CSP img-src 'self' never blocks external art URLs."""
+    if rec["uid"]:
+        return recart.art_url(_base(request), rec["uid"])
+    return (_art(rec["program_guid"], _base(request))
+            or (_art_on_now(rec["channel_vcn"], _base(request)) if rec["kind"] == "live" else ""))
 
 
 def _art_on_now(vcn, base=""):

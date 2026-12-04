@@ -241,7 +241,7 @@ def test_rating_key_exposed_on_grab_or_item_is_recorded(mode1):
         "ratingKey": "8002", "type": "episode", "guid": "plex://episode/g-item",
         "title": "Other Show", "grandparentTitle": "Other Show",
         "addedAt": now, "duration": 120000, "viewCount": 0,
-        "Media": [{"container": "mpegts",
+        "Media": [{"container": "mpegts", "origin": "dvr",
                    "Part": [{"file": "/media/video/tv/.grab/x/0.ts", "container": "mpegts"}]}],
         "_section": "2",
     }
@@ -250,3 +250,41 @@ def test_rating_key_exposed_on_grab_or_item_is_recorded(mode1):
     r2 = db.one("SELECT * FROM recordings WHERE plex_grab_id = 'g-item'")
     assert r2["plex_rating_key"] == "8002"
     assert len(_plex_rows()) == 2
+
+
+def test_epg_rating_key_is_ignored_and_find_final_saves_library_key(mode1):
+    now = int(time.time())
+    db.set_setting("recorder_shows_section", "2")
+    with _plex() as plex:
+        from app.plexrec import places
+        places.learn(plex)
+    mode1.start("g-epg", "9.1", "EPG Key Show", seconds=120)
+    fake_plex.STATE.grabs["g-epg"]["Metadata"]["ratingKey"] = "plex%3A%2F%2Fepisode%2Fabc"
+    plexrec.slow_tick(now)
+    (r,) = _plex_rows()
+    assert r["plex_rating_key"] is None
+
+    # Finish the recording into a library item with numeric ratingKey "249486".
+    import os
+    final = os.path.join(mode1.library, "tv", "EPG Key Show", "Season 1", "ep.ts")
+    os.makedirs(os.path.dirname(final), exist_ok=True)
+    with open(final, "wb") as f:
+        f.write(b"\x47" * 188)
+    fake_plex.STATE.items["249486"] = {
+        "ratingKey": "249486", "type": "episode", "guid": "plex://episode/g-epg",
+        "title": "EPG Key Show", "grandparentTitle": "EPG Key Show",
+        "originallyAvailableAt": time.strftime("%Y-%m-%d", time.localtime(now)),
+        "addedAt": now + 10, "duration": 120000, "viewCount": 0,
+        "Media": [{"container": "mpegts", "origin": "dvr",
+                   "Part": [{"file": "/media/video/tv/EPG Key Show/Season 1/ep.ts",
+                             "container": "mpegts"}]}],
+        "_section": "2",
+    }
+    # Even if an EPG key had been stored previously, find_final replaces it and scan_finished makes no duplicate.
+    recorder._set(r["id"], state="finished", plex_rating_key="plex%3A%2F%2Fepisode%2Fabc")
+    with _plex() as plex:
+        got = rows.find_final(plex, recorder.get(r["id"]), now + 20)
+        assert got is not None and str(got["ratingKey"]) == "249486"
+        assert recorder.get(r["id"])["plex_rating_key"] == "249486"
+        assert rows.scan_finished(plex, now + 20) == 0
+    assert len(_plex_rows()) == 1

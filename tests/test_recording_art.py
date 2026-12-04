@@ -52,7 +52,8 @@ def test_art_survives_the_guide_forgetting_the_programme(client):
     with db.tx() as c:
         c.execute("DELETE FROM programs")
     d = client.get("/api/tv/home").json()
-    assert [r["art"] for r in d["recent"]] == [ART]
+    assert [r["art"] for r in d["recent"]] == ["http://testserver/api/tv/art/u1"]
+    assert db.one("SELECT art FROM recordings WHERE uid = 'u1'")["art"] == ART
 
 
 def test_the_copy_is_refreshed_while_the_guide_still_has_it(client):
@@ -259,14 +260,15 @@ def test_every_recording_api_survives_an_empty_guide(client, synced):
             assert r["title"], (name, r)
             assert r["art"], (name, r)
             assert r["channel"]["name"], (name, r)
-    # The KEPT picture is what is used where there is one, not only the card.
-    assert ART in [r["art"] for r in home["recent"]]
+    # Recordings return same-origin /api/tv/art/{uid} while keeping ART in the DB.
+    assert "http://testserver/api/tv/art/u1" in [r["art"] for r in home["recent"]]
     # And the kept genres still answer the News tab of recording search.
     assert _rec(first)["genres"] == '["News"]'
+    assert _rec(first)["art"] == ART
     found = client.get("/api/tv/search", params={"q": "murder", "tab": "news"}).json()
     assert [r["title"] for r in found["recordings"]] == ["Murder, She Wrote"]
-    assert lists["recordings"][0]["art"] == ART or ART in [r["art"] for r in lists["recordings"]]
-    assert lists["detail"][0]["art"] == ART
+    assert "http://testserver/api/tv/art/u1" in [r["art"] for r in lists["recordings"]]
+    assert lists["detail"][0]["art"] == "http://testserver/api/tv/art/u1"
     # What is on screen at that point keeps its rating.
     now = client.get(f"/api/tv/recordings/{first}/now").json()["program"]
     assert now["title"] and now["rating"] == "TV-PG"
@@ -519,7 +521,8 @@ def test_the_web_pages_draw_what_the_api_gives_after_an_empty_guide(client, sync
     assert page.status_code == 200 and "/api/schedule" in page.text
     cards = client.get("/api/tv/home").json()["recent"]
     assert len(cards) == 2 and all(c["title"] and c["art"] for c in cards)
-    assert any(c["art"] == ART for c in cards)
+    assert any(c["art"] == "http://testserver/api/tv/art/u1" for c in cards)
+    assert db.one("SELECT art FROM recordings WHERE uid = 'u1'")["art"] == ART
     rows = client.get("/api/schedule").json()["rows"]
     assert rows and all(r["title"] for r in rows)
     assert [r for r in rows if r["status"] == "failed"][0]["parent"] == "Show"
@@ -821,3 +824,23 @@ def test_booking_and_refresh_keep_the_genres_and_the_news_tab_uses_them(client, 
         c.execute("UPDATE programs SET genres = '[\"Drama\"]' WHERE guid = 'plex://episode/old'")
     recart.refresh_from_guide()
     assert _rec(rid2)["genres"] == '["Drama"]'
+
+
+def test_art_of_returns_same_origin_proxy_for_external_tmdb_url(client, art_route, monkeypatch):
+    from starlette.requests import Request
+
+    from app.routes import tv
+    tmdb = "https://image.tmdb.org/t/p/original/abc.jpg"
+    _finished("u1", art=tmdb, guid=None)
+    req = Request({"type": "http", "headers": [(b"host", b"testserver")], "scheme": "http",
+                   "server": ("testserver", 80), "path": "/", "query_string": b""})
+    rec = db.one("SELECT * FROM recordings WHERE uid = 'u1'")
+    assert tv._art_of(req, rec) == "http://testserver/api/tv/art/u1"
+    assert client.get("/api/tv/home").json()["recent"][0]["art"] == "http://testserver/api/tv/art/u1"
+    assert client.get("/api/tv/recordings").json()["recorded"][0]["art"] == "http://testserver/api/tv/art/u1"
+
+    calls = []
+    _serve(monkeypatch, art_route, _Resp(b"TMDBIMG", "image/jpeg"), calls)
+    r = client.get("/api/tv/art/u1")
+    assert r.status_code == 200 and r.content == b"TMDBIMG"
+    assert calls == [tmdb]

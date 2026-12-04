@@ -25,6 +25,8 @@ OFFSET_JOIN = 0.25
 _EXCL_RADIUS = 4
 
 _MIB = 1024 * 1024
+_PREFIX_BLOCK = 65536
+_MAX_PREFIX_TAIL = 32 * 1024 * 1024
 _REFINE_RATE = 8000
 _SLICE_SECONDS = 20.0
 _OFFSET_PAD_SECONDS = 1.0
@@ -112,6 +114,30 @@ def same_bytes(copy_path: str, final_path: str) -> bool:
                 fc.seek(size - _MIB)
                 ff.seek(size - _MIB)
                 if fc.read(_MIB) != ff.read(_MIB):
+                    return False
+        return True
+    except OSError:
+        return False
+
+
+def same_prefix(copy_path: str, final_path: str) -> bool:
+    """True when `copy_path` matches the prefix of a slightly longer `final_path`
+    at the first, middle, and last 64 KiB blocks."""
+    try:
+        copy_size = os.path.getsize(copy_path)
+        final_size = os.path.getsize(final_path)
+        max_tail = max(_MAX_PREFIX_TAIL, int(copy_size * 0.15))
+        if (copy_size < _PREFIX_BLOCK or final_size < copy_size
+                or (final_size - copy_size) > max_tail):
+            return False
+        offsets = (0, (copy_size - _PREFIX_BLOCK) // 2, copy_size - _PREFIX_BLOCK)
+        with open(copy_path, "rb") as fc, open(final_path, "rb") as ff:
+            for off in offsets:
+                fc.seek(off)
+                ff.seek(off)
+                a = fc.read(_PREFIX_BLOCK)
+                b = ff.read(_PREFIX_BLOCK)
+                if len(a) != _PREFIX_BLOCK or a != b:
                     return False
         return True
     except OSError:
@@ -567,11 +593,10 @@ def gates(segments: list[Segment], final_seconds: float, copy_seconds: float) ->
     if cov_ratio < 0.95:
         return False, f"coverage: {cov_ratio:.1%} below 95%"
 
-    # Largest uncovered gap in the final file (start, middle, end).
+    # Largest uncovered gap at the start and between segments.
     max_gap = merged[0][0]
     for i in range(len(merged) - 1):
         max_gap = max(max_gap, merged[i + 1][0] - merged[i][1])
-    max_gap = max(max_gap, final_seconds - merged[-1][1])
     if max_gap > 30.0:
         return False, f"gap: {max_gap:.1f} s exceeds 30 s"
 
@@ -597,11 +622,16 @@ def gates(segments: list[Segment], final_seconds: float, copy_seconds: float) ->
         return False, f"duration: mapped copy {prev_ce:.1f} s exceeds copy {copy_seconds:.1f} s"
     f_tail = final_seconds - prev_fe
     c_tail = copy_seconds - prev_ce
-    if f_tail - c_tail > 1.0:
+    # Allow final to extend past copy at the trailing tail (up to 60 s) once copy ended.
+    tail_limit = 60.0 if c_tail <= 1.5 else 1.0
+    if f_tail - c_tail > tail_limit:
         return False, f"duration: final exceeds copy minus cuts by {f_tail - c_tail:.1f} s"
+    end_gap = final_seconds - merged[-1][1]
+    if end_gap > (60.0 if c_tail <= 1.5 else 30.0):
+        return False, f"gap: {end_gap:.1f} s exceeds {60 if c_tail <= 1.5 else 30} s"
     total_cut += max(0.0, c_tail - f_tail)
-    if final_seconds - (copy_seconds - total_cut) > 1.0:
-        return False, "duration: final exceeds copy minus cuts by more than 1 s"
+    if final_seconds - (copy_seconds - total_cut) > tail_limit:
+        return False, f"duration: final exceeds copy minus cuts by more than {tail_limit:g} s"
 
     removed_ratio = max(total_cut, copy_seconds - final_seconds) / copy_seconds
     if removed_ratio > 0.40:
@@ -612,7 +642,7 @@ def gates(segments: list[Segment], final_seconds: float, copy_seconds: float) ->
 
 def build(copy_path: str, final_path: str) -> AudioMap:
     """Build a complete AudioMap between `copy_path` and `final_path`."""
-    if same_bytes(copy_path, final_path):
+    if same_bytes(copy_path, final_path) or same_prefix(copy_path, final_path):
         return identity(_duration(final_path))
     copy_s, final_s = pick_streams(copy_path, final_path)
     copy_fp = fingerprint(copy_path, copy_s)

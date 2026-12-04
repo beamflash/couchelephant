@@ -438,7 +438,7 @@ def settle(rec, plex: Plex | None, now: int) -> None:
         amap = audiomap.identity(_file_duration(rec, final_path))
         switch(rec, amap, final_path, now)
         return
-    if audiomap.same_bytes(copy_path, final_path):
+    if audiomap.same_bytes(copy_path, final_path) or audiomap.same_prefix(copy_path, final_path):
         amap = audiomap.identity(_file_duration(rec, final_path))
         switch(rec, amap, final_path, now)
         return

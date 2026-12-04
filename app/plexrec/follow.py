@@ -128,14 +128,17 @@ class Follower(threading.Thread):
                 self.state = "incomplete"
                 self._halt.set()
                 return False
-            if src_size > self._offset:
+            if src_size > self._offset or draining:
                 os.lseek(fd, self._offset, os.SEEK_SET)
-                os.makedirs(os.path.dirname(self.dest), exist_ok=True)
-                with open(self.dest, "ab") as out:
+                out = None
+                try:
                     while not (self._halt.is_set() and not self._drain):
                         chunk = os.read(fd, CHUNK_SIZE)
                         if not chunk:
                             break
+                        if out is None:
+                            os.makedirs(os.path.dirname(self.dest), exist_ok=True)
+                            out = open(self.dest, "ab")
                         out.write(chunk)
                         out.flush()
                         self._offset += len(chunk)
@@ -143,6 +146,9 @@ class Follower(threading.Thread):
                         if not self.connected_at:
                             self.connected_at = int(time.time())
                         self.error = None
+                finally:
+                    if out is not None:
+                        out.close()
         except OSError as e:
             self.error = str(e)
             self.state = "incomplete"

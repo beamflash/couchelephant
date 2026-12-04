@@ -214,3 +214,80 @@ def test_one_hour_maps_in_under_60_s(tmp_path):
     p99 = float(np.percentile(errors, 99))
     print(f"MEASURED_1H_P99_MS={p99 * 1000:.2f}")
     assert p99 < 0.050
+
+
+def test_trailing_tail_gate_and_interior_gap():
+    # Small and moderate trailing tails past the end of copy pass when copy reached its end.
+    assert audiomap.gates([(0.0, 120.0, 0.0)], 124.5, 120.0) == (True, "")
+    assert audiomap.gates([(0.0, 50.0, 0.0), (50.0, 190.0, 60.0)], 196.0, 200.0) == (True, "")
+    assert audiomap.gates([(0.0, 2000.0, 0.0)], 2045.0, 2000.0) == (True, "")
+
+    # Huge tail (> 60 s) still fails.
+    ok, _ = audiomap.gates([(0.0, 2000.0, 0.0)], 2065.0, 2000.0)
+    assert not ok
+
+    # Unexplained interior gap (f_gap - c_gap > 1.0) still fails even with a tail.
+    ok, reason = audiomap.gates([(0.0, 100.0, 0.0), (105.0, 205.0, 100.0)], 209.0, 200.0)
+    assert not ok and "duration" in reason.lower()
+
+
+def test_build_trailing_tail_with_and_without_cut(monkeypatch, tmp_path):
+    copy = str(tmp_path / "copy.ts")
+    final = str(tmp_path / "final.ts")
+    open(copy, "wb").write(b"a")
+    open(final, "wb").write(b"b")
+    monkeypatch.setattr(audiomap, "pick_streams", lambda *_: (0, 0))
+    monkeypatch.setattr(audiomap, "fingerprint", lambda *_: np.zeros(0, dtype=np.uint32))
+    monkeypatch.setattr(audiomap, "anchors", lambda *_: [])
+
+    # No cut, 5 s trailing tail on final (120 s copy -> 125 s final).
+    monkeypatch.setattr(audiomap, "segments_from", lambda *_: [(0.0, 120.0, 0.0)])
+    monkeypatch.setattr(audiomap, "refine", lambda segs, *_: segs)
+    monkeypatch.setattr(audiomap, "_duration", lambda p: 125.0 if p == final else 120.0)
+    amap1 = audiomap.build(copy, final)
+    assert amap1.trusted, amap1.reason
+
+    # 10 s cut plus 6 s trailing tail on final (200 s copy -> 196 s final).
+    monkeypatch.setattr(audiomap, "segments_from", lambda *_: [(0.0, 50.0, 0.0), (50.0, 190.0, 60.0)])
+    monkeypatch.setattr(audiomap, "_duration", lambda p: 196.0 if p == final else 200.0)
+    amap2 = audiomap.build(copy, final)
+    assert amap2.trusted, amap2.reason
+
+
+@_needs_tools
+def test_trailing_tail_on_final_builds_trusted_map(tmp_path):
+    import subprocess
+    copy = str(tmp_path / "copy.ts")
+    extra = str(tmp_path / "extra.ts")
+    final_nocut = str(tmp_path / "final_nocut.ts")
+    final_cut = str(tmp_path / "final_cut.ts")
+    cut_only = str(tmp_path / "cut_only.ts")
+
+    # 150 s copy + 5 s trailing audio appended onto final (re-encoded so same_prefix is False).
+    teststreams.program(copy, 150, seed=61)
+    teststreams.program(extra, 5, seed=62)
+
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", copy, "-i", extra,
+         "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
+         "-map", "[v]", "-map", "[a]",
+         "-c:v", "mpeg2video", "-q:v", "6", "-c:a", "ac3", "-b:a", "128k",
+         "-f", "mpegts", final_nocut],
+        check=True,
+    )
+    amap_nocut = audiomap.build(copy, final_nocut)
+    assert amap_nocut.trusted, amap_nocut.reason
+
+    # Same with an interior commercial cut (40..50 s) plus 5 s trailing tail.
+    teststreams.cut(copy, cut_only, [(40, 50)])
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", cut_only, "-i", extra,
+         "-filter_complex", "[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]",
+         "-map", "[v]", "-map", "[a]",
+         "-c:v", "mpeg2video", "-q:v", "6", "-c:a", "ac3", "-b:a", "128k",
+         "-f", "mpegts", final_cut],
+        check=True,
+    )
+    amap_cut = audiomap.build(copy, final_cut)
+    assert amap_cut.trusted, amap_cut.reason
+    assert len(amap_cut.segments) == 2

@@ -50,6 +50,17 @@ def is_starting(exc: BaseException) -> bool:
     return False
 
 
+def library_key(rk) -> str | None:
+    """Return a real Plex library ratingKey, or None for EPG keys."""
+    s = str(rk or "").strip()
+    if not s:
+        return None
+    low = s.lower()
+    if "://" in low or "%3a" in low:
+        return None
+    return s
+
+
 class Plex:
     def __init__(self, base_url: str, token: str, timeout=None):
         if not base_url:
