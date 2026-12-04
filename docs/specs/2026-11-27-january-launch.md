@@ -47,6 +47,7 @@ Facts the owner confirmed on 2026-11-27, so later specs build on them:
    recordings, finished or in progress, from a CouchElephant copy, and moves
    the player to Plex's final file at the same place, with commercial removal
    mapped by matching sound. Quiet unless something goes wrong.
+   **Done:** 1.5.55 (`2026-11-29-plex-recordings.md`).
 5. **Multiview** (Feature 3) on Apple TV and iPad.
 6. **Windows and Mac client apps**, signed, full screen, used like the Apple TV
    app.

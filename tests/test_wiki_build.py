@@ -338,9 +338,8 @@ def test_site_says_the_plain_statement_once():
     assert " ".join(site.split()).count(STATEMENT) == 1
 
 
-# ---- Pending wiki pages: Plex recordings in CouchElephant ----
+# ---- The real wiki: Plex recordings in CouchElephant ----
 ROOT = Path(__file__).resolve().parents[1]
-PENDING_WIKI = ROOT / "docs" / "wiki-pending"
 
 
 def _plexrec_setting_labels() -> list[str]:
@@ -380,26 +379,21 @@ def _plexrec_notice_phrases() -> list[str]:
     return titles + mode2_titles + detail_parts
 
 
-def test_pending_plex_recordings_wiki_page_builds_and_covers_settings_and_notices(tmp_path):
-    page_path = PENDING_WIKI / "Plex-recordings-in-CouchElephant.md"
+@real_wiki
+def test_plex_recordings_wiki_page_builds_and_covers_settings_and_notices(tmp_path):
+    name = "Plex-recordings-in-CouchElephant"
+    page_path = WIKI_DIR / f"{name}.md"
     assert page_path.is_file(), f"Missing {page_path}"
-    text = page_path.read_text(encoding="utf-8")
+    assert f"|{name}]]" in wiki_text("_Sidebar") or f"[[{name}]]" in wiki_text("_Sidebar")
 
-    # Builds cleanly through scripts/wiki_build.py.
-    wiki = tmp_path / "wiki"
-    wiki.mkdir()
-    make_wiki(wiki, {
-        **BASE,
-        "_Sidebar.md": "- [[Home]]\n- [[Plex recordings in CouchElephant|Plex-recordings-in-CouchElephant]]\n",
-        "Plex-recordings-in-CouchElephant.md": text,
-    })
-    warns = wb.prepare(wiki, tmp_path / "work")
+    warns = wb.prepare(WIKI_DIR, tmp_path / "work")
     assert warns == []
-    page = next(p for p in wb.read_pages(wiki) if p.name == "Plex-recordings-in-CouchElephant")
+    page = next(p for p in wb.read_pages(WIKI_DIR) if p.name == name)
     assert (tmp_path / "work" / "docs" / page.out).is_file()
     assert f": {page.out}" in (tmp_path / "work" / "mkdocs.yml").read_text(encoding="utf-8")
 
     # Every setting label from _settings.html appears word for word.
+    text = page_path.read_text(encoding="utf-8")
     labels = _plexrec_setting_labels()
     assert len(labels) == 7
     norm_text = " ".join(text.split())
@@ -409,29 +403,3 @@ def test_pending_plex_recordings_wiki_page_builds_and_covers_settings_and_notice
     # Every notice title and detail sentence from app/plexrec/notices.py + Mode 2 notice appears.
     for phrase in _plexrec_notice_phrases():
         assert phrase in norm_text, f"Missing notice phrase: {phrase!r}"
-
-
-def test_pending_plex_recordings_updates_doc_exists():
-    updates_path = PENDING_WIKI / "plex-recordings-updates.md"
-    assert updates_path.is_file(), f"Missing {updates_path}"
-    text = updates_path.read_text(encoding="utf-8")
-    assert "Plex-recordings-in-CouchElephant" in text
-    for target in ("Connect-to-Plex.md", "Record-your-teams.md", "Notices-and-alerts.md",
-                   "The-apps.md", "Troubleshooting.md", "_Sidebar.md", "Changelog.md"):
-        assert target in text, f"Missing target wiki file in updates: {target}"
-
-
-def test_pending_wiki_has_no_em_dash_emoji_or_real_addresses():
-    assert PENDING_WIKI.is_dir(), f"Missing {PENDING_WIKI}"
-    for f in sorted(PENDING_WIKI.glob("*.md")):
-        text = f.read_text(encoding="utf-8")
-        assert "\u2014" not in text, f.name
-        assert not EMOJI.search(text), f.name
-        for m in IPV4.finditer(text):
-            parts = [int(x) for x in m.groups()]
-            assert parts[0] in (10, 127, 192) or parts[:2] == [172, 16], (f.name, m.group(0))
-        for m in URL.finditer(text):
-            host = m.group(1).rstrip(".")
-            if IPV4.fullmatch(host):
-                continue
-            assert host.endswith(OK_HOSTS) or host.endswith(".example.com"), (f.name, host)

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.55 - 2026-12-04
+
+### Added
+
+- **Play Plex DVR recordings in CouchElephant (optional).** In Plex houses
+  where Plex makes the recordings, CouchElephant lists and plays finished and
+  in-progress Plex recordings through a temporary read-only copy, switches
+  smoothly to Plex's saved file (mapping timestamps by sound if Plex removes
+  commercials), supports ad skipping and position sync, and never writes or
+  deletes files inside a Plex folder. Includes 7 settings under Settings,
+  Recording, Plex recordings and clear notices.
+
+### Fixed
+
+- **Recording card posters.** Recording cards on Home and Library now always
+  load posters through CouchElephant's same-origin art proxy so browser Content
+  Security Policy never blanks external artwork.
+
 ## 1.5.54 - 2026-12-02
 
 ### Changed
