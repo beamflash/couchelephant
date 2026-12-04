@@ -67,6 +67,8 @@ class PlexDvr:
         }
         self._src[grab_id] = source
         self._pos[grab_id] = 0
+        self._grown: dict[str, float] = getattr(self, "_grown", {})
+        self._grown[grab_id] = 0.0
         self._seconds[grab_id] = seconds
         return path
 
@@ -76,12 +78,18 @@ class PlexDvr:
         src = self._src.get(grab_id)
         if src:
             total = os.path.getsize(src)
-            want = int(total * seconds / self._seconds[grab_id])
+            self._grown = getattr(self, "_grown", {})
+            self._grown[grab_id] = self._grown.get(grab_id, 0.0) + float(seconds)
+            if self._grown[grab_id] >= self._seconds[grab_id]:
+                target = total
+            else:
+                target = int(total * self._grown[grab_id] / self._seconds[grab_id])
             start = self._pos[grab_id]
             with open(src, "rb") as f:
                 f.seek(start)
-                data = f.read(max(0, min(want, total - start)))
-            data = data[:len(data) // TS * TS]
+                data = f.read(max(0, min(target - start, total - start)))
+            if start + len(data) < total:
+                data = data[:len(data) // TS * TS]
         else:
             # Null packets: a valid transport stream that carries nothing.
             n = max(1, int(seconds * 50))
