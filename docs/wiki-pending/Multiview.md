@@ -1,8 +1,9 @@
 # Multiview
 
-Watch up to 4 live channels at once on an Apple TV or an iPad, each on its
-own tuner. The channel with the focus has the sound. It is part of the apps
-(see [[The apps|The-apps]]); the server needs nothing turned on for it.
+Watch up to 9 live channels at once on a newer Apple TV (up to 4 on older Apple
+TVs and iPads), each on its own tuner. The channel with the focus has the sound.
+It is part of the apps (see [[The apps|The-apps]]); the server needs nothing
+turned on for it.
 
 ## Start it
 
@@ -39,9 +40,10 @@ channel says what it costs:
 | 2 | two halves side by side, with **Add a channel** under them |
 | 3 | a 2x2 grid, the empty corner is **Add a channel** |
 | 4 | a 2x2 grid |
+| 5 to 9 | a 3x3 grid, empty cells are **Add a channel** up to the cap |
 
 At the most this device plays, the line under the grid says
-**Most this device plays: 4**.
+**Most this device plays: 4** (or **9** on Apple TV 4K 3rd gen and newer).
 
 ## Controls
 
@@ -71,19 +73,20 @@ shows them.
 
 Each channel on screen uses one tuner. Two tiles of the same channel share
 one, and a channel being recorded joins the recording. Small tiles ask the
-server for a smaller picture (720 lines for 2 tiles, 540 for 3 or 4), which
-costs the server less work and uses no extra tuner. A tile made full screen
-switches to full size after 3 seconds.
+server for a smaller picture (720 lines for 2 tiles, 540 for 3 or 4, 360 for 5
+to 9), which costs the server less work and uses no extra tuner. A tile made
+full screen switches to full size after 3 seconds.
 
 A recording always comes first. If a recording needs a tuner a tile holds,
 that tile ends with **Ended: a recording of Chiefs at Bills needed this tuner.**
 and its place becomes **Add a channel**.
 
-## Why 4 at most
+## Why 4 or 9 at most
 
 Each tile is a video the device decodes. Apple does not say how many an Apple
-TV or iPad can play at once, so multiview stops at 4 until real devices have
-been measured with more. A later version may allow more on models that pass.
+TV or iPad can play at once. Apple TV 4K (3rd generation, `AppleTV14,1`) and
+newer passed 9-tile testing and allow up to 9. Older Apple TVs and iPads stay
+at 4 until real devices have been measured with more.
 
 ## What the messages mean
 

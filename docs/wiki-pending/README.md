@@ -7,8 +7,9 @@ delete this folder.
 - `_Sidebar.md`: add `- [[Multiview]]` under `- [[The apps|The-apps]]`.
 - `The-apps.md`: under the list of what the apps do, add:
 
-  > On Apple TV and iPad, **multiview** plays up to 4 live channels at once,
-  > each on its own tuner. See [[Multiview]].
+  > On Apple TV and iPad, **multiview** plays up to 9 live channels at once
+  > (up to 4 on older Apple TVs and iPads), each on its own tuner. See
+  > [[Multiview]].
 
 - `Troubleshooting.md`: add a section:
 
