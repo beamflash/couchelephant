@@ -125,7 +125,10 @@ def clean_db(plex_url):
     # first time somebody added one. Turning the constraints off for the
     # duration says what is meant: start from nothing.
     conn.executescript("PRAGMA foreign_keys=OFF")
-    for table in _tables(conn):
+    fts = _fts_tables(conn)
+    for table in fts:
+        conn.execute(f"INSERT INTO {table}({table}) VALUES('delete-all')")
+    for table in _tables(conn, fts):
         conn.execute(f"DELETE FROM {table}")
     conn.commit()
     conn.executescript("PRAGMA foreign_keys=ON")
@@ -154,10 +157,27 @@ def clean_db(plex_url):
     yield
 
 
-def _tables(conn):
-    return [r[0] for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' "
-        "AND name NOT LIKE 'sqlite_%'")]
+def _fts_tables(conn):
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND sql LIKE '%USING fts5%'"
+        )
+    ]
+
+
+def _tables(conn, fts_tables=()):
+    shadow_prefixes = tuple(f"{t}_" for t in fts_tables)
+    fts_set = set(fts_tables)
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%'"
+        )
+        if r[0] not in fts_set and not r[0].startswith(shadow_prefixes)
+    ]
 
 
 @pytest.fixture(scope="session")
