@@ -392,6 +392,25 @@ def test_guide_jump_exact_shorthand_hidden_404_and_filter_cleared(client):
         assert resp.status_code == 404
         assert resp.json() == {"ok": False, "error": f"Channel {bad} is not in the guide."}
 
+    # Secondary channel exclude clears filter so Jump still lands on the target channel
+    j3 = client.get(
+        "/api/tv/guide/jump",
+        params={"vcn": "1002", "source": "all", "x": "channel:1002", "start": now, "limit": 5},
+    )
+    assert j3.status_code == 200
+    d3 = j3.json()
+    assert d3["target_vcn"] == "1002"
+    assert d3["filter_cleared"] is True
+    assert any(c["channel"]["number"] == "1002" for c in d3["window"]["channels"])
+
+    # Invalid source names never grow the metadata cache
+    from app.guides import query as guide_query
+
+    guide_query.clear_meta_cache()
+    assert client.get("/api/tv/guide/meta", params={"source": "bogus_1"}).status_code == 200
+    assert client.get("/api/tv/guide/meta", params={"source": "bogus_2"}).status_code == 200
+    assert not guide_query._META_CACHE
+
 
 def test_guide_jump_window_centers_target_with_before_rows(client):
     now = int(time.time()) // 3600 * 3600
