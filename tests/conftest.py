@@ -111,6 +111,10 @@ def clean_db(plex_url):
     recorder.shutdown()
     adskip.shutdown()
     plexrec.shutdown()
+    from app.guides import index as guide_index
+    from app.guides import query as guide_query
+    guide_query.clear_meta_cache()
+    guide_index.bump_meta_version()
     tunerbox.reset_cache()
     # Nothing is remembered between asks, so a test that changes what a box
     # says sees it at once.

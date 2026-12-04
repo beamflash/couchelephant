@@ -73,4 +73,4 @@ def test_a_meaningless_token_is_ignored_not_fatal():
 def test_facets_group_into_sections():
     _seed()
     titles = [s["title"] for s in filters.facets()]
-    assert titles == ["Kind", "Channels", "Genres", "Teams"]
+    assert titles == ["Kind", "Genres", "Teams"]

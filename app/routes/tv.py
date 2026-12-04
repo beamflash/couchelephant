@@ -52,6 +52,7 @@ from .. import (
 )
 from ..guides import HIDDEN_OFF, SHOWN, no_guide, plex_set_up, shown_ch
 from ..guides import index as guide_index
+from ..guides import query as guide_query
 from . import guide as guide_routes
 from . import passes as pass_routes
 from . import record
@@ -910,14 +911,114 @@ def _booked_slots(now):
     return out
 
 
-@router.get("/api/tv/guide")
-def tv_guide(request: Request, hours: int = GUIDE_HOURS, tab: str = ""):
-    """The grid: every channel, and what is on it from now for a day.
+_PAGED_GUIDE_PARAMS = (
+    "paged",
+    "limit",
+    "cursor",
+    "anchor",
+    "vcns",
+    "source",
+    "category",
+    "category_kind",
+    "favorites",
+)
 
-    One answer, not pages. A day of guide for a household's channels is a few
-    hundred kilobytes, and a television that has it all can scroll without
-    waiting.
-    """
+
+@router.get("/api/tv/guide/meta")
+def tv_guide_meta(source: str = "all"):
+    """Available guide sources, curated genres, IPTV groups, and time bounds."""
+    return guide_query.guide_meta(source=source)
+
+
+@router.get("/api/tv/guide/groups")
+def tv_guide_groups(source: str = "all", q: str = "", limit: int = 100):
+    """Searchable IPTV group list for large playlists."""
+    return guide_query.guide_groups(source=source, q=q, limit=limit)
+
+
+@router.get("/api/tv/guide/jump")
+def tv_guide_jump(
+    request: Request,
+    vcn: str = "",
+    source: str = "all",
+    category: str = "all",
+    category_kind: str = "",
+    favorites: int = 0,
+    start: int | None = None,
+    hours: int = 6,
+    limit: int = 60,
+    f: str = "",
+    x: str = "",
+):
+    """Resolve a channel number and return a guide window centered on it."""
+    status, payload = guide_query.guide_jump(
+        vcn,
+        base_url=_base(request),
+        source=source,
+        category=category,
+        category_kind=category_kind,
+        favorites=favorites,
+        start=start,
+        hours=hours,
+        limit=limit,
+        f=f,
+        x=x,
+        unwatchable=_unwatchable(),
+    )
+    if status != 200:
+        return JSONResponse(payload, status_code=status)
+    return payload
+
+
+@router.get("/api/tv/guide")
+def tv_guide(
+    request: Request,
+    hours: int = GUIDE_HOURS,
+    tab: str = "",
+    paged: int = 0,
+    limit: int = 60,
+    cursor: str = "",
+    direction: str = "after",
+    anchor: str = "",
+    vcns: str = "",
+    start: int | None = None,
+    source: str = "all",
+    category: str = "all",
+    category_kind: str = "",
+    favorites: int = 0,
+    f: str = "",
+    x: str = "",
+):
+    """The grid: keyset-paginated when pagination/filter params are passed,
+    else legacy unpaged window capped at 500 channels."""
+    qp = request.query_params
+    is_paged = paged == 1 or any(
+        k in qp for k in _PAGED_GUIDE_PARAMS if k != "paged"
+    )
+    if is_paged:
+        page_hours = int(qp["hours"]) if "hours" in qp else 6
+        try:
+            return guide_query.guide_page(
+                base_url=_base(request),
+                limit=limit,
+                cursor=cursor,
+                direction=direction,
+                anchor=anchor,
+                vcns=vcns,
+                start=start,
+                hours=page_hours,
+                source=source,
+                category=category,
+                category_kind=category_kind,
+                favorites=favorites,
+                f=f,
+                x=x,
+                tab=tab,
+                unwatchable=_unwatchable(),
+            )
+        except ValueError as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+
     now = int(time.time())
     until = now + max(1, min(48, hours)) * 3600
     # A tab is a named filter: favorites, news or sports. Empty means all.
@@ -925,19 +1026,41 @@ def tv_guide(request: Request, hours: int = GUIDE_HOURS, tab: str = ""):
     stars = guide_routes.favorite_vcns()
     skip = _unwatchable()
     booked = _booked_slots(now)
-    chans = db.query("SELECT vcn, call_sign, title, logo_path, guide_channel_id, guide_link_by, made_by "
-                     "FROM channels WHERE " + shown_ch("channels."))
-    rows = db.query(
-        """SELECT a.id, a.channel_vcn, a.begins_at, a.ends_at, a.premiere,
-                  COALESCE(a.drm, 0) AS drm, p.title, p.grandparent_title, p.section
-           FROM airings a JOIN programs p ON p.guid = a.program_guid
-           WHERE a.ends_at > ? AND a.begins_at < ? AND """ + SHOWN + " " + " ".join(tabfrags) + """
-           ORDER BY a.begins_at""", (now, until, *tabargs))
+    tab_low = (tab or "").strip().lower()
+    fav_clause = (
+        "AND vcn IN (SELECT vcn FROM favorite_channels) "
+        if tab_low == "favorites"
+        else ""
+    )
+    chans = db.query(
+        "SELECT vcn, call_sign, title, logo_path, custom_logo, guide_channel_id, "
+        "guide_link_by, made_by, source_kind, is_favorite, vcn_major, vcn_minor "
+        "FROM channels WHERE "
+        + shown_ch("channels.")
+        + " "
+        + fav_clause
+        + "ORDER BY is_favorite DESC, (source_kind = 'antenna') DESC, "
+        "vcn_major, vcn_minor, vcn LIMIT 500"
+    )
     by = {}
-    for r in rows:
-        by.setdefault(r["channel_vcn"], []).append(r)
+    if chans:
+        chan_vcns = [c["vcn"] for c in chans]
+        marks = ",".join("?" for _ in chan_vcns)
+        rows = db.query(
+            f"""SELECT a.id, a.channel_vcn, a.begins_at, a.ends_at, a.premiere,
+                       COALESCE(a.drm, 0) AS drm, p.title, p.grandparent_title, p.section
+                FROM airings a JOIN programs p ON p.guid = a.program_guid
+                WHERE a.channel_vcn IN ({marks}) AND a.ends_at > ? AND a.begins_at < ?
+                  AND {SHOWN} {' '.join(tabfrags)}
+                ORDER BY a.begins_at""",
+            (*chan_vcns, now, until, *tabargs),
+        )
+        for r in rows:
+            by.setdefault(r["channel_vcn"], []).append(r)
+
+    base = _base(request)
     out = []
-    for c in sorted(chans, key=lambda c: _vcn_key(c["vcn"])):
+    for c in chans:
         mine, last_end = [], 0
         for r in by.get(c["vcn"], []):
             if r["begins_at"] < last_end:
@@ -956,9 +1079,18 @@ def tv_guide(request: Request, hours: int = GUIDE_HOURS, tab: str = ""):
         # records by time, so it stays in the grid. A tab narrows by what is
         # on, which it has none of.
         if mine or (bare and not tabfrags):
-            out.append({"channel": _channel(request, c["vcn"], c["title"] or c["call_sign"]),
-                        "watchable": c["vcn"] not in skip, "no_guide": bare,
-                        "favorite": c["vcn"] in stars, "programs": mine})
+            has_logo = bool((c["logo_path"] or "").strip() or (c["custom_logo"] or "").strip())
+            out.append({
+                "channel": {
+                    "number": c["vcn"],
+                    "name": c["title"] or c["call_sign"] or f"Channel {c['vcn']}",
+                    "logo": f"{base}/logo/{c['vcn']}" if has_logo else "",
+                },
+                "watchable": c["vcn"] not in skip,
+                "no_guide": bare,
+                "favorite": c["vcn"] in stars,
+                "programs": mine,
+            })
     return {"ok": True, "now": now, "start": now, "end": until, "channels": out}
 
 

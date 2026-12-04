@@ -5,13 +5,14 @@ anything drawn from the data. They arrive as two comma-separated lists,
 include and exclude, and exclude always wins.
 """
 from . import db
-from .guides import HIDDEN_OFF, SHOWN, dead_ch, shown_ch
+from .guides import HIDDEN_OFF, SHOWN
 
-# A program counts only while some showing of it is on a channel not hidden.
-ON_SHOWN_CHANNEL = ("EXISTS (SELECT 1 FROM airings a WHERE a.program_guid = p.guid AND "
-                    "(a.channel_vcn IS NULL OR a.channel_vcn NOT IN "
-                    "(SELECT channels.vcn FROM channels WHERE COALESCE(channels.hidden, 0) = 1 OR "
-                    + dead_ch("channels.") + ")))")
+# A program counts only while some showing of it is on a shown channel.
+ON_SHOWN_CHANNEL = (
+    "EXISTS (SELECT 1 FROM airings a WHERE a.program_guid = p.guid AND "
+    "(a.channel_vcn IS NULL OR EXISTS ("
+    "SELECT 1 FROM channels c WHERE c.vcn = a.channel_vcn AND c.shown = 1)))"
+)
 
 FLAGS = [
     ("live", "Live broadcast", "a.premiere = 1"),
@@ -85,28 +86,6 @@ def parse(value: str | None) -> list[str]:
 
 def facets() -> list[dict]:
     """Everything the filter panel offers, with counts, grouped into sections."""
-    def rows(sql, prefix=None):
-        out = []
-        for r in db.query(sql):
-            ident = r["id"]
-            out.append({"id": f"{prefix}:{ident}" if prefix else ident,
-                        "name": r["name"], "count": r["n"]})
-        return out
-
-    channels = rows(
-        """SELECT c.vcn AS id, COALESCE(NULLIF(c.call_sign,''), c.vcn) AS name,
-                  COUNT(a.id) AS n
-           FROM channels c LEFT JOIN airings a ON a.channel_vcn = c.vcn
-                AND a.program_guid IN (SELECT p.guid FROM programs p WHERE """ + HIDDEN_OFF + """)
-           WHERE """ + shown_ch("c.") + """
-           GROUP BY c.vcn HAVING n > 0 ORDER BY CAST(c.vcn AS REAL)""", "channel")
-    logos = {r["vcn"]: bool(r["logo_path"]) for r in db.query(
-        "SELECT vcn, logo_path FROM channels")}
-    for c in channels:
-        vcn = c["id"].split(":", 1)[1]
-        c["logo"] = logos.get(vcn, False)
-        c["name"] = f"{vcn} {c['name']}".strip()
-
     # Genres and teams live in JSON columns, and SQLite can read them. This was
     # a pass over every program parsing both blobs in Python, which is two
     # decodes per row for a pair of counters.
@@ -138,7 +117,6 @@ def facets() -> list[dict]:
 
     return [
         {"title": "Kind", "rows": flags},
-        {"title": "Channels", "rows": channels},
         {"title": "Genres", "rows": sorted(
             [{"id": f"genre:{g}", "name": g, "count": n} for g, n in gc.items()],
             key=lambda r: r["name"].lower())},
