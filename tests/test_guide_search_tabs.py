@@ -154,15 +154,16 @@ def test_the_grid_takes_a_tab(client):
     assert len(grid("")[0]) == 3
 
 
-def test_the_web_guide_has_the_four_tabs_and_an_empty_favorites_message(client):
+def test_the_web_guide_has_the_filter_bar_and_favorites_filter(client):
     _seed()
     page = client.get("/guide").text
-    for name in ("All", "Favorites", "News", "Sports"):
-        assert f">{name}<" in page
-    empty = client.get("/guide", params={"tab": "favorites"}).text
-    assert "Star a channel" in empty
+    for attr in ('id="g-filterbar"', 'id="g-source"', 'id="g-category"',
+                 'id="g-favorites"', 'id="g-jump"'):
+        assert attr in page
+    assert client.get("/api/tv/guide", params={"favorites": 1}).json()["channels"] == []
     client.post("/api/tv/favorites/add", data={"vcn": "9.1"})
-    assert "Star a channel" not in client.get("/guide", params={"tab": "favorites"}).text
+    favs = client.get("/api/tv/guide", params={"favorites": 1}).json()["channels"]
+    assert [c["channel"]["number"] for c in favs] == ["9.1"]
 
 
 def test_the_web_search_respects_the_tab(client):
@@ -282,11 +283,14 @@ def test_search_and_the_apps_take_the_tab_too(client):
     assert d["airings"] and all(a["title"] == "Evening News" for a in d["airings"])
 
 
-def test_the_tab_links_keep_the_day_and_the_filters(client):
+def test_the_filter_bar_keeps_the_day_and_the_filters(client):
     _seed()
     page = client.get("/guide", params={"day": "2026-11-27", "f": "hd", "x": "drm"}).text
-    link = page.split('id="tab-news"')[0].rsplit("<a ", 1)[1]
-    assert "day=2026-11-27" in link and "f=hd" in link and "x=drm" in link and "tab=news" in link
+    assert 'id="g-filterbar"' in page
+    assert 'data-day="2026-11-27"' in page
+    assert 'name="day" value="2026-11-27"' in page
+    assert 'id="f_inc" value="hd"' in page
+    assert 'id="f_exc" value="drm"' in page
 
 
 def test_search_matches_a_channel_name_through_the_channel_list_first(client):
@@ -347,8 +351,8 @@ def test_a_tab_leaves_out_a_channel_whose_only_match_is_days_away(client):
     assert got == ["2.1", "5.1", "7.1"]
 
 
-def test_the_tab_links_keep_the_channel(client):
+def test_the_guide_keeps_the_channel(client):
     _seed()
     page = client.get("/guide", params={"channel": "4.1"}).text
-    assert "tab=news&amp;channel=4.1" in page or "channel=4.1&amp;tab=news" in page \
-        or "tab=news&channel=4.1" in page
+    assert 'data-channel="4.1"' in page
+    assert "channel=4.1" in page

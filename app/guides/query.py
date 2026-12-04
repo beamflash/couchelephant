@@ -616,6 +616,7 @@ def _hydrate_page_channels(
                 "ends_at": r["ends_at"],
                 "live": bool(r["premiere"]),
                 "sport": sport,
+                "drm": bool(r["drm"]),
                 "recording": booked.get((vcn, r["begins_at"])),
                 "recordable": not r["drm"] and vcn not in unwatchable,
             }

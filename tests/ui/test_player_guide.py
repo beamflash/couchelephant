@@ -46,8 +46,10 @@ def test_down_opens_the_guide_over_live_tv_and_escape_closes_it(live):
     assert live.locator("#tvpguidebox").is_visible()
     grid = _frame(live)
     grid.locator(".gprog").first.wait_for(timeout=15000)
-    # Only the grid: the page's own header and filters are not in the frame.
+    # Compact filter bar + grid: page header and search form stay hidden in overlay.
     assert not grid.locator(".topbar").is_visible()
+    assert grid.locator("#g-filterbar").is_visible()
+    assert not grid.locator("#sb").is_visible()
     assert grid.locator("#nowline.gnow").count() == 1
     grid.locator("body").press("Escape")
     assert not live.locator("#tvpguidebox").is_visible()
@@ -84,3 +86,31 @@ def test_the_guide_is_not_for_a_finished_recording(page):
     assert not page.locator("#tvpguide").is_visible()
     page.keyboard.press("ArrowDown")
     assert not page.locator("#tvpguidebox").is_visible()
+
+
+def test_overlay_filter_bar_is_compact_and_ephemeral(live):
+    saved = json.dumps({"source": "all", "category": "all", "categoryKind": "", "favorites": False})
+    live.evaluate("(v) => localStorage.setItem('ce.guide.filter.v1', v)", saved)
+    live.keyboard.press("ArrowDown")
+    grid = _frame(live)
+    grid.locator(".gprog").first.wait_for(timeout=15000)
+    assert grid.locator("#g-source").is_visible()
+    assert grid.locator("#g-category").is_visible()
+    assert grid.locator("#g-favorites").is_visible()
+    assert grid.locator("#g-jump").is_visible()
+    assert not grid.locator("#sb").is_visible()
+
+    # Toggling Favorites in overlay filters the overlay without touching localStorage.
+    grid.locator("#g-favorites").click()
+    grid.locator("#g-favorites.on").wait_for(timeout=5000)
+    assert live.evaluate("localStorage.getItem('ce.guide.filter.v1')") == saved
+
+    # Escape closes an open Jump popover inside the overlay before closing the overlay itself.
+    grid.locator("#g-jump").click()
+    grid.locator("#g-jump-pop.open").wait_for(timeout=5000)
+    grid.locator("#g-jump-input").press("Escape")
+    assert not grid.locator("#g-jump-pop").is_visible()
+    assert live.locator("#tvpguidebox").is_visible()
+
+    grid.locator("body").press("Escape")
+    assert not live.locator("#tvpguidebox").is_visible()
