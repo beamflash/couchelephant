@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.5.56 - 2026-12-04
+
+### Added
+
+- **Multiview on Apple TV and iPad.** Watch up to 9 live channels at once on
+  Apple TV 4K (3rd generation) and newer (up to 4 on older Apple TVs and iPads),
+  each on its own tuner (or sharing a tuner with an active recording or
+  duplicate tile). Small tiles scale down (720p / 540p / 360p) to save server
+  CPU/GPU work, recordings always take priority over live tiles with clear
+  messages, and Settings adds an optional server limit (**Most live channels at
+  once**).
+
+### Fixed
+
+- Rapid multi-stream starts on an M3U playlist no longer double-count
+  connecting streams against the playlist's stream limit.
+
 ## 1.5.55 - 2026-12-04
 
 ### Added

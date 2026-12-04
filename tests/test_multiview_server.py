@@ -772,3 +772,27 @@ def test_rapid_m3u_starts_do_not_double_count_connecting(client, six, monkeypatc
         gate.set()
         for i in ids:
             recorder.stop_live(i)
+
+
+def test_start_live_does_not_join_in_progress_plex_recording(client, six):
+    """start_live must ignore in-progress recorded_by='plex' rows and open a
+    live CouchElephant session instead of joining Plex's recording."""
+    now = int(time.time())
+    with db.tx() as c:
+        cur = c.execute(
+            """INSERT INTO recordings
+               (uid, kind, state, recorded_by, title, channel_vcn, begins_at, ends_at,
+                starts_at, stops_at, source, created_at, updated_at)
+               VALUES (?, 'recording', 'recording', 'plex', 'Plex Show', '5.1',
+                       ?, ?, ?, ?, 'plex', ?, ?)""",
+            ("plexrec51", now - 60, now + 1800, now - 60, now + 1800, now, now),
+        )
+        plex_id = cur.lastrowid
+    live_id = recorder.start_live("5.1")
+    try:
+        assert live_id != plex_id
+        rec = recorder.get(live_id)
+        assert rec["kind"] == "live"
+        assert rec["recorded_by"] == "couchelephant"
+    finally:
+        recorder.stop_live(live_id)
