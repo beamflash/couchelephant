@@ -60,5 +60,5 @@ jobs:
         # The fake guide is anchored just ahead of now, because the grid draws
         # around the current time and a guide dated 2096 is an empty screen.
         run: |
-          export COUCHELEPHANT_FAKE_ANCHOR=$(( $(date +%s) / 1800 * 1800 + 1800 ))
+          export COUCHELEPHANT_FAKE_ANCHOR=$(( $(date +%s) / 1800 * 1800 + 3600 ))
           pytest tests/ui
