@@ -3,6 +3,7 @@ import json
 import time
 
 from app import db, guides, playlist, purge, sync, tunerbox
+from app.guides import index as guide_index
 from app.guides import sd, xmltv
 from app.guides.index import meta_version
 from tests import fake_xmltv as fx
@@ -411,3 +412,268 @@ def test_tunerbox_and_plex_sync_channels_maintain_materialized_columns_and_fts(t
     ch19 = db.one("SELECT shown, vcn_major, vcn_minor FROM channels WHERE vcn = '19.2'")
     assert (ch19["shown"], ch19["vcn_major"], ch19["vcn_minor"]) == (1, 19, 2)
     assert db.one("SELECT COUNT(*) FROM channels_fts WHERE channels_fts MATCH '\"19.2\"'")[0] == 1
+
+
+def test_guide_source_edit_toggle_updates_channel_genres_and_meta_version(client, no_plex):
+    now = int(time.time())
+    with db.tx() as c:
+        sid = c.execute(
+            "INSERT INTO guide_sources (kind, name, enabled, settings) "
+            "VALUES ('xmltv', 'XML', 1, '{}')"
+        ).lastrowid
+        c.execute(
+            "INSERT INTO channels (vcn, call_sign, title, made_by, shown, vcn_major, vcn_minor) "
+            "VALUES ('4.1', 'WDAF', 'Fox 4', 'tuner', 1, 4, 1)"
+        )
+        c.execute(
+            "INSERT INTO programs (guid, title, genre_mask, source_id) "
+            "VALUES ('p1', 'Sunday Kickoff', 1, ?)",
+            (sid,),
+        )
+        c.execute(
+            "INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, genre_mask) "
+            "VALUES ('a1', 'p1', '4.1', ?, ?, 1)",
+            (now + 600, now + 4200),
+        )
+        guide_index.rebuild_channel_genres(c, now=now)
+
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '4.1'")
+    ] == [1]
+
+    v0 = meta_version()
+    r = client.post(f"/api/guide-sources/{sid}", data={"enabled": "0"})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert meta_version() > v0
+    assert db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '4.1'") == []
+
+    v1 = meta_version()
+    r = client.post(f"/api/guide-sources/{sid}", data={"enabled": "1"})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert meta_version() > v1
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '4.1'")
+    ] == [1]
+
+
+def test_channel_edit_unhide_and_link_update_channel_genres_without_full_rebuilds(
+    client, monkeypatch
+):
+    now = int(time.time())
+    with db.tx() as c:
+        sid = c.execute(
+            "INSERT INTO guide_sources (kind, name, enabled, settings) "
+            "VALUES ('xmltv', 'XML', 1, '{}')"
+        ).lastrowid
+        gid = c.execute(
+            "INSERT INTO guide_channels (source_id, ext_id, name, callsign) "
+            "VALUES (?, 'fox4', 'Fox 4', 'WDAF')",
+            (sid,),
+        ).lastrowid
+        c.execute(
+            "INSERT INTO channels (vcn, call_sign, title, made_by, shown, vcn_major, vcn_minor) VALUES "
+            "('4.1', 'WDAF', 'Fox 4', 'tuner', 1, 4, 1),"
+            "('5.1', 'KCTV', 'CBS 5', 'tuner', 1, 5, 1)"
+        )
+        c.execute(
+            "INSERT INTO programs (guid, title, genre_mask, source_id) VALUES "
+            "('plex://ep/1', 'Plex Game', 1, NULL),"
+            "('xmltv:news', 'Local News', 2, ?),"
+            "('xmltv:comedy', 'Late Laughs', 16, ?)",
+            (sid, sid),
+        )
+        c.execute(
+            "INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, genre_mask) VALUES "
+            "('a_plex', 'plex://ep/1', '4.1', ?, ?, 1),"
+            "('a_xml', 'xmltv:news', '4.1', ?, ?, 2),"
+            "('a_5', 'xmltv:comedy', '5.1', ?, ?, 16)",
+            (
+                now + 600, now + 4200,
+                now + 600, now + 4200,
+                now + 600, now + 4200,
+            ),
+        )
+        guide_index.rebuild_channel_genres(c, now=now)
+
+    assert {
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '4.1'")
+    } == {1, 2}
+
+    def fail_fts(*_a, **_kw):
+        raise AssertionError("rebuild_channels_fts should not be called by channel_edit")
+
+    def fail_full_genres(*_a, **_kw):
+        raise AssertionError("rebuild_channel_genres should not be called by channel_edit")
+
+    monkeypatch.setattr(guide_index, "rebuild_channels_fts", fail_fts)
+    monkeypatch.setattr(guide_index, "rebuild_channel_genres", fail_full_genres)
+
+    r = client.post("/api/channels/4.1", data={"hidden": "1"})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '4.1'") == []
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '5.1'")
+    ] == [16]
+
+    v0 = meta_version()
+    r = client.post("/api/channels/4.1", data={"hidden": "0", "user_number": "40"})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert meta_version() > v0
+    assert {
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '4.1'")
+    } == {1, 2}
+
+    v1 = meta_version()
+    r = client.post("/api/channels/4.1", data={"guide_channel_id": str(gid)})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert meta_version() > v1
+    assert {
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '4.1'")
+    } == {2}
+
+    v2 = meta_version()
+    r = client.post("/api/channels/4.1", data={"guide_channel_id": ""})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert meta_version() > v2
+    assert {
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '4.1'")
+    } == {1, 2}
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = '5.1'")
+    ] == [16]
+
+
+def test_reenabling_playlist_and_group_restores_channel_genres_for_existing_airings(
+    client, tmp_path, no_plex
+):
+    now = int(time.time())
+    m3u = _write_m3u(
+        tmp_path / "genres.m3u",
+        0,
+        groups=[("Sports", 1), ("News", 1)],
+    )
+    with db.tx() as c:
+        pid = c.execute(
+            "INSERT INTO playlists (name, location, enabled) VALUES ('IPTV', ?, 1)",
+            (str(m3u),),
+        ).lastrowid
+    assert playlist.refresh(pid)["ok"]
+
+    rows = {
+        r["group_title"]: r["vcn"]
+        for r in db.query("SELECT group_title, vcn FROM channels WHERE playlist_id = ?", (pid,))
+    }
+    v_sports = rows["Sports"]
+    v_news = rows["News"]
+
+    with db.tx() as c:
+        sid = c.execute(
+            "INSERT INTO guide_sources (kind, name, enabled, settings) "
+            "VALUES ('xmltv', 'XML', 1, '{}')"
+        ).lastrowid
+        c.execute(
+            "INSERT INTO programs (guid, title, genre_mask, source_id) VALUES "
+            "('p_sp', 'Big Game', 1, ?),"
+            "('p_nw', 'World Report', 2, ?)",
+            (sid, sid),
+        )
+        c.execute(
+            "INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, genre_mask) VALUES "
+            "('a_sp', 'p_sp', ?, ?, ?, 1),"
+            "('a_nw', 'p_nw', ?, ?, ?, 2)",
+            (v_sports, now + 600, now + 4200, v_news, now + 600, now + 4200),
+        )
+        guide_index.rebuild_channel_genres(c, now=now)
+
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = ?", (v_sports,))
+    ] == [1]
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = ?", (v_news,))
+    ] == [2]
+
+    # Disable whole playlist -> channel_genres cleared; re-enable -> restored immediately.
+    r = client.post(f"/api/playlists/{pid}", data={"enabled": "0"})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert db.query("SELECT * FROM channel_genres") == []
+
+    r = client.post(f"/api/playlists/{pid}", data={"enabled": "1"})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = ?", (v_sports,))
+    ] == [1]
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = ?", (v_news,))
+    ] == [2]
+
+    # Disable Sports group -> cleared for v_sports only; re-enable -> restored immediately.
+    r = client.post(f"/api/playlists/{pid}/groups", data={"group": "Sports", "enabled": "0"})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = ?", (v_sports,)) == []
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = ?", (v_news,))
+    ] == [2]
+
+    r = client.post(f"/api/playlists/{pid}/groups", data={"group": "Sports", "enabled": "1"})
+    assert r.status_code == 200 and r.json()["ok"]
+    assert [
+        r["genre_bit"] for r in db.query("SELECT genre_bit FROM channel_genres WHERE channel_vcn = ?", (v_sports,))
+    ] == [1]
+
+
+def test_sync_channels_prunes_hidden_and_moves_freed_playlist_channel_genres(no_plex):
+    now = int(time.time())
+    with db.tx() as c:
+        sid = c.execute(
+            "INSERT INTO guide_sources (kind, name, enabled, settings) "
+            "VALUES ('xmltv', 'XML', 1, '{}')"
+        ).lastrowid
+        pid = c.execute(
+            "INSERT INTO playlists (name, location, enabled) VALUES ('IPTV', 'http://x', 1)"
+        ).lastrowid
+        c.execute(
+            "INSERT INTO channels (vcn, call_sign, title, made_by, hidden, shown, vcn_major, vcn_minor) VALUES "
+            "('7.1', 'TUNE', 'Old Tuner', 'tuner', 0, 1, 7, 1),"
+            "('10.1', 'M3U', 'Playlist Ch', 'm3u', 0, 1, 10, 1)"
+        )
+        c.execute(
+            "INSERT INTO playlist_channels (playlist_id, ext_key, name, url, vcn, enabled) "
+            "VALUES (?, 'k10', 'Playlist Ch', 'http://x/10', '10.1', 1)",
+            (pid,),
+        )
+        c.execute(
+            "INSERT INTO programs (guid, title, genre_mask, source_id) VALUES "
+            "('p7', 'Old News', 2, ?),"
+            "('p10', 'M3U Sports', 1, ?)",
+            (sid, sid),
+        )
+        c.execute(
+            "INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, genre_mask) VALUES "
+            "('a7', 'p7', '7.1', ?, ?, 2),"
+            "('a10', 'p10', '10.1', ?, ?, 1)",
+            (now + 600, now + 4200, now + 600, now + 4200),
+        )
+        guide_index.rebuild_channel_genres(c, now=now)
+
+    class FakeDvrPlex:
+        def dvrs(self):
+            return [
+                {
+                    "Device": [
+                        {
+                            "ChannelMapping": [
+                                {"deviceIdentifier": "10.1", "channelKey": "k10"}
+                            ]
+                        }
+                    ]
+                }
+            ]
+
+    assert sync.sync_channels(FakeDvrPlex()) == 1
+    assert db.one("SELECT shown FROM channels WHERE vcn = '7.1'")["shown"] == 0
+    assert db.query("SELECT * FROM channel_genres WHERE channel_vcn = '7.1'") == []
+    assert db.query("SELECT * FROM channel_genres WHERE channel_vcn = '10.1'") == []
+    moved = db.query("SELECT genre_bit, vcn_major, vcn_minor, channel_vcn FROM channel_genres")
+    assert [(r["genre_bit"], r["vcn_major"], r["vcn_minor"], r["channel_vcn"]) for r in moved] == [
+        (1, 1000, 0, "1000")
+    ]

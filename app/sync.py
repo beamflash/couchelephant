@@ -1187,6 +1187,9 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
     plex_vcns = {ch.get("deviceIdentifier") for dvr in dvrs for dev in (dvr.get("Device") or [])
                  for ch in (dev.get("ChannelMapping") or []) if ch.get("deviceIdentifier")}
     with db.tx() as c:
+        was_shown = {
+            r[0] for r in c.execute("SELECT vcn FROM channels WHERE shown = 1")
+        }
         for dvr in dvrs:
             for dev in (dvr.get("Device") or []):
                 for ch in (dev.get("ChannelMapping") or []):
@@ -1212,6 +1215,16 @@ def sync_channels(plex: Plex, dvr_key=None) -> int:
                       "AND identifier IS NULL")
         guide_index.sync_channel_metadata(c)
         guide_index.rebuild_channels_fts(c)
+        c.execute(
+            "DELETE FROM channel_genres WHERE NOT EXISTS ("
+            "SELECT 1 FROM channels ch WHERE ch.vcn = channel_genres.channel_vcn AND ch.shown = 1)"
+        )
+        now_shown = {
+            r[0] for r in c.execute("SELECT vcn FROM channels WHERE shown = 1")
+        }
+        enabled_vcns = [v for v in now_shown if v not in was_shown]
+        if enabled_vcns:
+            guide_index.rebuild_channel_genres_for(c, enabled_vcns)
     for pid in sorted(freed):
         _renumber_playlist(pid)
     guide_index.bump_meta_version()
@@ -1243,9 +1256,13 @@ def _free_playlist_number(c, vcn, plex_vcns) -> set:
         while str(n) in used:
             n += 1
     new = str(n)
+    major, minor = guide_index.parse_vcn(new)
     c.execute("UPDATE channels SET vcn = ? WHERE vcn = ?", (new, vcn))
     c.execute("UPDATE airings SET channel_vcn = ? WHERE channel_vcn = ? "
               "AND program_guid NOT LIKE 'plex://%'", (new, vcn))
+    c.execute("UPDATE OR REPLACE channel_genres SET channel_vcn = ?, "
+              "vcn_major = ?, vcn_minor = ? WHERE channel_vcn = ?",
+              (new, major, minor, vcn))
     c.execute("UPDATE recordings SET channel_vcn = ? WHERE channel_vcn = ?", (new, vcn))
     c.execute("UPDATE favorite_channels SET vcn = ? WHERE vcn = ?", (new, vcn))
     c.execute("UPDATE playlist_channels SET vcn = ?, number_clash = 1 WHERE vcn = ?", (new, vcn))

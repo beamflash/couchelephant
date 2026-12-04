@@ -486,6 +486,9 @@ def _write_channels(playlist_id):
 
     now = int(time.time())
     with db.tx() as c:
+        was_shown = {
+            r[0] for r in c.execute("SELECT vcn FROM channels WHERE shown = 1")
+        }
         rows = c.execute("SELECT * FROM playlist_channels WHERE playlist_id = ? "
                          "AND enabled = 1", (playlist_id,)).fetchall()
         upsert_rows = [
@@ -531,6 +534,12 @@ def _write_channels(playlist_id):
             "DELETE FROM channel_genres WHERE NOT EXISTS ("
             "SELECT 1 FROM channels ch WHERE ch.vcn = channel_genres.channel_vcn AND ch.shown = 1)"
         )
+        now_shown = {
+            r[0] for r in c.execute("SELECT vcn FROM channels WHERE shown = 1")
+        }
+        enabled_vcns = [v for v in now_shown if v not in was_shown]
+        if enabled_vcns:
+            guide_index.rebuild_channel_genres_for(c, enabled_vcns)
         if len(upsert_rows) > 500 or len(stale) > 500:
             c.execute("ANALYZE")
     guide_index.bump_meta_version()

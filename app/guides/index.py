@@ -241,13 +241,15 @@ def sync_channel_metadata(conn, vcns: list[str] | None = None) -> None:
         _sync_channel_chunk(conn, f"WHERE vcn IN ({placeholders})", tuple(chunk))
 
 
-def rebuild_channel_genres(conn, now: int | None = None) -> None:
-    """Rebuild the 24-hour per-channel curated genre lookup table."""
+def _insert_channel_genres(
+    conn,
+    ts: int,
+    horizon_end: int,
+    extra_where: str = "",
+    extra_params: tuple = (),
+) -> None:
     from . import HIDDEN_OFF, MOVED_PLEX
 
-    ts = int(time.time()) if now is None else int(now)
-    horizon_end = ts + 86400
-    conn.execute("DELETE FROM channel_genres")
     conn.execute(
         f"""
         WITH bits(bit) AS (
@@ -268,14 +270,57 @@ def rebuild_channel_genres(conn, now: int | None = None) -> None:
               AND (a.genre_mask != 0 OR p.genre_mask != 0)
               AND {HIDDEN_OFF}
               AND {MOVED_PLEX}
+              {extra_where}
         )
         INSERT OR IGNORE INTO channel_genres (genre_bit, vcn_major, vcn_minor, channel_vcn)
         SELECT DISTINCT b.bit, cm.vcn_major, cm.vcn_minor, cm.vcn
         FROM channel_masks cm
         JOIN bits b ON (cm.mask & b.bit) != 0
         """,
-        (ts, horizon_end),
+        (ts, horizon_end, *extra_params),
     )
+
+
+def rebuild_channel_genres(conn, now: int | None = None) -> None:
+    """Rebuild the 24-hour per-channel curated genre lookup table."""
+    ts = int(time.time()) if now is None else int(now)
+    horizon_end = ts + 86400
+    conn.execute("DELETE FROM channel_genres")
+    _insert_channel_genres(conn, ts, horizon_end)
+
+
+def rebuild_channel_genres_for(
+    conn, vcns: Iterable[str], *, now: int | None = None
+) -> None:
+    """Rebuild 24-hour channel_genres rows only for the specified channel VCNs."""
+    unique_vcns = list(dict.fromkeys(str(v) for v in vcns if v))
+    if not unique_vcns:
+        return
+    ts = int(time.time()) if now is None else int(now)
+    horizon_end = ts + 86400
+    chunk_size = 500
+    for i in range(0, len(unique_vcns), chunk_size):
+        chunk = unique_vcns[i : i + chunk_size]
+        if len(chunk) == 1:
+            vcn = chunk[0]
+            conn.execute("DELETE FROM channel_genres WHERE channel_vcn = ?", (vcn,))
+            _insert_channel_genres(
+                conn, ts, horizon_end, "AND a.channel_vcn = ?", (vcn,)
+            )
+        else:
+            placeholders = ",".join("?" for _ in chunk)
+            chunk_t = tuple(chunk)
+            conn.execute(
+                f"DELETE FROM channel_genres WHERE channel_vcn IN ({placeholders})",
+                chunk_t,
+            )
+            _insert_channel_genres(
+                conn,
+                ts,
+                horizon_end,
+                f"AND a.channel_vcn IN ({placeholders})",
+                chunk_t,
+            )
 
 
 def rebuild_channels_fts(conn) -> None:
