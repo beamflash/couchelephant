@@ -388,6 +388,10 @@ def test_multiview_page_is_in_the_sidebar_and_builds(tmp_path):
     assert (tmp_path / "work" / "docs" / page.out).is_file()
 
 
+@pytest.mark.skipif(
+    not (WIKI_DIR / "Multiview.md").is_file() and not (PENDING / "Multiview.md").is_file(),
+    reason="the wiki clone is not beside this repo",
+)
 def test_multiview_page_says_every_message_word_for_word():
     page = WIKI_DIR / "Multiview.md"
     text = (page if page.is_file() else PENDING / "Multiview.md").read_text(encoding="utf-8")
