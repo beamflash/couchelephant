@@ -27,6 +27,10 @@ readable by whoever inherits it.
 | `app/playlist.py` | M3U playlists as tuners: read the list, number the channels, keep them |
 | `app/streamfeed.py` | Reads a playlist stream and hands the bytes to ffmpeg, so a stream login never shows on a command line |
 | `app/guides/` | **Where the guide comes from.** `__init__.py` runs each guide source on its schedule. `plex.py`, `xmltv.py` and `sd.py` (Schedules Direct, switched off by `SD_ENABLED`) are the kinds. `linking.py` links each tuner channel to a guide channel. `keys.py` names a program by its source |
+| `app/guides/index.py` | Materializes channel filter and VCN sort columns, maintains the 24-hour `channel_genres` bitmask table, and rebuilds `channels_fts` and `programs_fts` |
+| `app/guides/query.py` | Keyset-paginated `GET /api/tv/guide`, filter metadata (`guide_meta`), IPTV group search (`guide_groups`), and channel `guide_jump` queries |
+| `app/guides/search.py` | FTS5 split `Channels \| Programs` search (`search_guide`) and FTS5-backed legacy `search_legacy` |
+| `app/static/js/guide.js` | Web guide controller: persistent Source/Category/Favorites filter bar, 2D sliding window, `# Jump` popover with restore pill, split search, and lazy secondary facets |
 | `app/purge.py` | Removing a guide source or a playlist: what goes, and what it would cost |
 | `app/library.py` | CouchElephant's own library folder, for a house with no Plex |
 | `app/overtime.py` | Sports overtime: keep recording a game that runs long |
@@ -674,3 +678,24 @@ Apple apps). Only the owner can read it.
 - **Consent.** Nothing is sent until someone agrees once
   (`report_consent`). The web dialog shows what a report holds before the
   first send.
+
+## Large guide indexing and sliding window
+
+Large IPTV playlists can carry tens of thousands of channels, so the guide avoids
+full-table scans, `OFFSET` paging, and loading the whole guide into client memory.
+
+- **Materialized indexes.** `app/guides/index.py` maintains precomputed `channels`
+  columns (`source_kind`, `playlist_id`, `group_title`, `active`, `shown`,
+  `is_favorite`, `vcn_major`, `vcn_minor`), curated 11-bit genre masks on
+  `programs` and `airings`, the 24-hour `channel_genres` lookup table, partial
+  browse indexes aligned with each filter path, `channels_fts` (`trigram`), and
+  `programs_fts` (`unicode61 remove_diacritics 2`).
+- **2D bounded sliding window.** Both the web guide (`app/static/js/guide.js`) and
+  the Apple TV and iOS client (`PagedGuideModel`) fetch 60-channel keyset pages
+  in 6-hour time chunks and keep at most 180 channels by 12 hours (two chunks) in
+  memory, evicting the opposite edge as the user scrolls so low-RAM TV hardware
+  stays bounded. Horizontal fetches pass at most 60 `vcns` per request.
+- **Jump and split search.** Jumping to a channel outside the active filter
+  temporarily switches to `All` without overwriting the saved filter and shows a
+  restore pill. Search splits into `Channels` and `Programs` tabs (`scope=filtered`
+  or `all`) while keeping recordings unscoped.

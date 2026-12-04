@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.5.57 - 2026-12-04
+
+### Added
+
+- **Large guide filtering and 2D paging.** The web guide and TV API now scale to
+  100,000 channels using materialized channel sort/filter columns, a 24-hour
+  `channel_genres` lookup table, partial browse indexes, and keyset pagination
+  (`GET /api/tv/guide`, `/api/tv/guide/meta`, `/api/tv/guide/groups`) that keeps
+  at most 180 channels by 12 hours in memory on web, iOS, and Apple TV.
+- **Adaptive Source, Category, and Favorites bar.** Filter the guide by source
+  (`All`, `Antenna`, or a specific M3U playlist), curated genre or searchable
+  IPTV group, and Favorites, with per-device filter persistence and lazy-loaded
+  secondary facets.
+- **Direct channel Jump.** Jump straight to any channel number (`# Jump` or `g`)
+  with `GET /api/tv/guide/jump`. Jumping to a channel outside the active filter
+  temporarily clears filters without losing your saved filter and shows a
+  one-click restore pill.
+- **Split Channels and Programs search.** `GET /api/tv/guide/search` and the web
+  search view separate channel hits (`channels_fts` trigram) from upcoming
+  program airings (`programs_fts` unicode61) and unscoped recordings, with a
+  toggle between filtered and all-channel search.
+- **Compact live TV and multiview overlay bar.** The live player guide overlay
+  uses a compact filter bar with no header chrome or search clutter.
+
 ## 1.5.56 - 2026-12-04
 
 ### Added
