@@ -19,9 +19,10 @@ hidden = [
     "uvicorn.protocols.websockets.wsproto_impl",
     "uvicorn.lifespan.on", "uvicorn.lifespan.off",
     "app.web",
+    "numpy",
 ]
 
-binaries = [(str(tools_bin / n), "bin") for n in ("ffmpeg", "ffprobe", "comskip")]
+binaries = [(str(tools_bin / n), "bin") for n in ("ffmpeg", "ffprobe", "comskip", "fpcalc")]
 missing = [src for src, _ in binaries if not Path(src).is_file()]
 if missing:
     raise SystemExit("missing tools, run fetch_tools.py / build_comskip.sh first: " + ", ".join(missing))

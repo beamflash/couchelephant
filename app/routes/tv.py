@@ -42,6 +42,7 @@ from .. import (
     ondemand,
     passes,
     paths,
+    plexrec,
     ratelimit,
     recart,
     recorder,
@@ -60,6 +61,7 @@ log = logging.getLogger("couchelephant")
 
 _SEGMENT = re.compile(r"seg[0-9]{5}\.ts")
 _AT = re.compile(r"[0-9]{1,6}(\.[0-9]{1,3})?")
+_EPOCH = re.compile(r"[0-9]{1,9}")
 _UID = re.compile(r"^[0-9a-f]{32}$")
 # A pairing code nobody approved is forgotten after this long.
 PAIR_SECONDS = 600
@@ -395,11 +397,12 @@ def _art(program_guid, base=""):
 
 
 def _art_of(request, rec):
-    """The picture for a recording: its own copy first, the guide second, and
-    last a title card, so a tile is never blank."""
-    return (recart.best(rec["art"], rec["thumb"]) or _art(rec["program_guid"], _base(request))
-            or (_art_on_now(rec["channel_vcn"], _base(request)) if rec["kind"] == "live" else "")
-            or recart.art_url(_base(request), rec["uid"]))
+    """The picture for a recording: always our own /api/tv/art/{uid} proxy when
+    it has a uid, so CSP img-src 'self' never blocks external art URLs."""
+    if rec["uid"]:
+        return recart.art_url(_base(request), rec["uid"])
+    return (_art(rec["program_guid"], _base(request))
+            or (_art_on_now(rec["channel_vcn"], _base(request)) if rec["kind"] == "live" else ""))
 
 
 def _art_on_now(vcn, base=""):
@@ -454,7 +457,9 @@ def _sport_show(show) -> bool:
 
 def _plex_file_gone(rec, view) -> bool:
     """In Plex, no whole viewing copy of ours, and no file to make one from."""
-    return (rec["state"] == "in_plex" and not view["complete"]
+    is_plex_in_plex = rec["recorded_by"] == "plex" and rec["state"] == "in_plex"
+    return (rec["state"] == "in_plex"
+            and (is_plex_in_plex or not view["complete"])
             and not ondemand._source(rec))
 
 
@@ -463,14 +468,57 @@ def _on_demand_seconds(rec, view) -> float | None:
     its stream is made on demand (ondemand.py): the length the stream lists
     when that is known, else the length it was recorded for. Nothing is probed
     here, a list of recordings must stay quick."""
-    if rec["state"] != "in_plex" or view["complete"]:
+    is_plex_in_plex = rec["recorded_by"] == "plex" and rec["state"] == "in_plex"
+    if rec["state"] != "in_plex" or (view["complete"] and not is_plex_in_plex):
         return None
     d = ondemand.cached_duration(rec["uid"])
+    if d is None and rec["plex_map"]:
+        try:
+            segs = json.loads(rec["plex_map"]).get("segments") or []
+            if segs:
+                d = float(segs[-1][1])
+        except (ValueError, TypeError, IndexError):
+            pass
     if d is None and rec["started_at"] and rec["ended_at"]:
         d = rec["ended_at"] - rec["started_at"]
     if d is None:
         d = (rec["ends_at"] or 0) - (rec["begins_at"] or 0)
     return float(d) if d and d > 0 else None
+
+
+def _delete_words(rec, by: str) -> dict:
+    """What the red question says, and the second button when there is one.
+    A CouchElephant row keeps the words the pages build themselves."""
+    if by != "plex":
+        return {"delete_confirm": f"Deletes {rec['title'] or 'this recording'} for good.",
+                "delete_in_plex_too": None}
+    also = plexrec.flag("plexrec_delete_in_plex")
+    if rec["state"] == "recording":
+        return {"delete_confirm": "Stops and deletes it in Plex too." if also else
+                "Removes it from CouchElephant. Plex is still recording it.",
+                "delete_in_plex_too": None}
+    if also:
+        return {"delete_confirm": "Deletes it from CouchElephant and from Plex.",
+                "delete_in_plex_too": None}
+    return {"delete_confirm": "Removes it from CouchElephant. Plex still has it.",
+            "delete_in_plex_too": "Delete in Plex too"}
+
+
+def _epoch_str(rec) -> str | None:
+    if not rec:
+        return None
+    epoch = int(rec["source_epoch"] or 0)
+    if (rec["recorded_by"] or "couchelephant") == "plex" or epoch > 0:
+        return str(epoch)
+    return None
+
+
+def _epoch_matches(row, e: str) -> bool:
+    if e == "":
+        return True
+    if not _EPOCH.fullmatch(e) or not row:
+        return False
+    return int(e) == int(row["source_epoch"] or 0)
 
 
 def recording_json(request: Request, rec) -> dict:
@@ -483,15 +531,26 @@ def recording_json(request: Request, rec) -> dict:
     big, small = _names(rec["show_title"], rec["title"], rec["section"] == "sports")
     big = big or "Recording"
     state = rec["state"]
+    by = rec["recorded_by"] or "couchelephant"
+    # A Plex row whose file cannot be read here cannot play, and says why.
+    cannot = by == "plex" and gone
     return {
         "id": rec["id"],
         "kind": rec["kind"],
         "state": state,
         # A live session's size: lines high, or None for the broadcast's own.
         "height": rec["live_height"],
-        "recorded_by": "couchelephant",
+        "recorded_by": by,
+        "locked": cannot,
+        **_delete_words(rec, by),
+        "end_note": ("This recording was deleted in Plex."
+                     if rec["plex_gone"] == "deleted" else
+                     "Plex canceled this recording."
+                     if rec["plex_gone"] == "canceled" else None),
         "title": big, "subtitle": small,
-        "channel": _channel(request, rec["channel_vcn"], rec["channel_title"]),
+        "channel": (_channel(request, rec["channel_vcn"], rec["channel_title"])
+                    if rec["channel_vcn"] or by != "plex"
+                    else {"number": "", "name": rec["channel_title"] or "", "logo": ""}),
         "art": _art_of(request, rec),
         "begins_at": rec["begins_at"], "ends_at": rec["ends_at"],
         "started_at": rec["started_at"], "ended_at": rec["ended_at"],
@@ -502,7 +561,11 @@ def recording_json(request: Request, rec) -> dict:
         "position": round(rec["position"] or 0, 1),
         "playable": (view["segments"] > 0 or state in ("in_plex",)) and not gone,
         # The master playlist, which tells a player the captions are there.
-        "playlist": f"{_base(request)}/hls/{rec['uid']}/master.m3u8",
+        "playlist": (f"{_base(request)}/hls/{rec['uid']}/master.m3u8"
+                     + (f"?e={_epoch_str(rec)}" if _epoch_str(rec) else "")),
+        "cut_playlist": (f"{_base(request)}/hls/{rec['plex_cut_uid']}/master.m3u8?start=0"
+                         if rec["plex_switch_state"] == "held" and rec["plex_cut_uid"] else None),
+        "epoch": rec["source_epoch"] or 0,
         "error": rec["error"] if state == "failed" else None,
         # A finished recording that Plex has not been given yet, and why, and
         # how long until the automatic try. "Retry now" does not wait for it.
@@ -511,8 +574,19 @@ def recording_json(request: Request, rec) -> dict:
                      if state == "finished" and rec["error"] else None),
         # Sports overtime: how long a game ran past its padding, or why it
         # was not followed.
-        "note": ("This recording's file is not in Plex's folder any more."
-                 if gone else rec["ot_note"] if rec["ot_state"] in ("in", "post") else None),
+        "note": ("Can't play here: this recording's file is not in a folder "
+                 "CouchElephant can read." if cannot else
+                 "This recording's file is not in Plex's folder any more."
+                 if gone else
+                 "Plex canceled this"
+                 if rec["plex_gone"] == "canceled" else
+                 "Plex is recording. It plays here when Plex finishes."
+                 if by == "plex" and state == "recording" and rec["plex_copy_state"] == "off" else
+                 "Plex is recording, can't copy: disk full"
+                 if by == "plex" and state == "recording" and rec["plex_copy_state"] == "no_room" else
+                 "Plex is recording"
+                 if by == "plex" and state == "recording" and rec["plex_copy_state"] == "waiting" else
+                 rec["ot_note"] if rec["ot_state"] in ("in", "post") else None),
         # What a list of recordings sorts and filters by.
         "group": rec["show_title"] or rec["title"] or "",
         "category": _category(rec),
@@ -565,15 +639,20 @@ def _plex_now(request, now):
     for g in db.query(
             "SELECT * FROM plex_grabs WHERE begins_at <= ? AND ends_at > ? "
             "ORDER BY begins_at", (now, now)):
+        if db.one("SELECT 1 FROM recordings WHERE plex_grab_id = ? AND recorded_by = 'plex'",
+                  (g["id"],)):
+            continue                    # it has a card of its own
+        if db.one("SELECT 1 FROM plex_hidden WHERE key = ?", (f"grab:{g['id']}",)):
+            continue
         ours = db.one("SELECT 1 FROM recordings WHERE channel_vcn = ? AND begins_at = ? "
-                      "AND kind = 'recording'", (g["channel_vcn"], g["begins_at"]))
+                      "AND kind = 'recording' AND recorded_by = 'couchelephant'", (g["channel_vcn"], g["begins_at"]))
         if ours:
             continue
         ch = db.one("SELECT title FROM channels WHERE vcn = ?", (g["channel_vcn"],))
         big, small = _names(g["parent_title"], g["title"], _sport_show(g["parent_title"]))
         out.append({
             "id": f"plex:{g['id']}", "kind": "recording", "state": "recording",
-            "recorded_by": "plex", "title": big, "subtitle": small,
+            "recorded_by": "plex", "locked": True, "title": big, "subtitle": small,
             "channel": _channel(request, g["channel_vcn"], ch["title"] if ch else ""),
             "art": recart.art_url(_base(request), f"plex-{g['id']}"),
             "begins_at": g["begins_at"], "ends_at": g["ends_at"],
@@ -651,16 +730,23 @@ def live_redirect():
 
 # ---------- the lists ----------
 
+def _mine_unless_plex_shown() -> str:
+    """A clause for a list: Plex's own rows only while they are followed."""
+    return "" if plexrec.on() else "AND recorded_by = 'couchelephant' "
+
+
 @router.get("/api/tv/home")
 def home(request: Request):
     now = int(time.time())
     live = [recording_json(request, r) for r in db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' AND state = 'recording' "
-        "ORDER BY begins_at")]
+        + _mine_unless_plex_shown() + "ORDER BY begins_at")
+        if plexrec.shown(r)]
     recent = [recording_json(request, r) for r in db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
         "AND state IN ('finished', 'moving', 'in_plex', 'failed') "
-        "ORDER BY begins_at DESC LIMIT 40")]
+        + _mine_unless_plex_shown() + "ORDER BY begins_at DESC LIMIT 40")
+        if plexrec.shown(r)]
     note = recorder.why_unavailable()
     return {"ok": True, "now": now,
             "recorder": note is None, "recorder_note": note,
@@ -683,7 +769,7 @@ def recording(request: Request, rec_id: int):
 
 
 @router.get("/api/tv/recordings/{rec_id}/stream")
-def recording_stream(request: Request, rec_id: int):
+def recording_stream(request: Request, rec_id: int, cut: str = ""):
     """The playlist address to play this recording from, asked for when play
     starts. With sign-in on and a paired device it carries a pass (see above),
     so a TV that fetches the stream over AirPlay can open it."""
@@ -691,13 +777,17 @@ def recording_stream(request: Request, rec_id: int):
     if not rec:
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
-    uid = rec["uid"]
-    url = f"{_base(request)}/hls/{uid}/master.m3u8"
+    want_cut = (cut in ("1", "true", "yes")
+                and rec["plex_switch_state"] == "held" and rec["plex_cut_uid"])
+    uid = rec["plex_cut_uid"] if want_cut else rec["uid"]
+    ep = None if want_cut else _epoch_str(rec)
+    suffix = "?start=0" if want_cut else (f"?e={ep}" if ep else "")
+    url = f"{_base(request)}/hls/{uid}/master.m3u8{suffix}"
     if auth.mode() != "none":
         dev = device_for(request)
         if dev and dev["key_hash"]:
             try:
-                url = f"{_base(request)}/hlsk/{stream_pass(dev, uid)}/{uid}/master.m3u8"
+                url = f"{_base(request)}/hlsk/{stream_pass(dev, uid)}/{uid}/master.m3u8{suffix}"
             except StreamSecretError:
                 return JSONResponse({"ok": False, "error":
                                      "AirPlay video is not available: the server cannot "
@@ -767,13 +857,38 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0):
 
 
 @router.post("/api/tv/recordings/{rec_id}/position")
-def position(rec_id: int, seconds: float = Form(...)):
+def position(rec_id: str, seconds: float = Form(...), cut: str = Form(""),
+             uid: str = Form(""), epoch: int = Form(-1)):
     """Where the player is. Also how the app knows somebody is watching, which
-    is what holds a finished recording back from being moved to Plex."""
-    if not recorder.get(rec_id):
+    is what holds a finished recording back from being moved to Plex.
+    Cut-version playback stores no resume position."""
+    if not rec_id.isdigit():
+        if _UID.match(rec_id) and db.one(
+                "SELECT 1 FROM recordings WHERE plex_cut_uid = ?", (rec_id,)):
+            from ..plexrec import tidy
+            tidy.mark_cut_played(rec_id)
+            return {"ok": True}
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
-    recorder.watching(rec_id, seconds)
+    rid = int(rec_id)
+    rec = recorder.get(rid)
+    if not rec:
+        return JSONResponse({"ok": False, "error": "That recording is gone."},
+                            status_code=404)
+    if cut in ("1", "true", "yes") or (uid and uid == rec["plex_cut_uid"]):
+        if rec["plex_cut_uid"]:
+            from ..plexrec import tidy
+            tidy.mark_cut_played(rec["plex_cut_uid"])
+        return {"ok": True}
+    if epoch >= 0:
+        from ..plexrec import switch
+        pending = switch.pending_for(rec, epoch, seconds)
+        mapped = switch.position_in(rec, seconds, epoch)
+        recorder.watching(rid, mapped)
+        if pending is not None:
+            return {"ok": True, "switch": pending}
+        return {"ok": True}
+    recorder.watching(rid, seconds)
     return {"ok": True}
 
 
@@ -789,7 +904,7 @@ def _booked_slots(now):
                       "WHERE status IN ('scheduled', 'inprogress') AND ends_at > ?", (now,)):
         out[(r["channel_vcn"], r["begins_at"])] = "plex"
     for r in db.query("SELECT channel_vcn, begins_at FROM recordings WHERE kind = 'recording' "
-                      "AND state IN ('scheduled', 'recording')"):
+                      "AND recorded_by = 'couchelephant' AND state IN ('scheduled', 'recording')"):
         out[(r["channel_vcn"], r["begins_at"])] = "couchelephant"
     return out
 
@@ -1097,7 +1212,9 @@ def tv_recordings(request: Request):
     upcoming.sort(key=lambda u: u["begins_at"] or 0)
     recorded = [recording_json(request, r) for r in db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
-        "AND state IN ('recording', 'finished', 'moving', 'in_plex')")]
+        "AND state IN ('recording', 'finished', 'moving', 'in_plex') "
+        + _mine_unless_plex_shown().rstrip())
+        if plexrec.shown(r)]
     recorded.sort(key=lambda r: (r["group"].lower(), r["begins_at"] or 0))
     return {"ok": True, "now": now, "can_delete": _may_delete(request),
             "upcoming": upcoming, "recorded": recorded,
@@ -1558,8 +1675,9 @@ async def tv_record_move(airing_id: str = Form(...),
 
 
 @router.post("/api/tv/recordings/{rec_id}/delete")
-def tv_recording_delete(request: Request, rec_id: int):
-    """Delete a recording for good, from here and from Plex."""
+def tv_recording_delete(request: Request, rec_id: int, in_plex: str = Form("")):
+    """Delete a recording for good, from here and from Plex. A Plex
+    recording follows the setting, or `in_plex` ("1" or "0") when sent."""
     if not _may_delete(request):
         return JSONResponse({"ok": False, "error":
                              "This television is not allowed to delete. Turn it on "
@@ -1569,7 +1687,12 @@ def tv_recording_delete(request: Request, rec_id: int):
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
     try:
-        handover.delete(rec)
+        if (rec["recorded_by"] or "couchelephant") == "plex":
+            from ..plexrec import rows as plex_rows
+            asked = in_plex.strip()
+            plex_rows.delete(rec, None if asked == "" else asked == "1")
+        else:
+            handover.delete(rec)
     except handover.HandoverError as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=409)
     return {"ok": True, "message": "Deleted."}
@@ -1686,14 +1809,33 @@ def live_keepalive(rec_id: int, paused: str = Form("")):
 # ---------- the video ----------
 
 @router.get("/hls/{uid}/master.m3u8")
-def master_playlist(uid: str, start: str = "", at: str = ""):
+def master_playlist(uid: str, start: str = "", at: str = "", e: str = ""):
     """One picture and the broadcast's captions, CC1, inside it. Without this
     line Apple's player never offers captions, even though they are there."""
-    if not _UID.match(uid) or not (os.path.exists(recorder.playlist_path(uid))
-                                   or ondemand.use(uid)):
+    od_rec = ondemand.use(uid) if _UID.match(uid) else None
+    if not _UID.match(uid) or not (os.path.exists(recorder.playlist_path(uid)) or od_rec):
         return Response(status_code=404)
-    variant = "index.m3u8" + ("?start=0" if start == "0" else
-                              f"?at={at}" if _AT.fullmatch(at) else "")
+    is_cut = isinstance(od_rec, dict) and od_rec.get("_cut")
+    ep = ""
+    if is_cut:
+        from ..plexrec import tidy
+        tidy.mark_cut_played(uid)
+    else:
+        row = od_rec or db.one("SELECT recorded_by, source_epoch FROM recordings WHERE uid = ?", (uid,))
+        if e != "":
+            if not _epoch_matches(row, e):
+                return Response(status_code=404)
+            ep = e
+        else:
+            ep = _epoch_str(row) or ""
+    params = []
+    if start == "0" or is_cut:
+        params.append("start=0")
+    elif _AT.fullmatch(at):
+        params.append(f"at={at}")
+    if ep:
+        params.append(f"e={ep}")
+    variant = "index.m3u8" + ("?" + "&".join(params) if params else "")
     # No language: CC1 is whatever the station captions in, English on most,
     # French or Spanish on others, and a wrong label is worse than none.
     text = ("#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-INDEPENDENT-SEGMENTS\n"
@@ -1710,18 +1852,30 @@ _TARGET_LINE = re.compile(r"^#EXT-X-TARGETDURATION:([0-9]+)$", re.M)
 
 
 @router.get("/hls/{uid}/index.m3u8")
-def playlist(uid: str, start: str = "", at: str = ""):
+def playlist(uid: str, start: str = "", at: str = "", e: str = ""):
     if not _UID.match(uid):
         return Response(status_code=404)
     rec = ondemand.use(uid)
     if rec:
+        is_cut = isinstance(rec, dict) and rec.get("_cut")
+        if is_cut:
+            from ..plexrec import tidy
+            tidy.mark_cut_played(uid)
+        elif not _epoch_matches(rec, e):
+            return Response(status_code=404)
         # "at" is where a resume begins: the player opens there, and no
         # ffmpeg is wasted on the first seconds it was never going to show.
-        text = ondemand.playlist(rec, start == "0", float(at) if _AT.fullmatch(at) else None)
+        ep = int(e) if (e != "" and not is_cut) else None
+        text = ondemand.playlist(rec, start == "0" or bool(is_cut),
+                                 None if is_cut else (float(at) if _AT.fullmatch(at) else None),
+                                 epoch=ep)
         if text is None:
             return Response(status_code=404)
         return Response(text, media_type="application/vnd.apple.mpegurl",
                         headers={"Cache-Control": "no-store"})
+    row = db.one("SELECT recorded_by, source_epoch FROM recordings WHERE uid = ?", (uid,))
+    if not _epoch_matches(row, e):
+        return Response(status_code=404)
     path = recorder.playlist_path(uid)
     if not os.path.exists(path):
         return Response(status_code=404)
@@ -1742,34 +1896,48 @@ def playlist(uid: str, start: str = "", at: str = ""):
     text = _TARGET_LINE.sub(
         lambda m: f"#EXT-X-TARGETDURATION:{max(int(m.group(1)), recorder.SEGMENT_SECONDS)}", text)
     token = recorder.copy_token(uid)
-    if token:
+    ep_str = e if e != "" else (_epoch_str(row) or "")
+    if token and ep_str:
+        # Both the copy token and the epoch belong on the segment address so a
+        # player never mixes segments across restarts or source switches.
+        text = _SEGMENT_LINE.sub(rf"\1?c={token}&e={ep_str}", text)
+    elif token:
         # A copy made again has segments with the old names; a player keeps
         # a segment for a day, so each start gets its own addresses.
         text = _SEGMENT_LINE.sub(rf"\1?c={token}", text)
+    elif ep_str:
+        text = _SEGMENT_LINE.sub(rf"\1?e={ep_str}", text)
     # Never cached: it is the one file that changes while a recording runs.
     return Response(text, media_type="application/vnd.apple.mpegurl",
                     headers={"Cache-Control": "no-store"})
 
 
 @router.get("/hlsk/{token}/{uid}/master.m3u8")
-def master_playlist_k(token: str, uid: str, start: str = "", at: str = ""):
-    return master_playlist(uid, start, at)
+def master_playlist_k(token: str, uid: str, start: str = "", at: str = "", e: str = ""):
+    return master_playlist(uid, start, at, e)
 
 
 @router.get("/hlsk/{token}/{uid}/index.m3u8")
-def playlist_k(token: str, uid: str, start: str = "", at: str = ""):
-    return playlist(uid, start, at)
+def playlist_k(token: str, uid: str, start: str = "", at: str = "", e: str = ""):
+    return playlist(uid, start, at, e)
 
 
 @router.get("/hlsk/{token}/{uid}/{segment}")
-async def segment_k(token: str, uid: str, segment: str, request: Request):
-    return await segment_(uid, segment, request)
+async def segment_k(token: str, uid: str, segment: str, request: Request, e: str = ""):
+    return await segment_(uid, segment, request, e)
 
 
 @router.get("/hls/{uid}/{segment}")
-async def segment_(uid: str, segment: str, request: Request):
+async def segment_(uid: str, segment: str, request: Request, e: str = ""):
     if not _UID.match(uid) or not _SEGMENT.fullmatch(segment):
         return Response(status_code=404)
+    if e != "":
+        row = db.one(
+            "SELECT source_epoch FROM recordings WHERE uid = ? OR plex_cut_uid = ?",
+            (uid, uid),
+        )
+        if not _epoch_matches(row, e):
+            return Response(status_code=404)
     # A recording made on demand: the segment is made now if it is not there
     # yet. Waited for without holding a thread, and given up when the player
     # has gone.

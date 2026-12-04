@@ -13,6 +13,7 @@ import shutil
 import time
 
 from . import db, demo, health, logring, paths, recorder, sealing, tunerbox
+from .plexrec import notices as plexrec_notices
 from .reportscrub import HOST_SETTINGS, SECRET_SETTINGS_ALL, SECRET_SOURCE_KEYS, Scrubber
 from .version import VERSION
 
@@ -159,6 +160,7 @@ def server_part(scrub: Scrubber) -> dict:
         "passes": passes,
         "schedule_failures": fails,
         "notices": [scrub.text(n["code"]) for n in health.open_notices()],
+        "plex_recordings": plexrec_notices.counts(),
         "guide_sources": _guide_sources(),
         "playlists": _playlists(),
         "disk": _disk(),

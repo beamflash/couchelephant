@@ -32,7 +32,7 @@ ENV PYTHONUNBUFFERED=1 \
 # two VA drivers let it use an Intel or AMD GPU when /dev/dri is passed in, and
 # do nothing when it is not. An install that never records never runs any of it.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg mesa-va-drivers libargtable2-0 \
+ && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools mesa-va-drivers libargtable2-0 \
  # The Intel driver exists for amd64 only. Asking for it on arm64 fails the build.
  && if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
       apt-get install -y --no-install-recommends intel-media-va-driver; fi \

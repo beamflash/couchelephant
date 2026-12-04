@@ -394,3 +394,70 @@ def test_multiview_page_says_every_message_word_for_word():
     for words in MULTIVIEW_WORDS:
         assert words in text, words
     assert "—" not in text and not EMOJI.search(text)
+
+
+# ---- The real wiki: Plex recordings in CouchElephant ----
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _plexrec_setting_labels() -> list[str]:
+    html = (ROOT / "app" / "templates" / "_settings.html").read_text(encoding="utf-8")
+    m = re.search(r'<section[^>]*data-tab="plex-recordings"[^>]*>(.*?)</section>', html, re.S)
+    assert m, "plex-recordings section missing from _settings.html"
+    return re.findall(r'(?:<span>|<label for="[^"]+">)([^<]+)</(?:span|label)>', m.group(1))
+
+
+def _dict_titles(path: Path) -> list[str]:
+    import ast
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for k, v in zip(node.keys, node.values):
+                if isinstance(k, ast.Constant) and k.value == "title":
+                    if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                        out.append(v.value)
+    return out
+
+
+def _plexrec_notice_phrases() -> list[str]:
+    titles = _dict_titles(ROOT / "app" / "plexrec" / "notices.py")
+    assert len(titles) == 6
+    mode2_titles = _dict_titles(ROOT / "app" / "plexrec" / "__init__.py")
+    assert len(mode2_titles) == 1
+    # Key static sentences from app/plexrec/notices.py details (around placeholders).
+    detail_parts = [
+        "Plex recordings won't play here until it can.",
+        "but CouchElephant can't see the file yet. It will keep looking.",
+        "so it can play while recording. Plex's own recording is not affected.",
+        "could not be copied. It plays up to",
+        "but CouchElephant can't find the final file. The copy is still here.",
+        "after recording and CouchElephant could not line the two up. It plays from its own copy.",
+    ]
+    return titles + mode2_titles + detail_parts
+
+
+@real_wiki
+def test_plex_recordings_wiki_page_builds_and_covers_settings_and_notices(tmp_path):
+    name = "Plex-recordings-in-CouchElephant"
+    page_path = WIKI_DIR / f"{name}.md"
+    assert page_path.is_file(), f"Missing {page_path}"
+    assert f"|{name}]]" in wiki_text("_Sidebar") or f"[[{name}]]" in wiki_text("_Sidebar")
+
+    warns = wb.prepare(WIKI_DIR, tmp_path / "work")
+    assert warns == []
+    page = next(p for p in wb.read_pages(WIKI_DIR) if p.name == name)
+    assert (tmp_path / "work" / "docs" / page.out).is_file()
+    assert f": {page.out}" in (tmp_path / "work" / "mkdocs.yml").read_text(encoding="utf-8")
+
+    # Every setting label from _settings.html appears word for word.
+    text = page_path.read_text(encoding="utf-8")
+    labels = _plexrec_setting_labels()
+    assert len(labels) == 7
+    norm_text = " ".join(text.split())
+    for label in labels:
+        assert label in norm_text, f"Missing setting label: {label!r}"
+
+    # Every notice title and detail sentence from app/plexrec/notices.py + Mode 2 notice appears.
+    for phrase in _plexrec_notice_phrases():
+        assert phrase in norm_text, f"Missing notice phrase: {phrase!r}"

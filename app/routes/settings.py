@@ -29,6 +29,7 @@ from .. import (
     notify,
     passes,
     playlist,
+    plexrec,
     plextv,
     purge,
     recorder,
@@ -71,31 +72,29 @@ def _channel_rows():
     return out
 
 
+def _settings_ctx(tested: str, autherror: str, notified: str) -> dict:
+    return dict(
+        zones=ZONES, languages=language.LANGUAGES,
+        tested=tested, autherror=autherror, notified=notified,
+        logos=sync.logo_coverage(), channels=_channel_rows(),
+        users=auth.list_users(), dests=notify.destinations(),
+        catalog=notify.CATALOG, faults=notify.faults_for(plex_set_up()),
+        activity=notify.ACTIVITY, cf_ready=cf_access.available(),
+        plexrec_mode=plexrec.mode(), plexrec_why_off=recorder.why_unavailable(),
+    )
+
+
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, tested: str = "", autherror: str = "",
                   notified: str = ""):
-    return page(request, "settings.html", zones=ZONES, languages=language.LANGUAGES,
-                tested=tested,
-                autherror=autherror, notified=notified,
-                logos=sync.logo_coverage(),
-                channels=_channel_rows(), users=auth.list_users(),
-                dests=notify.destinations(), catalog=notify.CATALOG,
-                faults=notify.faults_for(plex_set_up()), activity=notify.ACTIVITY,
-                cf_ready=cf_access.available())
+    return page(request, "settings.html", **_settings_ctx(tested, autherror, notified))
 
 
 @router.get("/partial/settings", response_class=HTMLResponse)
 def settings_partial(request: Request, tested: str = "", autherror: str = "",
                      notified: str = ""):
     """The settings window on its own, for the overlay the gear opens."""
-    return page(request, "_settings.html", zones=ZONES, languages=language.LANGUAGES,
-                tested=tested,
-                autherror=autherror, notified=notified,
-                logos=sync.logo_coverage(),
-                channels=_channel_rows(), users=auth.list_users(),
-                dests=notify.destinations(), catalog=notify.CATALOG,
-                faults=notify.faults_for(plex_set_up()), activity=notify.ACTIVITY,
-                cf_ready=cf_access.available())
+    return page(request, "_settings.html", **_settings_ctx(tested, autherror, notified))
 
 
 # What each setting may hold. The web forms and the television apps both save
@@ -116,13 +115,18 @@ NUMBERS = {
     "live_copies_max": (0, 9),
     "overtime_cap_minutes": (0, 360),
     "oneoff_keep_days": (1, 365),
+    "plexrec_copies_max": (1, 8),
+    "plexrec_copy_idle_minutes": (0, 1440),
+    "plexrec_cancel_keep_hours": (0, 720),
 }
 # What `apply` takes. Sign-in, accounts and secrets are not here on purpose,
 # except the Plex token, which only the web form sends.
 KEYS = ("plex_url", "plex_token", "timezone", "preferred_language", "dry_run",
         "recorder_shows_folder", "recorder_movies_folder",
         "recorder_shows_section", "recorder_movies_section",
-        "sportsdb_key", "adskip_live", "adskip_final", "sports_overtime", "recorder_paused", "announce", *CHOICES, *NUMBERS)
+        "sportsdb_key", "adskip_live", "adskip_final", "sports_overtime", "recorder_paused", "announce",
+        "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex", "plexrec_scan_finished",
+        *CHOICES, *NUMBERS)
 
 
 def apply(values: dict) -> list[str]:
@@ -152,7 +156,9 @@ def apply(values: dict) -> list[str]:
                 refused.append(key)
                 continue
         elif key in ("dry_run", "adskip_live", "adskip_final", "sports_overtime",
-                     "recorder_paused", "announce"):
+                     "recorder_paused", "announce",
+                     "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex",
+                     "plexrec_scan_finished"):
             value = "1" if value in ("1", "true", "on") else "0"
         elif key == "plex_url":
             value = value.rstrip("/")
@@ -196,6 +202,29 @@ def settings_save(plex_url: str = Form(""), plex_token: str = Form(""),
 @router.post("/settings/announce")
 def settings_announce(announce_on: str = Form("0")):
     apply({"announce": announce_on})
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings/plex-recordings")
+def settings_plex_recordings(
+    plexrec_list: str = Form("0"),
+    plexrec_copy: str = Form("0"),
+    plexrec_copies_max: str | None = Form(None),
+    plexrec_delete_in_plex: str = Form("0"),
+    plexrec_copy_idle_minutes: str | None = Form(None),
+    plexrec_cancel_keep_hours: str | None = Form(None),
+    plexrec_scan_finished: str = Form("0"),
+):
+    """Settings for Plex recordings when Plex makes the recordings."""
+    apply({
+        "plexrec_list": plexrec_list,
+        "plexrec_copy": plexrec_copy,
+        "plexrec_copies_max": plexrec_copies_max,
+        "plexrec_delete_in_plex": plexrec_delete_in_plex,
+        "plexrec_copy_idle_minutes": plexrec_copy_idle_minutes,
+        "plexrec_cancel_keep_hours": plexrec_cancel_keep_hours,
+        "plexrec_scan_finished": plexrec_scan_finished,
+    })
     return RedirectResponse("/settings", status_code=303)
 
 

@@ -393,15 +393,15 @@ Step by step:
      (a sanity bound on a bad map).
    Otherwise the map is `untrusted` (see "When the map is not trusted").
 
-Accuracy targets, measured in the test rig, not promised until measured:
+Accuracy targets and measured results in the Docker test rig (`tests/test_audiomap_accuracy.py`):
 
-| What | Target |
-|---|---|
-| Position error inside a matched segment | under 0.05 s, 99th percentile |
-| Cut point error | under 0.10 s |
-| A viewer's landing scene after a switch | under 0.25 s from the same frame of audio |
-| False map accepted (wrong scene) | 0 in the test set |
-| Time to map a 1-hour recording | under 60 s on the test box |
+| What | Target | Measured |
+|---|---|---|
+| Position error inside a matched segment | under 0.05 s, 99th percentile | 0.005 s (10 min / 1 h), 0.027 s (AAC re-encode) |
+| Cut point error | under 0.10 s | 0.050 s max (49.96 ms across 3 cuts) |
+| A viewer's landing scene after a switch | under 0.25 s from the same frame of audio | 0.000 s max (burned-in clock check) |
+| False map accepted (wrong scene) | 0 in the test set | 0 (across 10 seed pairs) |
+| Time to map a 1-hour recording | under 60 s on the test box | 42.17 s |
 
 If the final file's audio was re-encoded (for example "Convert video while
 recording" or a conversion at the end), fingerprints survive that, which is
@@ -782,3 +782,19 @@ Each step ships on its own if it is complete and tested.
   is True, CouchElephant can map against the original instead.
 - `/media/subscriptions/scheduled` returned `complete` items with no
   `Metadata.title`; titles come from `plex_grabs` as today.
+
+## Addendum: probe results, 2026-12-04
+
+Captured two live 30-minute Plex DVR recordings with `scripts/plex_probe.py` on
+2026-12-04 (Run 1 and Run 2, both with `comskipEnabled=false`). Every pending
+assumption was verified or updated against the live captures:
+
+| Fact | Confirmed answer and implementation |
+|---|---|
+| `.grab` layout | `<section>/.grab/<grab_id>-<machineId>/<Show> (<Year>) - S<SS>E<EE> - <Title>.ts`. |
+| Move into library | Atomic rename preserving inode on the same filesystem. |
+| `status` values and payloads | `scheduled`, `inprogress`, `complete`. Scheduled grab payloads use `Metadata`; `inprogress` carries an EPG `ratingKey` (such as `plex%3A%2F%2Fepisode%2F...`, rejected by `plex.library_key()`); `complete` uses `Video` with `linkedKey: /library/metadata/<id>`. |
+| DVR marker (`is_dvr_item`) | `Media[].origin == "dvr"` (alongside `mediaGrabStatus`, `mediaGrabBeginsAt`, `mediaGrabDevice`, `channelIdentifier`) appears immediately in `/library/sections/{k}/all` and `/library/metadata/{rk}` for Plex DVR items, and is absent on downloaded `.ts` files and CouchElephant-handed-over `.ts` files. Updated `app/plexrec/rows.py:is_dvr_item` to require `origin == "dvr"` plus non-empty `Part.file`. |
+| Trailing tail on rename | Plex renamed `.grab` about 1.18 MB (~4.1 s) ahead of the follower's last offset. Fixed `app/plexrec/follow.py:Follower._step` to drain its open fd on rename, added `audiomap.same_prefix()`, and allowed up to 60 s trailing tail in `audiomap.gates` when `c_tail <= 1.5` while keeping interior gap (30 s) and non-trailing duration checks (1 s) strict. |
+| DVR settings keys | Confirmed `comskipEnabled` (`false`), `comskipMethod` (`0`), `startOffsetMinutes`, and `endOffsetMinutes`. Because both live probe runs had `comskipEnabled=false`, commercial-removal audio mapping remains verified by the synthetic chromaprint/PCM test suite in Docker. |
+| Same-origin artwork proxy (CSP) | Staging verification caught external poster URLs blocked by `Content-Security-Policy: img-src 'self'`. Updated `_art_of` in `app/routes/tv.py` to always serve same-origin `/api/tv/art/{uid}` whenever `uid` is set. |

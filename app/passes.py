@@ -1386,7 +1386,7 @@ def _keep_candidates(keep, n, rows, now):
 def _keepable(where, args):
     return db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' AND state = 'finished' "
-        f"AND {where} ORDER BY begins_at", args)
+        f"AND recorded_by = 'couchelephant' AND {where} ORDER BY begins_at", args)
 
 
 def keep_next_delete(p, now: int | None = None) -> list:

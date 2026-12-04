@@ -1,0 +1,23 @@
+{
+  "MediaGrabOperation": [
+    {
+      "Metadata": {
+        "Media": [
+          {
+            "beginsAt": 1796268797,
+            "channelVcn": "9.1",
+            "endsAt": 1796269097,
+            "id": "9.1-1796268797",
+            "protocol": "livetv"
+          }
+        ],
+        "grandparentTitle": "Test Show",
+        "guid": "plex://episode/grab-1"
+      },
+      "id": "grab-1",
+      "mediaIndex": "0",
+      "mediaSubscriptionID": "900",
+      "status": "complete"
+    }
+  ]
+}

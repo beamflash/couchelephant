@@ -515,6 +515,7 @@ def _stored() -> dict:
 def _active_recordings():
     return db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
+        "AND recorded_by = 'couchelephant' "
         "AND state IN ('scheduled', 'recording', 'finished', 'moving')")
 
 

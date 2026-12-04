@@ -13,7 +13,7 @@ FIRESTORE_PORT=${FIRESTORE_PORT:-8792}
 docker build -q -t couchelephant-apple-test . >/dev/null
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 # The working tree's app, scripts and fakes, read only, over the image's copy.
-docker run -d --name "$NAME" -p "$PORT:$PORT" -p "$ALIAS_PORT:$ALIAS_PORT" -p "$FIRESTORE_PORT:$FIRESTORE_PORT" -e PORT="$PORT" -e ALIAS_PORT="$ALIAS_PORT" -e FIRESTORE_PORT="$FIRESTORE_PORT" -e AWAY="${AWAY:-}" -e NO_PLEX="${NO_PLEX:-}" \
+docker run -d --name "$NAME" -p "$PORT:$PORT" -p "$ALIAS_PORT:$ALIAS_PORT" -p "$FIRESTORE_PORT:$FIRESTORE_PORT" -e PORT="$PORT" -e ALIAS_PORT="$ALIAS_PORT" -e FIRESTORE_PORT="$FIRESTORE_PORT" -e AWAY="${AWAY:-}" -e NO_PLEX="${NO_PLEX:-}" -e COUCHELEPHANT_TEST_MODE1="${COUCHELEPHANT_TEST_MODE1:-}" \
   -v "$PWD/app:/app/app:ro" -v "$PWD/tests:/app/tests:ro" -v "$PWD/scripts:/app/scripts:ro" \
   --entrypoint python couchelephant-apple-test scripts/apple_test_server.py >/dev/null
 for _ in $(seq 1 60); do

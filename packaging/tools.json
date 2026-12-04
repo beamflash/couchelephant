@@ -16,6 +16,13 @@
         "pick": {
           "comskip.exe": "comskip.exe"
         }
+      },
+      {
+        "url": "https://github.com/acoustid/chromaprint/releases/download/v1.5.1/chromaprint-fpcalc-1.5.1-windows-x86_64.zip",
+        "sha256": "36b478e16aa69f757f376645db0d436073a42c0097b6bb2677109e7835b59bbc",
+        "pick": {
+          "fpcalc.exe": "fpcalc.exe"
+        }
       }
     ]
   },
@@ -28,6 +35,13 @@
           "/bin/ffmpeg": "ffmpeg",
           "/bin/ffprobe": "ffprobe"
         }
+      },
+      {
+        "url": "https://github.com/acoustid/chromaprint/releases/download/v1.5.1/chromaprint-fpcalc-1.5.1-linux-x86_64.tar.gz",
+        "sha256": "4d7433a7f778e5946d7225230681cbcd634e153316ecac87c538c33ac32387a5",
+        "pick": {
+          "fpcalc": "fpcalc"
+        }
       }
     ]
   },
@@ -39,6 +53,13 @@
         "pick": {
           "/bin/ffmpeg": "ffmpeg",
           "/bin/ffprobe": "ffprobe"
+        }
+      },
+      {
+        "url": "https://github.com/acoustid/chromaprint/releases/download/v1.6.2/chromaprint-fpcalc-1.6.2-linux-arm64.tar.gz",
+        "sha256": "3aa1498126ed272d805bc9d081c77965c9e1e1a0891bb112c13b56ef2ad47bad",
+        "pick": {
+          "fpcalc": "fpcalc"
         }
       }
     ]
@@ -58,6 +79,13 @@
         "pick": {
           "ffprobe": "ffprobe"
         }
+      },
+      {
+        "url": "https://github.com/acoustid/chromaprint/releases/download/v1.5.1/chromaprint-fpcalc-1.5.1-macos-arm64.tar.gz",
+        "sha256": "9c5d9565d2396dbcf0e1d797e1ffdf1e19242f3bed88ac3200e144286b57ede6",
+        "pick": {
+          "fpcalc": "fpcalc"
+        }
       }
     ]
   },
@@ -75,6 +103,13 @@
         "sha256": "2322438ed2f6319a691291b247d09c69dcaa3a982460d1f269a7e1af335cfdfd",
         "pick": {
           "ffprobe": "ffprobe"
+        }
+      },
+      {
+        "url": "https://github.com/acoustid/chromaprint/releases/download/v1.5.1/chromaprint-fpcalc-1.5.1-macos-x86_64.tar.gz",
+        "sha256": "c6c2797c4f087cf139eedd71554bc59ef8f26a783dc00c7f3ad5ae71d3a616fe",
+        "pick": {
+          "fpcalc": "fpcalc"
         }
       }
     ]

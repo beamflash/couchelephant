@@ -186,7 +186,7 @@ def api_grid(start: int, end: int, choffset: int = 0, chlimit: int = 12,
     # And the ones our own recorder holds, which Plex knows nothing about.
     ours |= {r["airing_id"] for r in db.query(
         "SELECT airing_id FROM recordings WHERE kind = 'recording' "
-        "AND state IN ('scheduled', 'recording')")}
+        "AND recorded_by = 'couchelephant' AND state IN ('scheduled', 'recording')")}
     # Keyed by broadcast, not by title, or every episode of a daily program
     # showed as being recorded because one of them is.
     plex_slots = {(r["channel_vcn"], r["begins_at"]) for r in db.query(

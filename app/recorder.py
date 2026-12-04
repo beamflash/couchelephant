@@ -1049,9 +1049,12 @@ class Job:
                                        from_end=from_end)
         self.converter.start()
 
-    def stop_capture(self):
+    def stop_capture(self, drain: bool = True):
         if self.capture:
-            self.capture.stop()
+            try:
+                self.capture.stop(drain=drain)
+            except TypeError:
+                self.capture.stop()
             self.capture.join(timeout=20)
         # Only now may the converter treat end of file as the end.
         self.capturing = False
@@ -1138,11 +1141,13 @@ def booked(airing=None, program_guid: str | None = None, channel: str | None = N
     if airing is not None:
         return db.one(
             "SELECT * FROM recordings WHERE kind = 'recording' AND state != 'failed' "
+            "AND recorded_by = 'couchelephant' "
             "AND (airing_id = ? OR (channel_vcn = ? AND begins_at = ?)) LIMIT 1",
             (airing["id"], airing["channel_vcn"], airing["begins_at"]))
     return db.one(
         "SELECT * FROM recordings WHERE kind = 'recording' AND state != 'failed' "
-        "AND program_guid = ?" + (" AND channel_vcn = ?" if channel else "") + " LIMIT 1",
+        "AND recorded_by = 'couchelephant' AND program_guid = ?"
+        + (" AND channel_vcn = ?" if channel else "") + " LIMIT 1",
         (program_guid, channel) if channel else (program_guid,))
 
 
@@ -1263,6 +1268,7 @@ def recording_on(vcn: str):
     """The recording being made on this channel right now, if there is one."""
     return db.one(
         "SELECT * FROM recordings WHERE channel_vcn = ? AND state = 'recording' "
+        "AND recorded_by = 'couchelephant' "
         "ORDER BY kind = 'recording' DESC LIMIT 1", (str(vcn),))
 
 
@@ -1358,7 +1364,7 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
     now = int(time.time())
     with _lock:
         rec = db.one("SELECT * FROM recordings WHERE channel_vcn = ? AND kind = 'recording' "
-                     "AND state = 'recording' LIMIT 1", (vcn,))
+                     "AND state = 'recording' AND recorded_by = 'couchelephant' LIMIT 1", (vcn,))
         if not rec:
             rec = db.one("SELECT * FROM recordings WHERE channel_vcn = ? AND kind = 'live' "
                          "AND state IN ('scheduled', 'recording') AND live_height IS ? "
@@ -1502,6 +1508,7 @@ def _follow_guide(now):
     for rec in db.query(
             "SELECT r.* FROM recordings r LEFT JOIN airings a ON a.id = r.airing_id "
             "WHERE r.kind = 'recording' AND r.state = 'scheduled' "
+            "AND r.recorded_by = 'couchelephant' "
             "AND r.airing_id IS NOT NULL AND a.id IS NULL AND r.starts_at > ?", (now,)):
         moved = db.one(
             "SELECT * FROM airings WHERE program_guid = ? AND channel_vcn = ? "
@@ -1520,6 +1527,7 @@ def _start_due(now):
     paused = db.get_setting("recorder_paused") == "1"
     rows = db.query(
         "SELECT * FROM recordings WHERE state IN ('scheduled', 'recording') "
+        "AND recorded_by = 'couchelephant' "
         "AND starts_at <= ? AND stops_at > ? "
         # Recordings before live sessions, so a recording gets the tuner.
         "ORDER BY kind = 'recording' DESC, live_source IS NOT NULL, starts_at", (now, now))
@@ -1632,6 +1640,10 @@ def _stop_due(now):
     for rec_id, job in list(_jobs.items()):
         rec = get(rec_id)
         if not rec or not job.capturing or rec["stops_at"] > now:
+            continue
+        # A job only ever exists for our own row, but a Plex row's copy is
+        # never stopped or finished here.
+        if rec["recorded_by"] != "couchelephant":
             continue
         job.stop_capture()
         got = job.capture.bytes if job.capture else 0
@@ -1756,6 +1768,7 @@ def _give_up_on_missed(now):
     """
     rows = db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
+        "AND recorded_by = 'couchelephant' "
         "AND state IN ('scheduled', 'recording') AND stops_at <= ?", (now,))
     for rec in rows:
         if rec["id"] in _jobs:
@@ -1791,6 +1804,53 @@ def ensure_view(rec, src: str | None = None) -> None:
         job = Job(rec)
         _jobs[rec["id"]] = job
         job.start_converter(src)
+
+
+def start_follow(rec, follower) -> None:
+    """Start a Job whose capture is a Plex follower, plus its viewing converter."""
+    with _lock:
+        if rec["id"] in _jobs:
+            return
+        job = Job(rec)
+        job.capture = follower
+        job.capturing = True
+        _jobs[rec["id"]] = job
+        follower.start()
+        job.start_converter()
+
+
+def follow_done(rec_id: int, state: str) -> None:
+    """Drain the follower, close the capture, and mark the copy finished."""
+    with _lock:
+        job = _jobs.get(rec_id)
+        cap = job.capture if job else None
+        if job and job.capturing:
+            job.stop_capture()
+        rec = get(rec_id)
+        if not rec or rec["state"] != "recording":
+            return
+        got = cap.bytes if cap else 0
+        copy_state = ("incomplete"
+                      if state == "incomplete" or getattr(cap, "state", None) == "incomplete"
+                      else "complete")
+        _set(rec_id, state="finished", ended_at=int(time.time()),
+             bytes=max(got, rec["bytes"] or 0), plex_copy_state=copy_state, error=None)
+
+
+def stop_follow(rec_id: int, copy_state: str = "no_room") -> None:
+    """Stop a running Plex follower without draining and keep the row recording."""
+    with _lock:
+        job = _jobs.pop(rec_id, None)
+        cap = job.capture if job else None
+        if job:
+            job.stop_capture(drain=False)
+            if job.converter:
+                job.converter.stop()
+        rec = get(rec_id)
+        if not rec or rec["state"] != "recording":
+            return
+        got = cap.bytes if cap else 0
+        _set(rec_id, bytes=max(got, rec["bytes"] or 0), plex_copy_state=copy_state)
 
 
 def busy(rec_id: int) -> bool:

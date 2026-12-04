@@ -32,6 +32,14 @@ EXPECTATION_MISSED = "expectation_missed"
 FOLDER_BLOCKED = "folder_blocked"
 RECORDING_ART = "recording_art"
 PASS_NO_MATCH = "pass_no_match_after_source_change"
+PLEX_DVR_RULES = "plex_dvr_rules"
+PLEXREC_PREFIX = "plexrec_"
+PLEXREC_NO_FILE = "plexrec_no_file_"
+PLEXREC_FOLDER = "plexrec_folder_"
+PLEXREC_NO_ROOM = "plexrec_no_room_"
+PLEXREC_SHORT = "plexrec_short_"
+PLEXREC_NO_FINAL = "plexrec_no_final_"
+PLEXREC_UNTRUSTED = "plexrec_untrusted_"
 
 # A suggestion rather than a fault: something optional that would work better
 # if it were set up. The ONLY severity that may ever be dismissed.
@@ -50,6 +58,7 @@ EXPECT_CODES = frozenset((EXPECTATION_MISSED,))
 FOLDER_CODES = frozenset((FOLDER_BLOCKED,))
 RECORDING_ART_CODES = frozenset((RECORDING_ART,))
 PASS_NO_MATCH_CODES = frozenset((PASS_NO_MATCH,))
+PLEX_DVR_RULE_CODES = frozenset((PLEX_DVR_RULES,))
 TIP_CODES = frozenset((KEYS_AVAILABLE,))
 
 # Plex's guide refresh is a daily task. Complaining the first time it slips a

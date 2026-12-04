@@ -55,6 +55,11 @@ Setup guides and help: the [CouchElephant wiki](https://couchelephant.app/wiki/)
   side by side in one guide. A game on two channels is booked once.
 - **Watch live and play recordings** in the browser, from the start, while
   they still record. Skip ads in a finished recording.
+- **Play Plex DVR recordings too (optional).** If you connect Plex and let
+  Plex make the recordings, CouchElephant lists and plays them in its web pages
+  and apps (even while Plex is still recording, from a temporary read-only
+  copy), matches edits by sound when Plex finishes, and syncs watch positions
+  both ways without ever writing to Plex's folders.
 - **Keep or tidy recordings** with keep rules per pass: all, the newest N, or
   some days after you watch them.
 - **Keep your decisions somewhere else.** Export them to a file, snapshot them

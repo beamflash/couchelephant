@@ -50,6 +50,17 @@ def is_starting(exc: BaseException) -> bool:
     return False
 
 
+def library_key(rk) -> str | None:
+    """Return a real Plex library ratingKey, or None for EPG keys."""
+    s = str(rk or "").strip()
+    if not s:
+        return None
+    low = s.lower()
+    if "://" in low or "%3a" in low:
+        return None
+    return s
+
+
 class Plex:
     def __init__(self, base_url: str, token: str, timeout=None):
         if not base_url:
@@ -403,6 +414,31 @@ class Plex:
                         and ep.get("index") is not None):
                     found.append((int(ep["parentIndex"]), int(ep["index"])))
         return found[0] if len(set(found)) == 1 else None
+
+    def library_item(self, rating_key: str) -> dict | None:
+        """One library item, or None when Plex no longer has it."""
+        try:
+            got = self._get(f"/library/metadata/{rating_key}").get("Metadata", []) or []
+        except PlexError as e:
+            if e.status == 404:
+                return None
+            raise
+        return got[0] if got else None
+
+    def recently_added(self, section: str, type_: int, start: int = 0,
+                       size: int = 100) -> list[dict]:
+        """One page of a library's items, newest first."""
+        return self._get(f"/library/sections/{section}/all", {
+            "type": type_, "sort": "addedAt:desc",
+            "X-Plex-Container-Start": start, "X-Plex-Container-Size": size,
+        }).get("Metadata", []) or []
+
+    def dvr_settings(self) -> dict:
+        """The first DVR's settings, id to value."""
+        dvrs = self.dvrs()
+        return {s.get("id"): s.get("value")
+                for s in ((dvrs[0].get("Setting") or []) if dvrs else [])
+                if s.get("id")}
 
     def delete_item(self, rating_key: str) -> None:
         """Remove a library item, and its file where Plex is allowed to."""

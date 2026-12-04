@@ -221,6 +221,20 @@ def _settings(recurring=False):
     ] if recurring else [])
 
 
+def _public(item):
+    return {k: v for k, v in item.items() if not k.startswith("_")}
+
+
+def _remove_item_files(item):
+    """Delete the item's file in the fake library, as a Plex allowed to would."""
+    path = item.get("_local")
+    if path and os.path.exists(path):
+        os.remove(path)
+    for g in list(STATE.grabs.values()):
+        if g.get("_item") == item.get("ratingKey"):
+            STATE.grabs.pop(g["id"], None)
+
+
 def _setting_ids(recurring):
     return {s["id"] for s in _settings(recurring)}
 
@@ -311,6 +325,16 @@ class State:
         # "NFL Football" slot, and the named game that later replaces it.
         self.extra_sports = []
         self.extra_tags = {}
+        # The DVR side, driven by tests/fake_plex_dvr.py. `grabs` is the
+        # schedule's in-progress and finished operations (grab id -> the
+        # MediaGrabOperation as Plex sends it). `items` is the library's
+        # recordings (ratingKey -> item; keys starting "_" are private to the
+        # fake and never served). `dvr_settings` is served in /livetv/dvrs.
+        self.grabs = {}
+        self.items = {}
+        self.dvr_settings = {"comskipEnabled": "false", "comskipMethod": "0"}
+        self.item_deleted = []   # ratingKeys deleted through the library
+        self.requests = []       # (method, path) of every request, for read-only checks
 
 
 STATE = State()
@@ -447,6 +471,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def parse_request(self):
+        ok = super().parse_request()
+        if ok:
+            STATE.requests.append((self.command, self.path))
+        return ok
+
     def _send(self, obj, code=200):
         body = json.dumps(obj).encode()
         self.send_response(code)
@@ -513,6 +543,8 @@ class Handler(BaseHTTPRequestHandler):
                 "refreshedAt": (STATE.refreshed_at
                                 if STATE.refreshed_at is not None
                                 else int(time.time())),
+                "Setting": [{"id": k, "value": v}
+                            for k, v in STATE.dvr_settings.items()],
                 "Device": [{"key": "1", "ChannelMapping": [
                     {"deviceIdentifier": v, "channelKey": c[2]}
                     for v, c in CHANNELS.items()]}],
@@ -626,6 +658,7 @@ class Handler(BaseHTTPRequestHandler):
                     "status": "scheduled",
                     "Metadata": meta,
                 })
+            ops.extend(_public(g) for g in STATE.grabs.values())
             return self._container(MediaGrabOperation=ops)
 
         if p.startswith("/media/subscriptions/"):
@@ -649,10 +682,16 @@ class Handler(BaseHTTPRequestHandler):
             STATE.scans.append((p.split("/")[3], (q.get("path") or [None])[0]))
             if not STATE.scan_blind:
                 for _dir, _sub, files in os.walk(os.environ["COUCHELEPHANT_LIBRARY"]):
+                    if ".grab" in _dir.split(os.sep):
+                        continue        # Plex never lists what is still recording
                     for f in files:
                         if f.endswith(".ts") and not self._attach(f, _dir):
                             STATE.library.setdefault(f, str(5000 + len(STATE.library)))
             return self._send({})
+
+        if (p.startswith("/library/sections/") and p.endswith("/all")
+                and "sort" in q):
+            return self._items_page(p.split("/")[3], q)
 
         if p.startswith("/library/sections/") and p.endswith("/all") and "title" in q:
             want = q["title"][0].lower()
@@ -677,11 +716,45 @@ class Handler(BaseHTTPRequestHandler):
                  "Media": [{"Part": [{"file": "/media/video/tv/x/" + name}]}]}
                 for name, key in STATE.library.items()])
 
+        if p.startswith("/library/metadata/") and p.count("/") == 3:
+            item = STATE.items.get(p.rsplit("/", 1)[-1])
+            if item is None:
+                return self._send({"error": "no such item"}, 404)
+            return self._container(Metadata=[_public(item)])
+
         if p == "/:/progress":
             STATE.positions[q["key"][0]] = int(q["time"][0])
+            item = STATE.items.get(q["key"][0])
+            if item is not None:
+                item["viewOffset"] = int(q["time"][0])
+                item["lastViewedAt"] = int(time.time())
             return self._send({})
 
         return self._send({"error": "not found"}, 404)
+
+    def _items_page(self, section, q):
+        """The DVR recordings of one section, newest first, paged.
+
+        Paging rides the X-Plex-Container headers, as the real server's does;
+        the same names in the query are honored too.
+        """
+        def num(name, default):
+            raw = self.headers.get(name) or (q.get(name) or [None])[0]
+            return int(raw) if raw not in (None, "") else default
+        start = num("X-Plex-Container-Start", 0)
+        size = num("X-Plex-Container-Size", 50)
+        mine = sorted((i for i in STATE.items.values()
+                       if i.get("_section") == section),
+                      key=lambda i: i.get("addedAt") or 0, reverse=True)
+        # What a handover scan put in the library comes first, in the shape
+        # the plain listing always gave it (handover asks with this same sort).
+        handed = [{"ratingKey": key, "title": name,
+                   "Media": [{"Part": [{"file": "/media/video/tv/x/" + name}]}]}
+                  for name, key in STATE.library.items()]
+        mine = handed + mine
+        page = mine[start:start + size]
+        self._container(size=len(page), totalSize=len(mine), offset=start,
+                        Metadata=[_public(i) for i in page])
 
     def _attach(self, name, folder) -> bool:
         """Join a scanned file to the existing episode it is numbered as."""
@@ -822,7 +895,15 @@ class Handler(BaseHTTPRequestHandler):
         return self._container(size=1, MediaSubscription=[sub])
 
     def do_DELETE(self):
+        STATE.seen_urls.append(self.path)
         key = urllib.parse.urlsplit(self.path).path.rsplit("/", 1)[-1]
+        if self.path.startswith("/library/metadata/") and key in STATE.items:
+            # A DVR recording: the item and its file go, and a grab still
+            # recording into it stops.
+            item = STATE.items.pop(key)
+            STATE.item_deleted.append(key)
+            _remove_item_files(item)
+            return self._send({})
         if self.path.startswith("/library/metadata/"):
             # The library entry goes. The file stays, as it does on a server
             # that is not set to allow media deletion.

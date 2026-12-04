@@ -76,6 +76,7 @@ os.environ["COUCHELEPHANT_COMSKIP"] = os.path.join(SCRATCH, "no-comskip")
 os.environ["FAKE_TUNER_VIDEO"] = "1"
 AWAY = os.environ.get("AWAY") == "1"
 NO_PLEX = os.environ.get("NO_PLEX") == "1"
+TEST_MODE1 = os.environ.get("COUCHELEPHANT_TEST_MODE1") == "1"
 NO_GUIDE_VCN = "41.1"       # the one channel the XMLTV file does not list
 if AWAY:
     os.environ["COUCHELEPHANT_DATA"] = os.path.join(SCRATCH, "data")
@@ -171,6 +172,252 @@ def _cursor_rows():
         return JSONResponse(guide, status_code=response.status_code, headers=headers)
 
 
+def _setup_mode1_routes(plex_url: str) -> None:
+    """Register Mode 1 test helpers (`/test/plex/*`) using a fake PlexDvr."""
+    from fastapi import Request
+    from starlette.responses import JSONResponse
+
+    from app import ondemand, plexrec
+    from app.plex import Plex
+    from app.plexrec import follow, places, rows, switch, tidy
+    from tests import teststreams
+    from tests.fake_plex_dvr import PlexDvr
+
+    lib = os.environ["COUCHELEPHANT_LIBRARY"]
+    stream_dir = os.path.join(SCRATCH, "streams")
+    os.makedirs(stream_dir, exist_ok=True)
+    dvr = PlexDvr(lib)
+    follow.POLL_SECONDS = 0.2
+    ondemand.allow()
+    with Plex(plex_url, "demo") as p:
+        places.learn(p)
+
+    seq = [0]
+    mode1_lock = threading.Lock()
+
+    @web.app.middleware("http")
+    async def _allow_test_delete(request: Request, call_next):
+        if request.url.path in ("/api/tv/home", "/api/tv/recordings"):
+            with db.tx() as c:
+                c.execute("UPDATE tv_devices SET allow_delete = 1 WHERE allow_delete = 0")
+        return await call_next(request)
+
+    def _next_id(prefix: str) -> str:
+        seq[0] += 1
+        return f"{prefix}-{seq[0]}"
+
+    def _source_ts(seconds: int, seed: int, clock: bool, breaks: tuple) -> str:
+        tag = f"s{seconds}_k{seed}_c{int(clock)}_b{'_'.join(f'{a}-{b}' for a, b in breaks)}.ts"
+        path = os.path.join(stream_dir, tag)
+        if not os.path.exists(path):
+            teststreams.program(path, seconds, seed=seed, clock=clock, breaks=list(breaks))
+        return path
+
+    def _parse_ranges(raw: str) -> list[tuple[int, int]]:
+        out = []
+        for part in (raw or "").split(";"):
+            part = part.strip()
+            if not part or "," not in part:
+                continue
+            a, b = part.split(",", 1)
+            out.append((int(float(a)), int(float(b))))
+        return out
+
+    async def _params(request: Request) -> dict[str, str]:
+        data = dict(request.query_params)
+        try:
+            form = await request.form()
+            for k, v in form.items():
+                data[k] = str(v)
+        except Exception:
+            pass
+        return data
+
+    def _wait_for(fn, timeout: float = 30.0) -> bool:
+        end = time.time() + timeout
+        while time.time() < end:
+            if fn():
+                return True
+            time.sleep(0.1)
+        return bool(fn())
+
+    @web.app.post("/test/plex/finished")
+    def _plex_finished(request: Request, title: str = "Chiefs Game", vcn: str = "9.1",
+                       seconds: int = 12, seed: int = 7, section: str = "2",
+                       clock: int = 1, position: float = 0.0, grab_id: str = ""):
+        with mode1_lock:
+            gid = grab_id or _next_id("fin")
+            src = _source_ts(seconds, seed, bool(clock), ())
+            dvr.start(gid, vcn, title, section=section, seconds=seconds, source=src)
+            dvr.grow(gid, seconds)
+            dvr.finish(gid, "rename")
+            rk = dvr.item_for(gid)
+            with Plex(plex_url, "demo") as plex:
+                places.learn(plex)
+                rows.scan_finished(plex, int(time.time()))
+            rec = db.one("SELECT * FROM recordings WHERE plex_rating_key = ?", (rk,))
+            if rec and position > 0:
+                recorder._set(rec["id"], position=position, watched_at=int(time.time()))
+                rec = recorder.get(rec["id"])
+        if not rec:
+            return JSONResponse({"ok": False, "error": "row not created"}, status_code=500)
+        return {"ok": True, "id": rec["id"], "rating_key": rk, "uid": rec["uid"], "title": rec["title"]}
+
+    @web.app.post("/test/plex/start")
+    def _plex_start(title: str = "Live Plex Show", vcn: str = "9.1",
+                    seconds: int = 90, grow: float = 0.0, seed: int = 21,
+                    section: str = "2", clock: int = 1, adbreak: str = "",
+                    grab_id: str = ""):
+        target_grow = float(seconds) if grow <= 0 else min(float(grow), float(seconds))
+        first_grow = max(1.0, target_grow * 0.8)
+        breaks = tuple(_parse_ranges(adbreak))
+        with mode1_lock:
+            gid = grab_id or _next_id("live")
+            src = _source_ts(seconds, seed, bool(clock), breaks)
+            now = int(time.time())
+            dvr.start(gid, vcn, title, section=section, seconds=seconds, source=src)
+            dvr.grow(gid, first_grow)
+            with Plex(plex_url, "demo") as plex:
+                places.learn(plex)
+                sync.refresh_grabs(plex)
+            rows.from_grabs(now)
+            plexrec.tick(now)
+            dvr.grow(gid, target_grow)
+            plexrec.tick(now + 5)
+            rec = db.one("SELECT * FROM recordings WHERE plex_grab_id = ?", (gid,))
+            if not rec or not rec["plex_src_path"]:
+                return JSONResponse({"ok": False, "error": "grab not located"}, status_code=500)
+            dest = recorder.broadcast_path(rec["uid"])
+            src_path = rec["plex_src_path"]
+            _wait_for(lambda: os.path.exists(dest) and os.path.getsize(dest) >= os.path.getsize(src_path), 30.0)
+            _wait_for(lambda: (recorder.tick(int(time.time())) or True)
+                      and recorder.view_info(rec["uid"])["segments"] > 0, 30.0)
+            if adbreak:
+                for a, b in _parse_ranges(adbreak):
+                    with db.tx() as c:
+                        c.execute("INSERT INTO ad_breaks (recording_id, start_s, end_s, final) VALUES (?, ?, ?, 0)",
+                                  (rec["id"], float(a), float(b)))
+        return {"ok": True, "id": rec["id"], "grab_id": gid, "uid": rec["uid"], "title": rec["title"]}
+
+    @web.app.post("/test/plex/finish")
+    def _plex_finish(how: str = "rename", grab_id: str = "", remove: str = "",
+                     hold: int = 0, tidy: int = 0):
+        gid = grab_id
+        if not gid:
+            row = db.one("SELECT plex_grab_id FROM recordings WHERE recorded_by = 'plex' "
+                         "AND plex_grab_id IS NOT NULL ORDER BY id DESC LIMIT 1")
+            gid = row["plex_grab_id"] if row else ""
+        rec = db.one("SELECT * FROM recordings WHERE plex_grab_id = ?", (gid,))
+        if not rec or not gid:
+            return JSONResponse({"ok": False, "error": "recording not found"}, status_code=404)
+        rec_id = rec["id"]
+        with mode1_lock:
+            now = int(time.time())
+            if how == "cut":
+                rem = _parse_ranges(remove or "60,90")
+                dvr.finish(gid, "cut", remove=rem)
+            elif how == "replace_late":
+                rem = _parse_ranges(remove or "60,90")
+                dvr.finish(gid, "replace_late", remove=rem)
+            else:
+                dvr.finish(gid, how)
+            with Plex(plex_url, "demo") as plex:
+                sync.refresh_grabs(plex)
+            plexrec.tick(now)
+            _wait_for(lambda: (recorder.tick(now) or True) and not recorder.busy(rec_id), 25.0)
+            plexrec.tick(now + 5)
+            if how == "cancel":
+                pass
+            elif how == "delete":
+                rows._checked.clear()
+                with Plex(plex_url, "demo") as plex:
+                    rows.check_gone(plex, now + 10)
+            elif hold:
+                cur = recorder.get(rec_id)
+                if cur and cur["state"] == "finished":
+                    switch.hold(cur, "held for test", now + 5)
+            else:
+                plexrec.tick(now + 140)
+                switch.mapper.drain(timeout=60.0)
+                if tidy:
+                    from app.plexrec import tidy as plex_tidy
+                    plex_tidy.tidy(int(time.time()) + 3600)
+        cur = recorder.get(rec_id)
+        return {
+            "ok": True,
+            "id": rec_id,
+            "rating_key": cur["plex_rating_key"] if cur else None,
+            "state": cur["state"] if cur else None,
+            "epoch": cur["source_epoch"] if cur else None,
+            "position": cur["position"] if cur else None,
+            "switch_state": cur["plex_switch_state"] if cur else None,
+            "cut_playlist": bool(cur and cur["plex_switch_state"] == "held" and cur["plex_cut_uid"]),
+            "plex_gone": cur["plex_gone"] if cur else None,
+        }
+
+    @web.app.post("/test/plex/setting")
+    async def _plex_setting(request: Request):
+        p = await _params(request)
+        if "key" in p and "value" in p:
+            db.set_setting(p["key"], p["value"])
+        for k, v in p.items():
+            if k not in ("key", "value"):
+                db.set_setting(k, v)
+        return {"ok": True}
+
+    @web.app.get("/test/plex/item")
+    def _plex_item(rating_key: str):
+        return {
+            "exists": rating_key in fake_plex.STATE.items,
+            "deleted": rating_key in fake_plex.STATE.item_deleted,
+        }
+
+    @web.app.post("/test/plex/reset")
+    def _plex_reset():
+        with mode1_lock:
+            switch.mapper.drain(timeout=10.0)
+            for r in db.query("SELECT id, uid, plex_cut_uid, plex_copy_state FROM recordings WHERE recorded_by = 'plex'"):
+                follow.forget(r["id"])
+                if recorder.busy(r["id"]):
+                    recorder.stop_follow(r["id"], r["plex_copy_state"] or "off")
+                ondemand.forget(r["uid"])
+                if r["plex_cut_uid"]:
+                    ondemand.forget(r["plex_cut_uid"])
+                    shutil.rmtree(recorder.rec_dir(r["plex_cut_uid"]), ignore_errors=True)
+                recorder.cancel(r["id"])
+            with db.tx() as c:
+                c.execute("DELETE FROM ad_breaks")
+                c.execute("DELETE FROM recordings WHERE recorded_by = 'plex'")
+                c.execute("DELETE FROM plex_grabs")
+                c.execute("DELETE FROM plex_hidden")
+                c.execute("DELETE FROM notices WHERE code LIKE 'plexrec_%'")
+            fake_plex.STATE.grabs.clear()
+            fake_plex.STATE.items.clear()
+            fake_plex.STATE.positions.clear()
+            fake_plex.STATE.item_deleted.clear()
+            dvr._src.clear()
+            dvr._pos.clear()
+            dvr._seconds.clear()
+            dvr._truth.clear()
+            for sub in ("films", "tv"):
+                sub_dir = os.path.join(lib, sub)
+                shutil.rmtree(sub_dir, ignore_errors=True)
+                os.makedirs(sub_dir, exist_ok=True)
+            plexrec._growth._seen.clear()
+            follow._growth_seen.clear()
+            rows._checked.clear()
+            tidy._cut_played.clear()
+            ondemand.allow()
+            for k, v in {"recorder_default": "plex", "plexrec_list": "1",
+                         "plexrec_copy": "1", "plexrec_delete_in_plex": "1",
+                         "plexrec_scan_finished": "1", "adskip_live": "1",
+                         "adskip_final": "1"}.items():
+                db.set_setting(k, v)
+            with Plex(plex_url, "demo") as plex:
+                places.learn(plex)
+        return {"ok": True}
+
+
 def main():
     import uvicorn
     plex_url, _ = ("", None) if NO_PLEX else fake_plex.start()
@@ -214,6 +461,16 @@ def main():
                      "tuner_url": tuner_url, "recorder_encoder": "software"}.items():
             db.set_setting(k, v)
         tunerbox.add_typed(garage.url)
+        if TEST_MODE1:
+            lib = os.environ["COUCHELEPHANT_LIBRARY"]
+            for sub in ("films", "tv"):
+                os.makedirs(os.path.join(lib, sub), exist_ok=True)
+            for k, v in {"recorder_default": "plex", "recorder_shows_section": "2",
+                         "recorder_movies_section": "1", "plexrec_list": "1",
+                         "plexrec_copy": "1", "plexrec_delete_in_plex": "1",
+                         "plexrec_scan_finished": "1", "adskip_live": "1",
+                         "adskip_final": "1"}.items():
+                db.set_setting(k, v)
     if AWAY:
         db.set_setting("away_mode", "1")
         pin = tls.ensure_own().fingerprint
@@ -557,7 +814,9 @@ def main():
         return {"ok": True}
 
     threading.Thread(target=demo_world.ticking, daemon=True).start()
-    airing = None if NO_PLEX else demo_world.longest_on_now()
+    if TEST_MODE1 and not NO_PLEX:
+        _setup_mode1_routes(plex_url)
+    airing = None if (NO_PLEX or TEST_MODE1) else demo_world.longest_on_now()
     if airing:
         rec_id = recorder.book(airing, trail_minutes=0)
         with db.tx() as c:

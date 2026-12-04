@@ -26,6 +26,9 @@ SETTINGS_ALLOW = (
     "recorder_shows_folder", "recorder_shows_section",
     "recorder_movies_folder", "recorder_movies_section", "recorder_keep_days",
     "oneoff_keep", "oneoff_keep_days",
+    "plexrec_list", "plexrec_copy", "plexrec_copies_max",
+    "plexrec_delete_in_plex", "plexrec_copy_idle_minutes",
+    "plexrec_cancel_keep_hours", "plexrec_scan_finished",
 )
 # Sent, but only after the address is masked.
 ADDRESS_SETTINGS = ("plex_url", "tuner_url")

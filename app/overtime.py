@@ -245,7 +245,8 @@ def tick(now: int | None = None) -> None:
         return
     now = now or int(time.time())
     for rec in db.query("SELECT * FROM recordings WHERE kind = 'recording' "
-                        "AND section = 'sports' AND state = 'recording'"):
+                        "AND section = 'sports' AND state = 'recording' "
+                        "AND recorded_by = 'couchelephant'"):
         try:
             _one(rec, now)
         except Exception as e:
@@ -315,6 +316,7 @@ def _tuner_wanted(rec, now) -> bool:
     # failed says so in its error, and is.
     waiting = [r for r in db.query(
         "SELECT id, error, channel_vcn FROM recordings WHERE kind = 'recording' AND state = 'scheduled' "
+        "AND recorded_by = 'couchelephant' "
         "AND starts_at <= ? AND stops_at > ? AND id != ?", (now, now, rec["id"]))
         if r["error"] or not recorder.busy(r["id"])]
     plex = not waiting and _plex_starting(now)

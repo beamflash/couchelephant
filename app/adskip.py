@@ -316,7 +316,9 @@ def _start_final(now):
             (MAX_FAILS, now - RETRY_SECONDS)):
         if rec["id"] in _scans:
             continue
-        src = recorder.broadcast_path(rec["uid"])
+        src = (rec["plex_path"] or ""
+               if rec["recorded_by"] == "plex" and rec["state"] == "in_plex"
+               else recorder.broadcast_path(rec["uid"]))
         if not os.path.exists(src):
             src = rec["library_path"] or rec["plex_path"] or ""
         if not src or not os.path.exists(src):

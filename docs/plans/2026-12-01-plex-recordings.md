@@ -89,6 +89,8 @@ Gaps and contradictions found while planning. Each is decided here so no task ha
 
 ### Task 2: The probe on the owner's Plex
 
+**Status (2026-12-02):** steps 1 to 3 and 6 are done and committed; steps 4 and 5 (the run on the owner's Plex, and replacing the defaults in the spec's "Addendum: probe results, pending") wait for the owner. The plan's defaults stand until then.
+
 **Files:**
 - Create: `scripts/plex_probe.py`, `tests/test_plex_probe.py`, `tests/data/plex_probe/` (scrubbed samples: `scheduled_inprogress.json`, `scheduled_complete.json`, `item_inprogress.json`, `item_final.json`, `dvrs.json`, `sections.json`, `grab_tree.json`, `timeline.json`)
 - Modify: `docs/specs/2026-11-29-plex-recordings.md` (new section "Addendum: probe results, <date>")

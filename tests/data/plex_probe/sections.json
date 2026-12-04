@@ -1,0 +1,26 @@
+{
+  "Directory": [
+    {
+      "Location": [
+        {
+          "id": 1,
+          "path": "/media/video/films"
+        }
+      ],
+      "key": "1",
+      "title": "Films",
+      "type": "movie"
+    },
+    {
+      "Location": [
+        {
+          "id": 2,
+          "path": "/media/video/tv"
+        }
+      ],
+      "key": "2",
+      "title": "TV Shows",
+      "type": "show"
+    }
+  ]
+}

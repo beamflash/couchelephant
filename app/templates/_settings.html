@@ -613,6 +613,73 @@
         </form>
       </section>
 
+      {% if plexrec_mode == 1 %}
+      <section data-sec="recording" data-tab="plex-recordings" data-tab-label="Plex recordings" hidden>
+        <h2>Plex recordings</h2>
+        <p class="dim">Plex makes these recordings. CouchElephant lists and plays them.</p>
+        {% if plexrec_why_off %}
+        <div class="banner bad" id="plexrecwhy">{{ plexrec_why_off }}</div>
+        {% endif %}
+        <form method="post" action="/settings/plex-recordings" class="setform" id="plexrecform">
+          <div class="field" data-find="plex recordings list show">
+            <label class="row">
+              <input type="hidden" name="plexrec_list" value="0">
+              <input type="checkbox" name="plexrec_list" value="1"
+                     {{ 'checked' if settings.plexrec_list != '0' }}>
+              <span>Show Plex recordings in the list</span>
+            </label>
+          </div>
+          <div class="field" data-find="plex recordings copy while record">
+            <label class="row">
+              <input type="hidden" name="plexrec_copy" value="0">
+              <input type="checkbox" name="plexrec_copy" value="1"
+                     {{ 'checked' if settings.plexrec_copy != '0' }}>
+              <span>Copy Plex recordings while they record</span>
+            </label>
+          </div>
+          <div class="field" data-find="plex recordings copies max limit">
+            <label for="plexrecmax">Most copies at once</label>
+            <label class="row">
+              <input id="plexrecmax" name="plexrec_copies_max" type="number" min="1" max="8"
+                     value="{{ settings.plexrec_copies_max or 2 }}" style="width:76px">
+            </label>
+          </div>
+          <div class="field" data-find="plex recordings delete remove">
+            <label class="row">
+              <input type="hidden" name="plexrec_delete_in_plex" value="0">
+              <input type="checkbox" name="plexrec_delete_in_plex" value="1"
+                     {{ 'checked' if settings.plexrec_delete_in_plex != '0' }}>
+              <span>Deleting a Plex recording also deletes it in Plex</span>
+            </label>
+          </div>
+          <div class="field" data-find="plex recordings copy idle minutes remove">
+            <label for="plexrecidle">Remove a copy this many minutes after the last watch</label>
+            <label class="row">
+              <input id="plexrecidle" name="plexrec_copy_idle_minutes" type="number" min="0" max="1440"
+                     value="{{ settings.plexrec_copy_idle_minutes or 10 }}" style="width:76px">
+            </label>
+          </div>
+          <div class="field" data-find="plex recordings cancel keep hours">
+            <label for="plexreccancel">Keep a copy that was canceled in Plex for N hours</label>
+            <label class="row">
+              <input id="plexreccancel" name="plexrec_cancel_keep_hours" type="number" min="0" max="720"
+                     value="{{ settings.plexrec_cancel_keep_hours or 24 }}" style="width:76px">
+            </label>
+          </div>
+          <div class="field" data-find="plex recordings scan finished already">
+            <label class="row">
+              <input type="hidden" name="plexrec_scan_finished" value="0">
+              <input type="checkbox" name="plexrec_scan_finished" value="1"
+                     {{ 'checked' if settings.plexrec_scan_finished != '0' }}>
+              <span>Look for already-finished Plex recordings</span>
+            </label>
+            <span class="help">Checked once an hour.</span>
+          </div>
+          <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
+        </form>
+      </section>
+      {% endif %}
+
       <section data-sec="recording" data-tab="televisions" data-tab-label="Televisions" hidden>
         <h2>Televisions</h2>
         <p class="dim">The CouchElephant app on an Apple TV plays what CouchElephant

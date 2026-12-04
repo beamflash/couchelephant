@@ -124,3 +124,25 @@ and a host reboot are ordinary events and neither is worth an alert.
 
 The title is the evidence, not the status. A 503 from a reverse proxy in front
 of Plex is a real fault and still has to be reported.
+
+## Probing a live Plex DVR (`scripts/plex_probe.py`)
+
+`scripts/plex_probe.py` watches a real Plex DVR recording read-only (`GET`
+requests plus `os.stat` and `ffprobe` on `.grab` and the final file; the token
+is read from an environment variable and never written to the log) and writes
+JSON lines plus a `--summary` report. It never writes, renames, moves, or
+deletes anything in a Plex folder.
+
+Until the probe runs against a real live recording on hardware, the Mode 1 code
+in `app/plexrec/` uses these provisional defaults (each verified against
+synthetic samples and `tests/fake_plex_dvr.py`):
+
+| Fact | Provisional default in use |
+| --- | --- |
+| DVR library item check (`is_dvr_item`) | First `Media.container` is `mpegts` and `Part.file` ends in `.ts` |
+| Commercial removal setting (`removal_on`) | DVR `comskipEnabled` setting read as true |
+| Subscription padding fields | `startOffsetMinutes` and `endOffsetMinutes` from the subscription's `Setting` list |
+| `.grab` file and folder names | Any `.ts` or MPEG-TS file under `.grab` at any depth that grew in the last 60 s; no naming convention assumed |
+| Grab `status` timing | `scheduled`, `inprogress`, `complete`; disappearing or going to `error` before `ends_at` is treated as canceled |
+| `Part.file` while in progress | Used when present on `/media/subscriptions/scheduled`, otherwise `.grab` discovery scores by start time, MPEG-TS program/provider and byte rate |
+| Move and late commercial removal | Follower reads by byte offset (surviving both rename and copy-then-delete); final file must stay unchanged for 120 s and is re-checked for 24 h |

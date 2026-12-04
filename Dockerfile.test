@@ -14,6 +14,12 @@ FROM mcr.microsoft.com/playwright/python:v1.49.1-noble
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
+# The real ffmpeg and fpcalc, for tests that make MPEG-TS programs and sound maps
+# (tests/teststreams.py). The suite's own ffmpeg is a fake; these call this one.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools \
+ && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY requirements.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir --break-system-packages \

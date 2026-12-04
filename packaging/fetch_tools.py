@@ -1,4 +1,4 @@
-"""Download the pinned ffmpeg, ffprobe (and comskip on Windows) into <dest>/bin.
+"""Download the pinned ffmpeg, ffprobe, fpcalc (and comskip on Windows) into <dest>/bin.
 
     python packaging/fetch_tools.py <windows|macos|linux> <x64|arm64> <dest>
 
