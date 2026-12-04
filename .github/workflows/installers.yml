@@ -264,6 +264,13 @@ jobs:
           # cryptography 50's Intel wheel loads Homebrew's OpenSSL, built for macOS 15.
           # 44.x carries its own OpenSSL, built for an old macOS.
           echo "cryptography==44.0.3" >> "$RUNNER_TEMP/requirements-macos.txt"
+          # numpy 2.2 publishes both macOS 14 wheels and macOS 10.13/11.0 wheels;
+          # pin the platform floor to macOS 13 so pip never picks the macOS 14 wheel.
+          NUMPY_LINE=$(grep '^numpy==' requirements.txt)
+          MAC_ARCH=$([ "${{ matrix.arch }}" = "arm64" ] && echo arm64 || echo x86_64)
+          pip download --dest "$RUNNER_TEMP/wheels" --only-binary=:all: \
+            --python-version 3.12 --platform "macosx_13_0_${MAC_ARCH}" "$NUMPY_LINE"
+          pip install --no-index --find-links "$RUNNER_TEMP/wheels" "$NUMPY_LINE"
           pip install -r "$RUNNER_TEMP/requirements-macos.txt" -r requirements-menubar.txt "pyinstaller==6.*"
 
       - name: Fetch ffmpeg

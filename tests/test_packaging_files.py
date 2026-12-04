@@ -64,6 +64,15 @@ def test_fpcalc_is_in_every_tools_entry_with_a_license():
         for item in entry["downloads"]:
             assert item["url"].startswith("https://")
             assert len(item["sha256"]) == 64
+            # Mid-month FFmpeg-Builds autobuild tags expire after 14 days; only
+            # end-of-month tags (day 28-31) are kept long term.
+            import re
+            m = re.search(r"/autobuild-(\d{4})-(\d{2})-(\d{2})-", item["url"])
+            if m:
+                assert int(m.group(3)) >= 28, f"{plat} pins expiring mid-month tag: {item['url']}"
+
+    installers_yml = (ROOT / ".github" / "workflows" / "installers.yml").read_text()
+    assert "--platform \"macosx_13_0_${MAC_ARCH}\"" in installers_yml
 
     for spec in ("packaging/couchelephant.spec", "packaging/macos/menubar.spec"):
         assert '"fpcalc"' in (ROOT / spec).read_text(), spec
