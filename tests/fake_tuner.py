@@ -37,6 +37,7 @@ class State:
         self.discover = True        # False: /discover.json answers 404, like some emulators
         self.status = True          # False: /status.json answers 404
         self.status_delay = 0       # seconds /status.json sleeps before it answers
+        self.status_hits = 0        # how many times /status.json was asked
 
 
 STATE = State()
@@ -93,6 +94,7 @@ class Handler(BaseHTTPRequestHandler):
                                "LineupURL": f"{st.url}/lineup.json"})
         if self.path == "/status.json" and self.state.status:
             st = self.state
+            st.status_hits += 1
             if st.status_delay:
                 time.sleep(st.status_delay)
             busy = list(st.plex_holds) + list(st.live)
@@ -114,7 +116,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 return
             st.streams.append(vcn)
-            st.live.append(vcn)
+            # This test's list: a stream the last test left ends later, and
+            # must not take an entry off the next test's list.
+            live = st.live
+            live.append(vcn)
             maker = _pattern(vcn) if VIDEO else None
             try:
                 self.send_response(200)
@@ -137,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
                 if maker:
                     maker.kill()
                     maker.wait()
-                st.live.remove(vcn)
+                live.remove(vcn)
             return
         self.send_response(404)
         self.send_header("Content-Length", "0")

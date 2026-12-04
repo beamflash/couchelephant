@@ -297,8 +297,11 @@ def head_interlaced(head) -> bool | None:
 def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
                  src: str | None = None, start_seg: int = 0, v0: float = 0.0,
                  playlist: str = "ff.m3u8", surround: bool = False,
-                 quick_probe: int = 0) -> list[str]:
+                 quick_probe: int = 0, height: int | None = None) -> list[str]:
     """The ffmpeg command that turns a broadcast on stdin into the viewing copy.
+
+    `height` scales a live copy down to that many lines (a small tile in a
+    multiview); None is the broadcast's own size.
 
     A keyframe is forced every segment length, by time and not by frame count,
     so a 30 and a 60 frame channel both cut into segments of the same length.
@@ -358,15 +361,24 @@ def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
     if enc == "vaapi" and interlaced:
         # Decoded on the CPU, which MPEG-2 barely notices, and encoded on the
         # GPU. Field rate, so 1080i sport keeps all 60 pictures a second.
-        args += ["-filter_complex", VAAPI_CAPTIONS_ONCE,
-                 "-map", "[v]", *audio, *timing, *VAAPI_ENCODE]
+        if height:
+            # Scaled on the chip, after the fields are split.
+            args += ["-filter_complex",
+                     VAAPI_CAPTIONS_ONCE + f";[v]scale_vaapi=w=-2:h={height}[o]",
+                     "-map", "[o]", *audio, *timing, *VAAPI_ENCODE]
+        else:
+            args += ["-filter_complex", VAAPI_CAPTIONS_ONCE,
+                     "-map", "[v]", *audio, *timing, *VAAPI_ENCODE]
     elif enc == "vaapi":
-        args += ["-map", "0:v:0", *audio, *timing, "-vf", VAAPI_UPLOAD, *VAAPI_ENCODE]
+        upload = VAAPI_UPLOAD + (f",scale_vaapi=w=-2:h={height}" if height else "")
+        args += ["-map", "0:v:0", *audio, *timing, "-vf", upload, *VAAPI_ENCODE]
     else:
         args += ["-map", "0:v:0", *audio, *timing]
         # Frame rate, not field rate: 1080p60 in software is more than a small
-        # machine can make as fast as it arrives.
-        args += ["-vf", "bwdif=mode=send_frame:deint=interlaced",
+        # machine can make as fast as it arrives. A smaller copy is never
+        # scaled up.
+        args += ["-vf", "bwdif=mode=send_frame:deint=interlaced"
+                 + (f",scale=-2:'min(ih,{height})'" if height else ""),
                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
                  "-maxrate", "8M", "-bufsize", "16M", "-pix_fmt", "yuv420p"]
     if not src:
@@ -807,9 +819,13 @@ class Converter:
     """ffmpeg, fed the broadcast file as it grows, writing the viewing copy."""
 
     def __init__(self, src: str, out_dir: str, growing, enc: str | None = None,
-                 quick: bool = True):
+                 quick: bool = True, height: int | None = None, from_end: bool = False):
         self.src, self.out_dir, self.growing = src, out_dir, growing
         self.quick = quick          # may ffmpeg's look at the stream be short
+        self.height = height        # lines to scale to, None for full size
+        # Start where the broadcast is now, not at its first byte: a second
+        # size of a channel already on, so it is live at once.
+        self.base = (_size(src) // 188) * 188 if from_end else 0
         self.enc = enc or encoder()
         self.proc: subprocess.Popen | None = None
         self.returncode: int | None = None
@@ -838,6 +854,7 @@ class Converter:
         until = time.time() + START_WAIT_SECONDS
         try:
             with open(self.src, "rb") as f:
+                f.seek(self.base)
                 while not self._stop and read < START_SCAN_BYTES:
                     chunk = f.read(64 * 1024)
                     if chunk:
@@ -860,7 +877,13 @@ class Converter:
     def _launch(self) -> bool:
         """Start ffmpeg once there is enough broadcast to know its shape."""
         head = self._find_start()
-        self.start_at, self.prefix = (head.offset, head.psi) if head else (0, b"")
+        if head:
+            self.start_at, self.prefix = self.base + head.offset, head.psi
+        else:
+            # A follower that found no start goes on from where the broadcast
+            # is now, so it is still live; a first copy from the first byte.
+            self.start_at = (_size(self.src) // 188) * 188 if self.base else 0
+            self.prefix = b""
         if head is None and not self._stop:
             log.info("no sequence start found in %s, converting from its first byte",
                      self.src)
@@ -900,7 +923,8 @@ class Converter:
             return False
         ff_log = open(os.path.join(self.out_dir, "ffmpeg.log"), "wb")
         self.proc = subprocess.Popen(convert_args(self.enc, self.out_dir, laced,
-                                                  surround=surround, quick_probe=quick_probe),
+                                                  surround=surround, quick_probe=quick_probe,
+                                                  height=self.height),
                                      stdin=subprocess.PIPE, stdout=ff_log, stderr=ff_log)
         ff_log.close()
         return True
@@ -968,23 +992,30 @@ class Converter:
 
 
 class Job:
-    """One recording in flight: its capture and its converter."""
+    """One recording in flight: its capture and its converter.
 
-    def __init__(self, rec):
+    A job with a `source` is a second size of a live channel: it has no
+    capture of its own and converts the source's broadcast file.
+    """
+
+    def __init__(self, rec, source: "Job | None" = None):
         self.id, self.uid = rec["id"], rec["uid"]
+        self.source = source
+        self.height = rec["live_height"] if "live_height" in rec.keys() else None
         self.capture: Capture | None = None
         self.converter: Converter | None = None
         self.convert_starts = 0
         self.capturing = False
         self.software = False       # the chip failed on this recording
         self.quick = True           # a quick start has not failed on it
+        self.started = time.monotonic()
 
     def start_capture(self, picker):
         self.capture = Capture(picker, broadcast_path(self.uid), self.id)
         self.capturing = True
         self.capture.start()
 
-    def start_converter(self, src: str | None = None):
+    def start_converter(self, src: str | None = None, from_end: bool = False):
         was = self.converter
         if was and was.failed():
             said = was.last_words()
@@ -1004,10 +1035,18 @@ class Job:
                             "for it: %s", self.id, said)
                 self.software = True
         self.convert_starts += 1
-        self.converter = Converter(src or broadcast_path(self.uid),
-                                   view_dir(self.uid), lambda: self.capturing,
-                                   enc="software" if self.software else None,
-                                   quick=self.quick)
+        if self.source:
+            source = self.source
+            self.converter = Converter(broadcast_path(source.uid), view_dir(self.uid),
+                                       lambda: source.capturing,
+                                       enc="software" if self.software else None,
+                                       quick=self.quick, height=self.height, from_end=True)
+        else:
+            self.converter = Converter(src or broadcast_path(self.uid),
+                                       view_dir(self.uid), lambda: self.capturing,
+                                       enc="software" if self.software else None,
+                                       quick=self.quick, height=self.height,
+                                       from_end=from_end)
         self.converter.start()
 
     def stop_capture(self, drain: bool = True):
@@ -1041,6 +1080,18 @@ def _describe_hold(job_id: int) -> str | None:
 
 
 tuner.describe_hold = _describe_hold
+
+
+def describe_session(job_id: int) -> dict | None:
+    """Which session holds one of our tuners: its id, channel and kind, so an
+    app can tell its own sessions from a recording's."""
+    rec = get(job_id)
+    if not rec:
+        return None
+    return {"session": str(rec["id"]), "vcn": str(rec["channel_vcn"]), "kind": rec["kind"]}
+
+
+tuner.describe_session = describe_session
 
 
 def _box_merged(old_id: int, new_id: int) -> None:
@@ -1221,26 +1272,138 @@ def recording_on(vcn: str):
         "ORDER BY kind = 'recording' DESC LIMIT 1", (str(vcn),))
 
 
-def start_live(vcn: str, title: str | None = None, channel_title: str | None = None) -> int:
-    """Watch a channel now. Joins whatever already holds it open."""
-    rec = recording_on(vcn) or db.one(
-        "SELECT * FROM recordings WHERE channel_vcn = ? AND kind = 'live' "
-        "AND state = 'scheduled' AND recorded_by = 'couchelephant'", (str(vcn),))
+# The sizes a live copy is made at, smallest first. Asked-for heights round up
+# to one of these; above the last is the broadcast's own size.
+LIVE_HEIGHTS = (360, 540, 720)
+
+
+def live_height(asked: str) -> int | None:
+    """The size a live session is made at, from what a player asked for.
+    "" is full size. Raises ValueError outside 240 to 1080 or for a non-number."""
+    asked = (asked or "").strip()
+    if not asked:
+        return None
+    if not asked.isdigit():
+        raise ValueError("height must be a whole number")
+    n = int(asked)
+    if not 240 <= n <= 1080:
+        raise ValueError("height must be 240 to 1080")
+    return next((h for h in LIVE_HEIGHTS if h >= n), None)
+
+
+class LiveLimit(tuner.TunerError):
+    """The server already makes as many live copies as it is set to."""
+
+
+def live_copies_max() -> int:
+    """The setting: the most live copies made at once, 0 for no limit."""
+    try:
+        return max(0, min(9, int(db.get_setting("live_copies_max") or 0)))
+    except ValueError:
+        return 0
+
+
+def live_feeds() -> int | None:
+    """The limit to tell people about: 1 to 8, else None (none, or a full 9)."""
+    n = live_copies_max()
+    return n if 1 <= n <= 8 else None
+
+
+def _live_copies() -> int:
+    """Live sessions making a copy of their own now (a kept holder makes none)."""
+    rows = db.query("SELECT id FROM recordings WHERE kind = 'live'")
+    return sum(1 for r in rows if r["id"] not in _kept)
+
+
+class NoTunerForLive(tuner.TunerError):
+    """A new live session found no free tuner, and there was nothing to join."""
+
+
+# Live rows _start_due could not give a tuner, so start_live can say so at once.
+_refused_live: set[int] = set()
+# A capture that has not connected yet holds no tuner the box can see. For
+# this long after it starts it still counts as busy.
+CONNECTING_SECONDS = 15
+
+
+def _connecting(vcn: str | None = None) -> int:
+    """Our captures started in the last few seconds that have not connected
+    and are not already counted in tuner._holds (reserved playlist streams)."""
+    now = time.monotonic()
+    boxes = tuner.carrying(vcn) if vcn is not None else None
+    n = 0
+    for jid, j in _jobs.items():
+        if not (j.capture and j.capturing and j.capture.box_id is None
+                and now - j.started < CONNECTING_SECONDS):
+            continue
+        if tuner.is_held(jid):
+            continue
+        if boxes is not None:
+            jvcn = j.capture._vcn()
+            if jvcn and not (tuner.carrying(jvcn) & boxes):
+                continue
+        n += 1
+    return n
+
+
+def _no_room_for_live(vcn: str) -> bool:
+    # Asked of the boxes now: a status a few seconds old misses the sessions
+    # started since, and a full house would be offered a tuner it has not got.
+    tunerbox.forget_statuses()
+    return tuner.free(vcn) - _connecting(vcn) <= 0
+
+
+def start_live(vcn: str, title: str | None = None, channel_title: str | None = None,
+               height: int | None = None) -> int:
+    """Watch a channel now, at `height` lines (None: full size). Joins, in
+    order: a recording of the channel (at its own size), a live session of it
+    at this size, else a live session of it at another size by following its
+    capture (no tuner). Raises NoTunerForLive at once when a new session can
+    get no tuner."""
+    vcn = str(vcn)
     now = int(time.time())
-    if rec:
-        _set(rec["id"], watched_at=now)
-        return rec["id"]
-    with db.tx() as c:
-        cur = c.execute(
-            """INSERT INTO recordings
-               (uid, kind, state, title, channel_vcn, channel_title, begins_at,
-                ends_at, starts_at, stops_at, source, watched_at, created_at,
-                updated_at)
-               VALUES (?, 'live', 'scheduled', ?, ?, ?, ?, ?, ?, ?, 'live', ?, ?, ?)""",
-            (uuid.uuid4().hex, title, str(vcn), channel_title, now,
-             now + LIVE_MAX_SECONDS, now, now + LIVE_MAX_SECONDS, now, now, now))
-        rec_id = cur.lastrowid
+    with _lock:
+        rec = db.one("SELECT * FROM recordings WHERE channel_vcn = ? AND kind = 'recording' "
+                     "AND state = 'recording' AND recorded_by = 'couchelephant' LIMIT 1", (vcn,))
+        if not rec:
+            rec = db.one("SELECT * FROM recordings WHERE channel_vcn = ? AND kind = 'live' "
+                         "AND state IN ('scheduled', 'recording') AND live_height IS ? "
+                         "ORDER BY id LIMIT 1", (vcn, height))
+            if rec and rec["id"] in _kept:
+                # A kept holder wanted at its own size again: its copy restarts.
+                _kept.discard(rec["id"])
+                job = _jobs.get(rec["id"])
+                if job:
+                    job.start_converter(from_end=True)
+        if rec:
+            _set(rec["id"], watched_at=now)
+            return rec["id"]
+        most = live_copies_max()
+        if most and _live_copies() >= most:
+            raise LiveLimit(f"This server is already making {most} live channels. "
+                            "Remove a tile first.")
+        holder = db.one("SELECT * FROM recordings WHERE channel_vcn = ? AND kind = 'live' "
+                        "AND live_source IS NULL AND state IN ('scheduled', 'recording') "
+                        "ORDER BY id LIMIT 1", (vcn,))
+        with db.tx() as c:
+            cur = c.execute(
+                """INSERT INTO recordings
+                   (uid, kind, state, title, channel_vcn, channel_title, begins_at,
+                    ends_at, starts_at, stops_at, source, watched_at, created_at,
+                    updated_at, live_height, live_source)
+                   VALUES (?, 'live', 'scheduled', ?, ?, ?, ?, ?, ?, ?, 'live', ?, ?, ?, ?, ?)""",
+                (uuid.uuid4().hex, title, vcn, channel_title, now,
+                 now + LIVE_MAX_SECONDS, now, now + LIVE_MAX_SECONDS, now, now, now,
+                 height, holder["id"] if holder else None))
+            rec_id = cur.lastrowid
     tick()
+    with _lock:
+        if rec_id in _refused_live and rec_id not in _jobs:
+            _refused_live.discard(rec_id)
+            rec = get(rec_id)
+            if rec:
+                _end_live(rec)
+            raise NoTunerForLive(f"No free tuner for {vcn}. {_busy_words(vcn)}")
     return rec_id
 
 
@@ -1367,13 +1530,25 @@ def _start_due(now):
         "AND recorded_by = 'couchelephant' "
         "AND starts_at <= ? AND stops_at > ? "
         # Recordings before live sessions, so a recording gets the tuner.
-        "ORDER BY kind = 'recording' DESC, starts_at", (now, now))
+        "ORDER BY kind = 'recording' DESC, live_source IS NOT NULL, starts_at", (now, now))
     for rec in rows:
         if rec["id"] in _jobs:
+            continue
+        if rec["live_source"]:
+            # A second size: no tuner, it follows its source's capture.
+            source = _jobs.get(rec["live_source"])
+            if source and source.capturing:
+                job = Job(rec, source)
+                _jobs[rec["id"]] = job
+                job.start_converter()
             continue
         if paused and rec["kind"] == "recording":
             continue                     # paused from the tray; a live view still starts
         try:
+            # A new live session takes a tuner only when one is free now, so
+            # its player hears at once instead of waiting on a busy box.
+            if rec["kind"] == "live" and _no_room_for_live(rec["channel_vcn"]):
+                raise tuner.NoTunerFree("Every tuner is in use.")
             # Asked once here for the refusal and its words; the capture asks
             # again each time it has to choose a box.
             try:
@@ -1382,15 +1557,18 @@ def _start_due(now):
                 # A full playlist: a live session of ours may be on it.
                 if rec["kind"] != "recording":
                     raise
-                _make_room(now, rec["channel_vcn"])
+                _make_room(now, rec["channel_vcn"], rec["title"])
                 tuner.pick(rec["channel_vcn"])
             else:
                 if rec["kind"] == "recording":
-                    _make_room(now, rec["channel_vcn"])
+                    _make_room(now, rec["channel_vcn"], rec["title"])
         except tuner.TunerError as e:
             _set(rec["id"], error=_busy_words(rec["channel_vcn"])
                  if isinstance(e, tuner.NoTunerFree) else str(e))
+            if rec["kind"] == "live" and isinstance(e, tuner.NoTunerFree):
+                _refused_live.add(rec["id"])
             continue
+        _refused_live.discard(rec["id"])
         job = Job(rec)
         _jobs[rec["id"]] = job
         job.start_capture(_picker_for(rec["id"], rec["channel_vcn"]))
@@ -1413,7 +1591,7 @@ def _picker_for(rec_id, first_vcn):
     return pick
 
 
-def _make_room(now, vcn):
+def _make_room(now, vcn, title: str | None = None):
     """A recording of this channel is due. If no tuner that carries it is free,
     close one of our own live sessions that sits on such a box. A tuner Plex
     holds is never taken, and a live session on a box that cannot carry the
@@ -1427,7 +1605,7 @@ def _make_room(now, vcn):
     for job_id, job in list(_jobs.items()):
         rec = get(job_id)
         if rec and rec["kind"] == "live" and job.capture and job.capture.box_id in boxes:
-            _end_live(rec)
+            _end_live(rec, _why_recording(title), force=True)
             return
 
 
@@ -1447,9 +1625,12 @@ def _watch_running(now):
             if cap.connected_at and rec["state"] == "scheduled":
                 cols.update(state="recording", started_at=cap.connected_at)
             _set(rec_id, **cols)
+        if job.source and rec["state"] == "scheduled" and job.source.capture \
+                and job.source.capture.connected_at:
+            _set(rec_id, state="recording", started_at=job.source.capture.connected_at)
         conv = job.converter
         if conv and conv.failed() and job.convert_starts <= CONVERT_RETRIES:
-            job.start_converter()
+            job.start_converter(from_end=bool(job.source))
         if not job.capturing and conv and not conv.alive():
             # Capture ended earlier and the copy has now caught up and closed.
             _jobs.pop(rec_id, None)
@@ -1467,7 +1648,7 @@ def _stop_due(now):
         job.stop_capture()
         got = job.capture.bytes if job.capture else 0
         if rec["kind"] == "live":
-            _end_live(rec)
+            _end_live(rec, WHY_LONG, force=True)
         elif got or (rec["bytes"] or 0):
             _set(rec_id, state="finished", ended_at=now,
                  bytes=max(got, rec["bytes"] or 0), error=None)
@@ -1491,9 +1672,11 @@ def pause_limit() -> int:
 def _close_idle_live(now):
     held = max(LIVE_IDLE_SECONDS, pause_limit())
     for rec in db.query("SELECT * FROM recordings WHERE kind = 'live'"):
+        if rec["id"] in _kept:
+            continue                # its followers keep it; it ends with them
         idle = held if _live_paused.get(rec["id"], True) else LIVE_IDLE_SECONDS
         if (rec["watched_at"] or 0) < now - idle:
-            _end_live(rec)
+            _end_live(rec, WHY_IDLE)
 
 
 def stop_live(rec_id: int) -> None:
@@ -1504,15 +1687,77 @@ def stop_live(rec_id: int) -> None:
             _end_live(rec)
 
 
-def _end_live(rec):
-    """A live session leaves nothing behind: no row, no files."""
+# Live sessions nobody watches whose capture is kept for their followers
+# (second sizes of the channel). Each ends when its last follower does.
+_kept: set[int] = set()
+
+
+# Why the server ended a live session, kept a while so its player can say so:
+# row id -> (the words, when).
+_ended_why: dict[int, tuple[str, int]] = {}
+ENDED_WHY_SECONDS = 600
+WHY_IDLE = "Ended: nobody was watching it."
+WHY_LONG = "Ended: live TV stops after 12 hours."
+
+
+def _why_recording(title: str | None) -> str:
+    return f"Ended: a recording of {title or 'another channel'} needed this tuner."
+
+
+def ended_why(rec_id: int) -> str | None:
+    """The words for a live session the server ended in the last ten minutes."""
+    got = _ended_why.get(rec_id)
+    if not got:
+        return None
+    if got[1] < int(time.time()) - ENDED_WHY_SECONDS:
+        _ended_why.pop(rec_id, None)
+        return None
+    return got[0]
+
+
+def _followers(rec_id: int) -> list:
+    return db.query("SELECT * FROM recordings WHERE kind = 'live' AND live_source = ?",
+                    (rec_id,))
+
+
+def _end_live(rec, why: str | None = None, force: bool = False):
+    """A live session leaves nothing behind: no row, no files. `why` is kept
+    for its player when the server ended it.
+
+    A session whose capture other sizes follow is kept instead (its own copy
+    stops), unless `force`, which ends the followers with it."""
+    now = int(time.time())
+    for old in [k for k, (_, at) in _ended_why.items() if at < now - ENDED_WHY_SECONDS]:
+        _ended_why.pop(old, None)
+    followers = _followers(rec["id"])
+    if followers and not force:
+        job = _jobs.get(rec["id"])
+        if job and job.converter:
+            job.converter.stop()
+            job.converter = None
+        shutil.rmtree(view_dir(rec["uid"]), ignore_errors=True)
+        _live_paused.pop(rec["id"], None)
+        _kept.add(rec["id"])
+        if why:
+            _ended_why[rec["id"]] = (why, now)
+        return
+    _kept.discard(rec["id"])         # first, so its followers do not end it again
+    for f in followers:
+        _end_live(f, why, force=True)
     _live_paused.pop(rec["id"], None)
+    if why:
+        _ended_why[rec["id"]] = (why, now)
     job = _jobs.pop(rec["id"], None)
     if job:
         job.stop()
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
     with db.tx() as c:
         c.execute("DELETE FROM recordings WHERE id = ?", (rec["id"],))
+    source = rec["live_source"]
+    if source in _kept and not _followers(source):
+        held = get(source)
+        if held:
+            _end_live(held, why, force=True)
 
 
 def _give_up_on_missed(now):
@@ -1622,3 +1867,6 @@ def shutdown() -> None:
         for job in _jobs.values():
             job.stop()
         _jobs.clear()
+        _kept.clear()
+        _refused_live.clear()
+        _ended_why.clear()

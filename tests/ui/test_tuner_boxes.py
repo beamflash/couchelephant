@@ -71,3 +71,21 @@ def test_add_by_address_is_off_while_its_request_is_out(boxes):
     page.locator("#tuneradd").dispatch_event("click")
     page.wait_for_function("!document.querySelector('#tuneradd').disabled")
     assert len(posts) == 1
+
+
+def test_the_feeds_line_shows_under_the_tuners(page, two_boxes):
+    def open_tuners():
+        page.goto("/settings")
+        page.wait_for_selector("#setnav .nav-item")
+        page.click('.nav-item[data-sec="recording"]')
+        page.click('#settabs .tab:has-text("CouchElephant DVR")')
+        page.wait_for_selector("#tunerlist .tbox")
+    db.set_setting("live_copies_max", "4")
+    open_tuners()
+    page.wait_for_selector("#tunerfeeds:not([hidden])")
+    assert page.locator("#tunerfeeds").inner_text() == \
+        "This server can feed 4 live channels at once."
+    assert page.locator("#reccopies").input_value() == "4"
+    db.set_setting("live_copies_max", "0")
+    open_tuners()
+    assert not page.locator("#tunerfeeds").is_visible()

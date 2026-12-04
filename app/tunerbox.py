@@ -406,6 +406,13 @@ def unreachable(box) -> bool:
         return bool(c and c["addr"] == box["address"] and c.get("dead"))
 
 
+def forget_statuses() -> None:
+    """The next status read asks every box again, for a check that must be
+    up to the moment (a new live session taking the last tuner)."""
+    with _lock:
+        _statuses.clear()
+
+
 def status(box) -> list[dict] | None:
     """One row per tuner, a busy one carrying `VctNumber`. None when the box
     has no /status.json (some emulators). Asked at most every few seconds."""

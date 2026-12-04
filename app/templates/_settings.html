@@ -451,6 +451,7 @@
             <label>Tuners</label>
             <span class="help" id="tunersay">Looking for your tuners.</span>
             <div id="tunerlist" class="tunerlist"></div>
+            <span class="help" id="tunerfeeds" hidden></span>
             <span class="help" id="tunerbridge" hidden>Boxes on your network cannot be found
               from inside this container. Add them by address.</span>
             <div class="row">
@@ -486,6 +487,16 @@
             <span class="help">How long a live channel stays paused before it carries on
               playing. The tuner is held that long for a paused television, so you come
               back to where you stopped. A recording that needs the tuner still takes it.</span>
+          </div>
+          <div class="field" data-find="multiview live channels at once copies limit">
+            <label for="reccopies">Most live channels at once (0 for no limit)</label>
+            <label class="row">
+              <input id="reccopies" name="live_copies_max" type="number" min="0" max="9"
+                     value="{{ settings.live_copies_max or 0 }}" style="width:76px">
+            </label>
+            <span class="help">Each live channel watched is one copy this server makes.
+              Set this if the server cannot make many at once, for a multiview on an
+              Apple TV or iPad. A second screen on the same channel does not count.</span>
           </div>
           <div class="field" data-find="encoder hardware vaapi quicksync software ffmpeg">
             <label for="recenc">Making the copy you watch</label>

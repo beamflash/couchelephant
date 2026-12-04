@@ -613,6 +613,8 @@ DEFAULTS = {
     # How long live TV may stay paused. The tuner is held that long for a player
     # that has gone quiet, and a player paused that long carries on playing.
     "live_pause_minutes": "30",
+    # The most live copies the server makes at once (0: no limit).
+    "live_copies_max": "0",
     # Ad breaks found by comskip, for a Skip button in CouchElephant's own
     # players. One while a recording is still being made, one after it ends.
     "adskip_live": "1",
@@ -689,6 +691,10 @@ def tx():
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS will not
 # add them to a database that already exists, so they are applied by hand.
 MIGRATIONS = [
+    # A live session at a smaller size (NULL: the broadcast's own), and the
+    # live row whose capture it reads (NULL: its own). Multiview's tiles.
+    ("recordings", "live_height", "INTEGER"),
+    ("recordings", "live_source", "INTEGER"),
     # Plex recordings (app/plexrec). Who made the row: 'couchelephant' (every
     # row before this) or 'plex' (a recording Plex made, followed here).
     ("recordings", "recorded_by", "TEXT NOT NULL DEFAULT 'couchelephant'"),

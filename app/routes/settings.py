@@ -112,6 +112,7 @@ NUMBERS = {
     "recorder_trail_minutes": (0, 240),
     "recorder_keep_days": (0, 240),
     "live_pause_minutes": (5, 240),
+    "live_copies_max": (0, 9),
     "overtime_cap_minutes": (0, 360),
     "oneoff_keep_days": (1, 365),
     "plexrec_copies_max": (1, 8),
@@ -238,6 +239,7 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str = Form("a
                       recorder_movies_section: str | None = Form(None),
                       recorder_keep_days: str | None = Form(None),
                       live_pause_minutes: str = Form("30"),
+                      live_copies_max: str | None = Form(None),
                       adskip_live: str = Form("0"), adskip_final: str = Form("0"),
                       sports_overtime: str = Form("0"),
                       overtime_cap_minutes: str = Form("180"),
@@ -259,6 +261,7 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str = Form("a
                recorder_movies_section=recorder_movies_section,
                recorder_keep_days=recorder_keep_days,
                live_pause_minutes=live_pause_minutes,
+               live_copies_max=live_copies_max,
                adskip_live=adskip_live, adskip_final=adskip_final,
                sports_overtime=sports_overtime,
                overtime_cap_minutes=overtime_cap_minutes,
@@ -311,7 +314,10 @@ def _tuners_out(**extra) -> dict:
     except tuner.TunerError:
         free = 0
     return {"ok": True, "boxes": _box_list(), "free": free, "total": tuner.total(),
-            "can_find_on_network": db.get_setting("tuner_broadcast_ok") != "0", **extra}
+            "can_find_on_network": db.get_setting("tuner_broadcast_ok") != "0",
+            # How many live channels the server can make at once, when it is
+            # set lower than a full multiview.
+            "feeds": recorder.live_feeds(), **extra}
 
 
 def _may_change(request: Request) -> bool:
@@ -334,9 +340,16 @@ _PLAYLIST_ROW = "Change playlists in Settings, Playlists."
 
 
 @router.get("/api/tv/tuners")
-def tuners_list():
-    """Every HDHomeRun box and what each tuner is doing."""
-    return JSONResponse(_tuners_out())
+def tuners_list(channels: str = ""):
+    """Every HDHomeRun box and what each tuner is doing. `channels=1` adds
+    the free count per channel, from one status read of every box."""
+    extra = {}
+    if channels == "1":
+        try:
+            extra["free_by_channel"] = tuner.free_by_channel()
+        except tuner.TunerError:
+            extra["free_by_channel"] = {}
+    return JSONResponse(_tuners_out(**extra))
 
 
 @router.post("/api/tv/tuners")

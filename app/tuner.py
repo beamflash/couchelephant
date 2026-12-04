@@ -29,6 +29,8 @@ _hold_lock = threading.Lock()
 
 # Set by the recorder: a job id to the words for its tuner ("Recording: ...").
 describe_hold = None
+# Set by the recorder: a job id to {"session", "vcn", "kind"} for its tuner.
+describe_session = None
 
 
 def allowed_boxes():
@@ -73,6 +75,11 @@ def reserve(job_id: int, box, vcn: str) -> bool:
 def release(job_id: int) -> None:
     with _hold_lock:
         _holds.pop(job_id, None)
+
+
+def is_held(job_id: int) -> bool:
+    with _hold_lock:
+        return job_id in _holds
 
 
 def _held_on(box_id: int) -> list[tuple[int, str]]:
@@ -234,6 +241,26 @@ def free(vcn: str | None = None, hdhr_only: bool = False) -> int:
     return sum(_free_on(b, sts[b["id"]]) for b in boxes)
 
 
+def free_by_channel() -> dict[str, int]:
+    """Free tuners for every channel in the lineup, from one status read of
+    every box: per channel, the free count on the boxes that carry it."""
+    boxes = allowed_boxes()
+    if not boxes:
+        return {}
+    sts = tunerbox.statuses(boxes)
+    free_on = {b["id"]: _free_on(b, sts[b["id"]]) for b in boxes}
+    lineups = tunerbox.lineups([b for b in boxes if not tunerbox.is_m3u(b)])
+    out: dict[str, int] = {}
+    for b in boxes:
+        rows = tunerbox.lineup(b)[0] if tunerbox.is_m3u(b) else lineups.get(b["id"], ([], False))[0]
+        for row in rows or []:
+            vcn = str(row.get("GuideNumber") or "")
+            if not vcn or refusal(row):
+                continue
+            out[vcn] = out.get(vcn, 0) + free_on[b["id"]]
+    return out
+
+
 def total() -> int:
     """Tuners across every enabled box that answered within the last hour."""
     cutoff = time.time() - 3600
@@ -263,19 +290,22 @@ def box_tuners(box) -> list[dict]:
     mine = _held_on(box["id"])
     out = []
 
+    def line(job, v):
+        text = describe_hold(job) if describe_hold else None
+        said = (describe_session(job) if describe_session else None) or {}
+        return {"state": "ours", "label": text or f"Live: {v}", **said}
+
     def ours(vcn):
         for i, (job, v) in enumerate(mine):
             if v == str(vcn):
                 mine.pop(i)
-                text = describe_hold(job) if describe_hold else None
-                return {"state": "ours", "label": text or f"Live: {v}"}
+                return line(job, v)
         return None
 
     if st is None:
         # No /status.json: all we know is what we hold.
         for job, v in mine:
-            text = describe_hold(job) if describe_hold else None
-            out.append({"state": "ours", "label": text or f"Live: {v}"})
+            out.append(line(job, v))
         out += [{"state": "free", "label": "Free"} for _ in range(max(0, _count(box) - len(mine)))]
         return out
     for t in st:

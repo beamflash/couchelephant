@@ -556,6 +556,24 @@ Testing is never cut (launch spec).
   unchanged. Single-channel live TV must behave as before, including the
   guide-over-player Down press.
 
+### Measured, 2026-12-03
+
+- **Server VAAPI soak** (Intel Core i5-1135G7 Iris Xe, 9 synthetic 1080i/720p
+  channels, 5 min per count): 9 of 9 concurrent channels passed at Full size
+  (1.000x, loadavg 6.76), 540p (1.000x, loadavg 5.61), and 360p (1.000x to
+  1.017x, loadavg 7.05). `live_copies_max` stays `0` on this hardware.
+- **Apple TV 4K (`AppleTV14,1`, tvOS 27.2.1) decode test** on real 1080i
+  broadcast streams (5 min each):
+  - 4 tiles, Full: 0 dropped of 70,367 frames, 107 MB memory, 0 memory
+    warnings, first frame 0.5 s, one startup live-edge stall (7.1 s).
+  - 9 tiles, Full: 0 dropped of 157,595 frames, 110 MB memory, 0 memory
+    warnings, first frame 2.8 s, one startup live-edge stall (6.5 s), smooth
+    and usable by eye.
+- **Decision:** `MultiviewRules.cap(model:)` raised to 9 for `AppleTV14,1` and
+  newer; older Apple TVs and iPad stay at 4 until tested. Keep
+  `720`/`540`/`360` scaling active for lower bandwidth and lighter decode on
+  smaller tiles.
+
 ## Build order (for the plan)
 
 1. **Server first.** Fast refusal, `height`, session ids in the tuner list,

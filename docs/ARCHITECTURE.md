@@ -99,6 +99,17 @@ that died is settled on the next tick from what is on disk. `handover.tick()`
 moves one finished recording at a time in its own thread, because a copy to a
 network disk takes minutes. It deletes nothing until Plex lists the file.
 
+Live sessions are rows of `kind 'live'`. A `Job` with a `source` is a second
+size of a channel already on: no capture of its own, its `Converter` reads the
+source's broadcast file from its current end. `_end_live` keeps a source that
+still has followers (`_kept`, hidden from the idle close) and ends it with the
+last of them; `_make_room` and the 12-hour limit end a source and its
+followers together, and `_ended_why` keeps the reason for ten minutes so a
+player's keepalive can say it. `start_live` refuses at once (`NoTunerForLive`)
+when the boxes, read fresh, have no free tuner left after our own captures
+still connecting. The apps' multiview (`clients/apple`, `Shared/Multiview*.swift`)
+is built from these generic pieces; the server has no multiview route.
+
 `folders.py` warns before that copy can fail. Plex makes a show's folder as
 its own user, and CouchElephant, another user (or root squashed over NFS),
 may not be able to write it. Setup and then once a day it reads the owner, group and mode of every show

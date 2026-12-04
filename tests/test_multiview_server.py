@@ -1,0 +1,798 @@
+"""The server side of multiview, all of it generic: live TV that refuses at
+once when no tuner is free, a smaller copy of a channel, a second size on the
+same tuner, who holds each tuner, why a session ended, and how many live
+copies the server makes at once.
+
+Driven against the fake HDHomeRun over real HTTP, like test_recorder.py.
+"""
+import os
+import shutil
+import subprocess
+import time
+
+import pytest
+
+from app import db, recorder
+from app import tuner as tuner_mod
+from tests import fake_tuner
+from tests.test_recorder import _airing, _until
+
+SIX = [("5.1", "KCTV"), ("9.1", "KMBC"), ("41.1", "KSHB"),
+       ("62.1", "KXXX"), ("19.1", "KCPT"), ("50.1", "KPXE")]
+
+
+@pytest.fixture
+def six(tuner, monkeypatch):
+    """The fake box with 4 tuners and 6 channels, and no looking for real
+    boxes on the network: run outside the container, the app's own discovery
+    found a real one and counted its tuners."""
+    from app import tunerbox
+    monkeypatch.setattr(tunerbox, "broadcast", lambda *a, **k: [])
+    tuner.lineup = SIX
+    tuner.total = 4
+    return tuner
+
+
+def _live_rows():
+    return db.one("SELECT COUNT(*) c FROM recordings WHERE kind = 'live'")["c"]
+
+
+# ---------- Task 1: refuse at once ----------
+
+def test_a_fifth_session_is_refused_at_once(client, six):
+    for vcn in ("5.1", "9.1", "41.1", "62.1"):
+        assert client.post(f"/api/tv/live/{vcn}").status_code == 200
+    _until(lambda: len(six.live) == 4)
+    t = time.time()
+    r = client.post("/api/tv/live/19.1")
+    assert time.time() - t < 2
+    assert r.status_code == 409
+    body = r.json()
+    assert body["ok"] is False and body["no_tuner"] is True
+    assert body["error"] == "No free tuner for 19.1. Every tuner is in use."
+    assert _live_rows() == 4
+    assert len(six.streams) == 4
+
+
+def test_four_at_once_before_any_stream_connects_still_refuses_the_fifth(client, six):
+    """The box says nothing is busy until a stream connects, so a start that
+    is still connecting counts as busy."""
+    for vcn in ("5.1", "9.1", "41.1", "62.1"):
+        assert client.post(f"/api/tv/live/{vcn}").status_code == 200
+    assert client.post("/api/tv/live/19.1").status_code == 409
+    _until(lambda: len(six.live) == 4)
+    assert _live_rows() == 4
+
+
+def test_a_status_read_seconds_ago_does_not_hide_a_full_house(client, six, monkeypatch):
+    from app import tunerbox
+    monkeypatch.setattr(tunerbox, "STATUS_TTL", 30)
+    assert tuner_mod.free() == 4            # read once, and kept for 30 s
+    for vcn in ("5.1", "9.1", "41.1", "62.1"):
+        assert client.post(f"/api/tv/live/{vcn}").status_code == 200
+    _until(lambda: len(six.live) == 4)
+    _until(lambda: all(j.capture.box_id for j in recorder._jobs.values()))
+    assert client.post("/api/tv/live/19.1").status_code == 409
+
+
+def test_the_same_channel_joins_with_every_tuner_busy(client, six):
+    ids = [client.post(f"/api/tv/live/{v}").json()["recording"]["id"]
+           for v in ("5.1", "9.1", "41.1", "62.1")]
+    _until(lambda: len(six.live) == 4)
+    r = client.post("/api/tv/live/9.1")
+    assert r.status_code == 200
+    assert r.json()["recording"]["id"] == ids[1]
+
+
+def test_a_recording_channel_joins_with_every_tuner_busy(client, six):
+    now = int(time.time())
+    rec_id = recorder.book(_airing("a1", "g1", "50.1", now - 60))
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    for vcn in ("5.1", "9.1", "41.1"):
+        assert client.post(f"/api/tv/live/{vcn}").status_code == 200
+    _until(lambda: len(six.live) == 4)
+    r = client.post("/api/tv/live/50.1")
+    assert r.status_code == 200 and r.json()["recording"]["id"] == rec_id
+
+
+def test_an_encrypted_channel_still_answers_400_with_why(client, six):
+    six.extra = [{"GuideNumber": "105.1", "DRM": 1, "URL": "x"}]
+    r = client.post("/api/tv/live/105.1")
+    assert r.status_code == 400 and "encrypted" in r.json()["error"]
+
+
+def test_plex_held_tuners_refuse_too(client, six):
+    six.plex_holds = ["5.1", "9.1", "41.1", "62.1"]
+    r = client.post("/api/tv/live/19.1")
+    assert r.status_code == 409 and r.json()["no_tuner"] is True
+    assert _live_rows() == 0
+    assert six.streams == []
+
+
+def test_start_live_raises_no_tuner_for_live(six):
+    six.plex_holds = ["5.1", "9.1", "41.1", "62.1"]
+    with pytest.raises(recorder.NoTunerForLive, match="No free tuner for 19.1"):
+        recorder.start_live("19.1")
+    assert isinstance(recorder.NoTunerForLive("x"), tuner_mod.TunerError)
+
+
+# ---------- Task 2: a smaller copy, and a second size on the same tuner ----------
+
+# Today's commands (1.5.54), saved: an absent height must give exactly these.
+TODAY = {('software', False): ['ffmpeg',
+                       '-hide_banner',
+                       '-loglevel',
+                       'error',
+                       '-y',
+                       '-fflags',
+                       '+genpts+discardcorrupt',
+                       '-analyzeduration',
+                       '1000000',
+                       '-probesize',
+                       '1000000',
+                       '-i',
+                       'pipe:0',
+                       '-map',
+                       '0:v:0',
+                       '-map',
+                       '0:a:0?',
+                       '-map',
+                       '0:a:0?',
+                       '-fps_mode:v',
+                       'passthrough',
+                       '-vf',
+                       'bwdif=mode=send_frame:deint=interlaced',
+                       '-c:v',
+                       'libx264',
+                       '-preset',
+                       'veryfast',
+                       '-crf',
+                       '21',
+                       '-maxrate',
+                       '8M',
+                       '-bufsize',
+                       '16M',
+                       '-pix_fmt',
+                       'yuv420p',
+                       '-g',
+                       '999999',
+                       '-sc_threshold',
+                       '0',
+                       '-force_key_frames',
+                       'expr:gte(t,if(lt(n_forced,4),n_forced,(n_forced-3)*4))',
+                       '-c:a:0',
+                       'copy',
+                       '-c:a:1',
+                       'aac',
+                       '-ac:a:1',
+                       '2',
+                       '-b:a:1',
+                       '160k',
+                       '-f',
+                       'hls',
+                       '-hls_time',
+                       '4',
+                       '-hls_init_time',
+                       '1',
+                       '-hls_playlist_type',
+                       'event',
+                       '-hls_flags',
+                       'independent_segments+program_date_time',
+                       '-hls_segment_filename',
+                       '/out/seg%05d.ts',
+                       '/out/index.m3u8'],
+ ('software', True): ['ffmpeg',
+                      '-hide_banner',
+                      '-loglevel',
+                      'error',
+                      '-y',
+                      '-fflags',
+                      '+genpts+discardcorrupt',
+                      '-analyzeduration',
+                      '1000000',
+                      '-probesize',
+                      '1000000',
+                      '-i',
+                      'pipe:0',
+                      '-map',
+                      '0:v:0',
+                      '-map',
+                      '0:a:0?',
+                      '-map',
+                      '0:a:0?',
+                      '-fps_mode:v',
+                      'passthrough',
+                      '-vf',
+                      'bwdif=mode=send_frame:deint=interlaced',
+                      '-c:v',
+                      'libx264',
+                      '-preset',
+                      'veryfast',
+                      '-crf',
+                      '21',
+                      '-maxrate',
+                      '8M',
+                      '-bufsize',
+                      '16M',
+                      '-pix_fmt',
+                      'yuv420p',
+                      '-g',
+                      '999999',
+                      '-sc_threshold',
+                      '0',
+                      '-force_key_frames',
+                      'expr:gte(t,if(lt(n_forced,4),n_forced,(n_forced-3)*4))',
+                      '-c:a:0',
+                      'copy',
+                      '-c:a:1',
+                      'aac',
+                      '-ac:a:1',
+                      '2',
+                      '-b:a:1',
+                      '160k',
+                      '-f',
+                      'hls',
+                      '-hls_time',
+                      '4',
+                      '-hls_init_time',
+                      '1',
+                      '-hls_playlist_type',
+                      'event',
+                      '-hls_flags',
+                      'independent_segments+program_date_time',
+                      '-hls_segment_filename',
+                      '/out/seg%05d.ts',
+                      '/out/index.m3u8'],
+ ('vaapi', False): ['ffmpeg',
+                    '-hide_banner',
+                    '-loglevel',
+                    'error',
+                    '-y',
+                    '-vaapi_device',
+                    '/dev/dri/renderD128',
+                    '-fflags',
+                    '+genpts+discardcorrupt',
+                    '-analyzeduration',
+                    '1000000',
+                    '-probesize',
+                    '1000000',
+                    '-i',
+                    'pipe:0',
+                    '-map',
+                    '0:v:0',
+                    '-map',
+                    '0:a:0?',
+                    '-map',
+                    '0:a:0?',
+                    '-fps_mode:v',
+                    'passthrough',
+                    '-vf',
+                    'format=nv12,hwupload',
+                    '-c:v',
+                    'h264_vaapi',
+                    '-rc_mode',
+                    'CQP',
+                    '-qp',
+                    '24',
+                    '-g',
+                    '999999',
+                    '-force_key_frames',
+                    'expr:gte(t,if(lt(n_forced,4),n_forced,(n_forced-3)*4))',
+                    '-c:a:0',
+                    'copy',
+                    '-c:a:1',
+                    'aac',
+                    '-ac:a:1',
+                    '2',
+                    '-b:a:1',
+                    '160k',
+                    '-f',
+                    'hls',
+                    '-hls_time',
+                    '4',
+                    '-hls_init_time',
+                    '1',
+                    '-hls_playlist_type',
+                    'event',
+                    '-hls_flags',
+                    'independent_segments+program_date_time',
+                    '-hls_segment_filename',
+                    '/out/seg%05d.ts',
+                    '/out/index.m3u8'],
+ ('vaapi', True): ['ffmpeg',
+                   '-hide_banner',
+                   '-loglevel',
+                   'error',
+                   '-y',
+                   '-vaapi_device',
+                   '/dev/dri/renderD128',
+                   '-fflags',
+                   '+genpts+discardcorrupt',
+                   '-analyzeduration',
+                   '1000000',
+                   '-probesize',
+                   '1000000',
+                   '-i',
+                   'pipe:0',
+                   '-filter_complex',
+                   '[0:v]format=nv12,hwupload,deinterlace_vaapi=rate=field:auto=1,split[x][y];[x]select=not(mod(n\\,2))[first];[y]select=mod(n\\,2),sidedata=mode=delete:type=A53_CC[second];[first][second]interleave[v]',
+                   '-map',
+                   '[v]',
+                   '-map',
+                   '0:a:0?',
+                   '-map',
+                   '0:a:0?',
+                   '-fps_mode:v',
+                   'passthrough',
+                   '-c:v',
+                   'h264_vaapi',
+                   '-rc_mode',
+                   'CQP',
+                   '-qp',
+                   '24',
+                   '-g',
+                   '999999',
+                   '-force_key_frames',
+                   'expr:gte(t,if(lt(n_forced,4),n_forced,(n_forced-3)*4))',
+                   '-c:a:0',
+                   'copy',
+                   '-c:a:1',
+                   'aac',
+                   '-ac:a:1',
+                   '2',
+                   '-b:a:1',
+                   '160k',
+                   '-f',
+                   'hls',
+                   '-hls_time',
+                   '4',
+                   '-hls_init_time',
+                   '1',
+                   '-hls_playlist_type',
+                   'event',
+                   '-hls_flags',
+                   'independent_segments+program_date_time',
+                   '-hls_segment_filename',
+                   '/out/seg%05d.ts',
+                   '/out/index.m3u8']}
+
+
+def test_absent_height_is_todays_command_byte_for_byte(monkeypatch):
+    monkeypatch.setattr(recorder, "FFMPEG", "ffmpeg")
+    for (enc, laced), want in TODAY.items():
+        got = recorder.convert_args(enc, "/out", laced, surround=True, quick_probe=1000000)
+        assert got == want, (enc, laced)
+        assert recorder.convert_args(enc, "/out", laced, surround=True,
+                                     quick_probe=1000000, height=None) == want
+
+
+def test_a_height_scales_on_each_path(monkeypatch):
+    monkeypatch.setattr(recorder, "FFMPEG", "ffmpeg")
+    soft = recorder.convert_args("software", "/out", True, height=360)
+    assert soft[soft.index("-vf") + 1] == (
+        "bwdif=mode=send_frame:deint=interlaced,scale=-2:'min(ih,360)'")
+    prog = recorder.convert_args("vaapi", "/out", False, height=540)
+    assert prog[prog.index("-vf") + 1] == "format=nv12,hwupload,scale_vaapi=w=-2:h=540"
+    laced = recorder.convert_args("vaapi", "/out", True, height=720)
+    graph = laced[laced.index("-filter_complex") + 1]
+    assert graph == recorder.VAAPI_CAPTIONS_ONCE + ";[v]scale_vaapi=w=-2:h=720[o]"
+    assert laced[laced.index("-filter_complex") + 3] == "[o]"
+    # Quality settings unchanged.
+    assert "-crf" in soft and "21" in soft
+    assert prog[prog.index("-qp") + 1] == "24"
+
+
+def test_height_rounds_up_to_a_step():
+    for asked, want in (("300", 360), ("360", 360), ("361", 540), ("700", 720),
+                        ("721", None), ("1080", None), ("240", 360), ("", None)):
+        assert recorder.live_height(asked) == want, asked
+
+
+def test_height_out_of_range_is_400(client, six):
+    for bad in ("239", "1081", "x", "540.5"):
+        with pytest.raises(ValueError):
+            recorder.live_height(bad)
+        r = client.post("/api/tv/live/5.1", data={"height": bad})
+        assert r.status_code == 400, bad
+    assert _live_rows() == 0
+
+
+def _segments(rec_id):
+    return recorder.view_info(recorder.get(rec_id)["uid"])["segments"]
+
+
+def test_one_channel_at_two_sizes_is_one_tuner(client, six):
+    full = client.post("/api/tv/live/5.1").json()["recording"]
+    _until(lambda: six.live == ["5.1"])
+    free = tuner_mod.free()
+    small = client.post("/api/tv/live/5.1", data={"height": "540"}).json()["recording"]
+    assert small["id"] != full["id"]
+    assert small["height"] == 540 and full["height"] is None
+    _until(lambda: _segments(small["id"]) > 0)
+    assert six.streams == ["5.1"]
+    assert tuner_mod.free() == free
+    assert recorder.get(small["id"])["live_source"] == full["id"]
+    # The same size again joins the follower.
+    again = client.post("/api/tv/live/5.1", data={"height": "500"}).json()["recording"]
+    assert again["id"] == small["id"]
+
+
+def test_a_follower_starts_at_the_live_end(six):
+    holder = recorder.start_live("5.1")
+    _until(lambda: _segments(holder) > 0)
+    time.sleep(20)
+    follower = recorder.start_live("5.1", height=360)
+    _until(lambda: _segments(follower))
+    # The stand-in ffmpeg cuts a segment per read, not per 4 seconds, so the
+    # check is on what the first look holds: a moment, not the 20 seconds.
+    view = recorder.view_dir(recorder.get(follower)["uid"])
+    held = sum(os.path.getsize(os.path.join(view, f)) for f in os.listdir(view)
+               if f.endswith(".ts"))
+    whole = os.path.getsize(recorder.broadcast_path(recorder.get(holder)["uid"]))
+    assert held < whole / 5, (held, whole)
+
+
+def test_stopping_the_holder_keeps_the_follower_playing(client, six):
+    holder = recorder.start_live("5.1")
+    _until(lambda: six.live == ["5.1"])
+    follower = recorder.start_live("5.1", height=360)
+    _until(lambda: _segments(follower) > 0)
+    hold_uid = recorder.get(holder)["uid"]
+    fol_uid = recorder.get(follower)["uid"]
+    recorder.stop_live(holder)
+    before = _segments(follower)
+    time.sleep(10)
+    assert _segments(follower) > before, "the follower stopped growing"
+    assert six.live == ["5.1"], "the kept holder still holds the tuner"
+    assert client.get("/api/tv/tuners").json()["free"] == 3
+    # The kept holder is not closed for being idle.
+    recorder.tick(now=int(time.time()) + recorder.LIVE_IDLE_SECONDS + 5)
+    recorder.watching(follower, paused=False)
+    assert recorder.get(holder) is not None
+    recorder.stop_live(follower)
+    t = time.time()
+    _until(lambda: not six.live, seconds=3)
+    assert time.time() - t < 3
+    assert recorder.get(holder) is None and recorder.get(follower) is None
+    assert not os.path.exists(recorder.rec_dir(hold_uid))
+    assert not os.path.exists(recorder.rec_dir(fol_uid))
+
+
+def test_joining_a_kept_holder_at_its_own_size_restarts_its_copy(six):
+    holder = recorder.start_live("5.1")
+    _until(lambda: six.live == ["5.1"])
+    follower = recorder.start_live("5.1", height=360)
+    _until(lambda: _segments(follower) > 0)
+    recorder.stop_live(holder)
+    assert not os.path.exists(recorder.view_dir(recorder.get(holder)["uid"]))
+    assert recorder.start_live("5.1") == holder
+    _until(lambda: _segments(holder) > 0)
+    assert holder not in recorder._kept
+
+
+def test_a_recording_channel_is_joined_at_full_size(client, six):
+    now = int(time.time())
+    rec_id = recorder.book(_airing("a1", "g1", "5.1", now - 60))
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    r = client.post("/api/tv/live/5.1", data={"height": "360"}).json()["recording"]
+    assert r["id"] == rec_id and r["height"] is None
+    assert six.streams == ["5.1"]
+
+
+def test_make_room_ends_holder_and_followers_never_the_recording(six):
+    six.total = 1
+    holder = recorder.start_live("9.1", "News")
+    _until(lambda: six.live == ["9.1"])
+    follower = recorder.start_live("9.1", height=540)
+    _until(lambda: _segments(follower) > 0)
+    now = int(time.time())
+    rec_id = recorder.book(_airing("a1", "g1", "5.1", now - 60))
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    assert recorder.get(holder) is None and recorder.get(follower) is None
+    assert recorder.get(rec_id)["state"] == "recording"
+    _until(lambda: six.live == ["5.1"])
+
+
+def test_an_idle_follower_ends_and_takes_a_kept_holder_with_it(six):
+    holder = recorder.start_live("5.1")
+    _until(lambda: six.live == ["5.1"])
+    follower = recorder.start_live("5.1", height=360)
+    _until(lambda: _segments(follower) > 0)
+    recorder.stop_live(holder)
+    recorder.watching(follower, paused=False)
+    recorder.tick(now=int(time.time()) + recorder.LIVE_IDLE_SECONDS + 5)
+    assert recorder.get(follower) is None
+    assert recorder.get(holder) is None
+    _until(lambda: not six.live)
+    assert not recorder._jobs
+
+
+def _real_ffmpeg(monkeypatch):
+    monkeypatch.setattr(recorder, "FFMPEG", shutil.which("ffmpeg"))
+    monkeypatch.setattr(recorder, "FFPROBE", shutil.which("ffprobe"))
+    monkeypatch.setattr(fake_tuner, "VIDEO", True)
+    monkeypatch.setattr(fake_tuner, "SIZE", "1280x720")
+
+
+def _first_segment_height(rec_id):
+    view = recorder.view_dir(recorder.get(rec_id)["uid"])
+    seg = os.path.join(view, "seg00000.ts")
+    out = subprocess.run([shutil.which("ffprobe"), "-v", "error", "-select_streams", "v:0",
+                          "-show_entries", "stream=height", "-of", "default=nw=1:nk=1", seg],
+                         capture_output=True, text=True, timeout=30).stdout
+    return int(out.split()[0])
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="no ffmpeg")
+def test_height_makes_a_smaller_copy(monkeypatch, six):
+    _real_ffmpeg(monkeypatch)
+    rec_id = recorder.start_live("5.1", height=360)
+    _until(lambda: _segments(rec_id) > 1, seconds=60)
+    assert _first_segment_height(rec_id) == 360
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not os.path.exists("/dev/dri/renderD128") or not shutil.which("ffmpeg"),
+                    reason="no graphics chip to encode on")
+def test_vaapi_scales_on_the_chip(monkeypatch, six):
+    _real_ffmpeg(monkeypatch)
+    monkeypatch.setattr(recorder, "_vaapi", None)
+    db.set_setting("recorder_encoder", "auto")
+    if recorder.encoder() != "vaapi":
+        pytest.skip("the chip does not encode here")
+    rec_id = recorder.start_live("5.1", height=540)
+    _until(lambda: _segments(rec_id) > 1, seconds=60)
+    assert _first_segment_height(rec_id) == 540
+
+
+# ---------- Task 3: who holds each tuner, why a session ended, a fast free ----------
+
+def _ours(client):
+    return [t for b in client.get("/api/tv/tuners").json()["boxes"]
+            for t in b["tuners"] if t["state"] == "ours"]
+
+
+def test_ours_lines_name_session_channel_and_kind(client, six):
+    now = int(time.time())
+    rec_id = recorder.book(_airing("a1", "g1", "9.1", now - 60, title="Chiefs at Bills"))
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    live = recorder.start_live("5.1")
+    _until(lambda: len(six.live) == 2)
+    _until(lambda: len(_ours(client)) == 2)
+    lines = {t["vcn"]: t for t in _ours(client)}
+    assert lines["5.1"]["session"] == str(live) and lines["5.1"]["kind"] == "live"
+    assert lines["9.1"]["session"] == str(rec_id) and lines["9.1"]["kind"] == "recording"
+    assert lines["9.1"]["label"] == "Recording: Chiefs at Bills"
+
+
+def test_followers_hold_no_line(client, six):
+    holder = recorder.start_live("5.1")
+    _until(lambda: six.live == ["5.1"])
+    follower = recorder.start_live("5.1", height=360)
+    _until(lambda: _segments(follower) > 0)
+    _until(lambda: len(_ours(client)) == 1)
+    assert [t["session"] for t in _ours(client)] == [str(holder)]
+
+
+def test_four_sessions_then_all_stopped_free_is_back_within_5_s(client, six):
+    ids = [client.post(f"/api/tv/live/{v}").json()["recording"]["id"]
+           for v in ("5.1", "9.1", "41.1", "62.1")]
+    _until(lambda: client.get("/api/tv/tuners").json()["free"] == 0)
+    t = time.time()
+    for i in ids:
+        assert client.post(f"/api/tv/live/{i}/stop").json()["ok"]
+    _until(lambda: client.get("/api/tv/tuners").json()["free"] == 4, seconds=5)
+    assert time.time() - t < 5
+
+
+def test_stop_frees_the_box_tuner_within_3_s(six):
+    live = recorder.start_live("5.1")
+    _until(lambda: six.live == ["5.1"])
+    t = time.time()
+    recorder.stop_live(live)
+    assert time.time() - t < 3, "the stop held its caller"
+    _until(lambda: not six.live, seconds=3)
+
+
+@pytest.mark.slow
+def test_nine_sessions_at_360_leave_nothing(tuner, monkeypatch):
+    from app import tunerbox
+    monkeypatch.setattr(tunerbox, "broadcast", lambda *a, **k: [])
+    tuner.total = 9
+    tuner.lineup = [(f"{n}.1", f"K{n:03d}") for n in range(2, 11)]
+    ids = [recorder.start_live(f"{n}.1", height=360) for n in range(2, 11)]
+    _until(lambda: len(tuner.live) == 9)
+    _until(lambda: all(_segments(i) > 0 for i in ids))
+    convs = [recorder._jobs[i].converter for i in ids]
+    uids = [recorder.get(i)["uid"] for i in ids]
+    for i in ids:
+        recorder.stop_live(i)
+    assert not recorder._jobs
+    _until(lambda: all(c.proc.poll() is not None for c in convs))
+    assert not any(os.path.exists(recorder.rec_dir(u)) for u in uids)
+    _until(lambda: not tuner.live, seconds=3)
+
+
+def test_a_recording_due_with_four_tiles_open_ends_one_live_session(client, six):
+    ids = [client.post(f"/api/tv/live/{v}").json()["recording"]["id"]
+           for v in ("5.1", "9.1", "41.1", "62.1")]
+    _until(lambda: len(six.live) == 4)
+    now = int(time.time())
+    rec_id = recorder.book(_airing("a1", "g1", "19.1", now - 60, title="Chiefs at Bills"))
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    gone = [i for i in ids if recorder.get(i) is None]
+    assert len(gone) == 1
+    r = client.post(f"/api/tv/live/{gone[0]}/keepalive")
+    assert r.status_code == 404
+    assert r.json()["error"] == "Ended: a recording of Chiefs at Bills needed this tuner."
+    for i in ids:
+        if i not in gone:
+            assert client.post(f"/api/tv/live/{i}/keepalive").status_code == 200
+
+
+def test_idle_and_12_hour_reasons(client, six):
+    idle = recorder.start_live("5.1")
+    recorder.watching(idle, paused=False)
+    recorder.tick(now=int(time.time()) + recorder.LIVE_IDLE_SECONDS + 5)
+    r = client.post(f"/api/tv/live/{idle}/keepalive")
+    assert (r.status_code, r.json()["error"]) == (404, "Ended: nobody was watching it.")
+    long = recorder.start_live("9.1")
+    _until(lambda: six.live == ["9.1"])
+    recorder._set(long, stops_at=int(time.time()) - 1)
+    recorder.watching(long, paused=False)
+    recorder.tick()
+    r = client.post(f"/api/tv/live/{long}/keepalive")
+    assert (r.status_code, r.json()["error"]) == (404, "Ended: live TV stops after 12 hours.")
+
+
+def test_no_reason_after_10_minutes_is_the_old_text(client, six):
+    idle = recorder.start_live("5.1")
+    recorder.watching(idle, paused=False)
+    recorder.tick(now=int(time.time()) + recorder.LIVE_IDLE_SECONDS + 5)
+    why, at = recorder._ended_why[idle]
+    recorder._ended_why[idle] = (why, at - 601)
+    r = client.post(f"/api/tv/live/{idle}/keepalive")
+    assert (r.status_code, r.json()["error"]) == (404, "That session has ended.")
+    # A player that stopped it itself hears the old text too.
+    other = recorder.start_live("9.1")
+    recorder.stop_live(other)
+    assert client.post(f"/api/tv/live/{other}/keepalive").json()["error"] == \
+        "That session has ended."
+
+
+# ---------- Task 4: how many live copies, and the LAN test streams ----------
+
+def test_the_limit_refuses_a_new_copy_with_its_words(client, six):
+    db.set_setting("live_copies_max", "2")
+    assert client.post("/api/tv/live/5.1").status_code == 200
+    assert client.post("/api/tv/live/9.1", data={"height": "360"}).status_code == 200
+    r = client.post("/api/tv/live/41.1")
+    assert r.status_code == 409
+    assert r.json() == {"ok": False, "no_tuner": False, "error":
+                        "This server is already making 2 live channels. Remove a tile first."}
+    # A second size of a channel on screen is a copy too.
+    assert client.post("/api/tv/live/5.1", data={"height": "540"}).status_code == 409
+    assert _live_rows() == 2
+
+
+def test_a_join_is_not_counted(client, six):
+    db.set_setting("live_copies_max", "1")
+    first = client.post("/api/tv/live/5.1").json()["recording"]["id"]
+    assert client.post("/api/tv/live/5.1").json()["recording"]["id"] == first
+    now = int(time.time())
+    rec_id = recorder.book(_airing("a1", "g1", "9.1", now - 60))
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    assert client.post("/api/tv/live/9.1").json()["recording"]["id"] == rec_id
+
+
+def test_feeds_is_said_only_from_1_to_8(client, six):
+    for setting, want in (("0", None), ("1", 1), ("4", 4), ("8", 8), ("9", None)):
+        db.set_setting("live_copies_max", setting)
+        assert client.get("/api/tv/tuners").json()["feeds"] == want, setting
+
+
+def test_live_copies_max_bounds(client):
+    from app.routes import settings
+    for said, kept in (("-3", "0"), ("4", "4"), ("12", "9")):
+        assert settings.apply({"live_copies_max": said}) == []
+        assert db.get_setting("live_copies_max") == kept
+    assert settings.apply({"live_copies_max": "many"}) == ["live_copies_max"]
+    assert db.get_setting("live_copies_max") == "9"
+    assert db.get_setting("live_copies_max") is not None
+
+
+def _probe(url, entries):
+    return subprocess.run([shutil.which("ffprobe"), "-v", "error", "-select_streams", "v:0",
+                           "-read_intervals", "%+#30", "-show_entries", entries,
+                           "-of", "default=nw=1", url],
+                          capture_output=True, text=True, timeout=60).stdout
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="no ffmpeg")
+def test_teststream_playlist_has_9_channels_that_play(tmp_path):
+    import threading
+    import urllib.request
+
+    from scripts import teststream_server
+    srv = teststream_server.serve(0, 4, str(tmp_path), host="127.0.0.1")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        text = urllib.request.urlopen(base + "/playlist.m3u", timeout=10).read().decode()
+        from app import playlist
+        rows = list(playlist.parse(text.splitlines()))
+        assert [r["chno"] for r in rows] == [f"900.{n}" for n in range(1, 10)]
+        one = _probe(base + "/stream/900.1", "stream=height,field_order")
+        assert "height=1080" in one and "progressive" not in one
+        two = _probe(base + "/stream/900.2", "stream=height,field_order")
+        assert "height=720" in two and "field_order=tt" not in two
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_rapid_m3u_starts_do_not_double_count_connecting(client, six, monkeypatch, tmp_path):
+    """Reserved M3U streams are already counted by tuner.free; _connecting must
+    not subtract them a second time while ffmpeg has not emitted bytes yet."""
+    import threading
+
+    from app import playlist
+
+    gate = threading.Event()
+
+    def slow_stream_ffmpeg(self, box, url):
+        gate.wait(timeout=5)
+        return False
+
+    monkeypatch.setattr(recorder.Capture, "_stream_ffmpeg", slow_stream_ffmpeg)
+    m3u = tmp_path / "ten.m3u"
+    lines = ["#EXTM3U"]
+    for n in range(1, 11):
+        lines.append(f'#EXTINF:-1 tvg-id="t-{n}" tvg-chno="900.{n}" tvg-name="T{n}",T{n}')
+        lines.append(f"http://127.0.0.1:9/stream/{n}")
+    m3u.write_text("\n".join(lines) + "\n")
+    now = int(time.time())
+    with db.connect() as c:
+        c.execute("DELETE FROM tuner_boxes")
+        c.execute("INSERT INTO playlists (name, location, hours, max_streams, enabled, added_at) "
+                  "VALUES (?,?,?,?,1,?)", ("Nine", str(m3u), 24, 9, now))
+    pid = db.one("SELECT id FROM playlists ORDER BY id DESC LIMIT 1")["id"]
+    assert playlist.refresh(pid)["ok"]
+    ids = []
+    try:
+        for n in range(1, 10):
+            ids.append(recorder.start_live(f"900.{n}"))
+            _until(lambda i=ids[-1]: i in tuner_mod._holds, seconds=2)
+        assert len(ids) == 9
+        with pytest.raises(recorder.NoTunerForLive):
+            recorder.start_live("900.10")
+    finally:
+        gate.set()
+        for i in ids:
+            recorder.stop_live(i)
+
+
+def test_start_live_does_not_join_in_progress_plex_recording(client, six):
+    """start_live must ignore in-progress recorded_by='plex' rows and open a
+    live CouchElephant session instead of joining Plex's recording."""
+    now = int(time.time())
+    with db.tx() as c:
+        cur = c.execute(
+            """INSERT INTO recordings
+               (uid, kind, state, recorded_by, title, channel_vcn, begins_at, ends_at,
+                starts_at, stops_at, source, created_at, updated_at)
+               VALUES (?, 'recording', 'recording', 'plex', 'Plex Show', '5.1',
+                       ?, ?, ?, ?, 'plex', ?, ?)""",
+            ("plexrec51", now - 60, now + 1800, now - 60, now + 1800, now, now),
+        )
+        plex_id = cur.lastrowid
+    live_id = recorder.start_live("5.1")
+    try:
+        assert live_id != plex_id
+        rec = recorder.get(live_id)
+        assert rec["kind"] == "live"
+        assert rec["recorded_by"] == "couchelephant"
+    finally:
+        recorder.stop_live(live_id)

@@ -122,7 +122,7 @@ if [ "$WHAT" != unit ]; then
   echo "==> browser suite"
   # The fake guide is anchored just ahead of now, because the grid draws around
   # the current time and a guide dated 2096 would be an empty screen.
-  anchor=$(( $(date +%s) / 1800 * 1800 + 1800 ))
+  anchor=$(( $(date +%s) / 1800 * 1800 + 3600 ))
   docker run --rm --name "ce-tests-ui-$$" \
     -v "$PWD:/src:ro" "${LISTMOUNT[@]}" -w /work \
     --tmpfs /work:exec,size=2g \
