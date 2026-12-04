@@ -1004,9 +1004,14 @@ def _ensure_guide_indexes(conn):
         "CREATE INDEX IF NOT EXISTS idx_channels_meta_counts "
         "ON channels(shown, source_kind, playlist_id, group_title) WHERE shown = 1"
     )
+    idx_sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_channels_callsign_lower'"
+    ).fetchone()
+    if idx_sql and idx_sql[0] and "ulower(" in idx_sql[0]:
+        conn.execute("DROP INDEX idx_channels_callsign_lower")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_channels_callsign_lower "
-        "ON channels(ulower(call_sign)) WHERE shown = 1"
+        "ON channels(lower(call_sign)) WHERE shown = 1"
     )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_airings_ch_window "

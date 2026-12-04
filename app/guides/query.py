@@ -174,11 +174,12 @@ def guide_meta(source: str = "all") -> dict:
         "groups": groups,
         "groups_truncated": groups_truncated,
     }
-    with _META_CACHE_LOCK:
-        stale = [k for k in _META_CACHE if k[0] == db.DB_PATH and k[1] != version]
-        for k in stale:
-            _META_CACHE.pop(k, None)
-        _META_CACHE[cache_key] = result
+    if norm_source in ("all", "antenna") or scoped_pid is not None:
+        with _META_CACHE_LOCK:
+            stale = [k for k in _META_CACHE if k[0] == db.DB_PATH and k[1] != version]
+            for k in stale:
+                _META_CACHE.pop(k, None)
+            _META_CACHE[cache_key] = result
     return dict(result)
 
 
@@ -950,7 +951,13 @@ def guide_jump(
         favorites=fav_bool,
     )
 
-    if _channel_matches_filter(row, resolved):
+    inc_tokens = filters.parse(f)
+    exc_tokens = filters.parse(x)
+    chosen = [t.split(":", 1)[1] for t in inc_tokens if t.startswith("channel:") and t.split(":", 1)[1]]
+    dropped = [t.split(":", 1)[1] for t in exc_tokens if t.startswith("channel:") and t.split(":", 1)[1]]
+    secondary_ok = (not chosen or target_vcn in chosen) and (target_vcn not in dropped)
+
+    if _channel_matches_filter(row, resolved) and secondary_ok:
         filter_cleared = False
         cleared_reason = None
         window = guide_page(

@@ -1652,6 +1652,8 @@
           updateFilterControls();
           loadMeta('all');
           showRestorePill(res.d.cleared_reason || ('Showing all channels to reach ' + res.d.target_vcn));
+        } else if (filterTemporarilyCleared && hasActiveFilter(savedFilter)) {
+          showRestorePill(res.d.cleared_reason || ('Showing all channels to reach ' + res.d.target_vcn));
         } else {
           filterTemporarilyCleared = false;
           hideRestorePill();
@@ -1880,7 +1882,7 @@
 
   function loadPrevTime(myEpoch) {
     if (myEpoch == null) myEpoch = requestEpoch;
-    var minStart = Math.min(anchor, guideStart || anchor);
+    var minStart = anchor;
     if (myEpoch !== requestEpoch || busyLeft || !channels.length || startTs <= minStart) {
       return Promise.resolve();
     }

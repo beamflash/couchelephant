@@ -134,7 +134,7 @@ TRANSIENT_SETTINGS = frozenset(("backingstore_status",
                                 "recart_checked_at",
                                 # Marked here when the house is first set up and
                                 # again by db.init, so it never needs to travel.
-                                "setup_done",
+                                "setup_done", "guide_index_backfill_v1",
                                 # Schedules Direct's counter and waits belong to
                                 # this machine's own sign-ins and clock.
                                 "sd_token_requests_day", "sd_backoff_until",
@@ -146,7 +146,8 @@ TRANSIENT_SETTINGS = frozenset(("backingstore_status",
 
 # What a restore must never bring back. These rebuild from Plex on the next
 # sync, and a stale copy is worse than an empty one.
-CACHE_TABLES = ("programs", "airings", "channels", "teams", "plex_subscriptions",
+CACHE_TABLES = ("programs", "airings", "channels", "channel_genres",
+                "teams", "plex_subscriptions",
                 "plex_grabs", "sync_log", "notices")
 
 

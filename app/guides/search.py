@@ -176,7 +176,7 @@ def _match_channels(
     _add(
         db.query(
             f"SELECT {guide_query._CH_COLS}, c.network FROM channels c "
-            f"WHERE ulower(c.call_sign) >= ? AND ulower(c.call_sign) < ? "
+            f"WHERE lower(c.call_sign) >= ? AND lower(c.call_sign) < ? "
             f"AND {where_sql} LIMIT ?",
             (q_low, prefix_hi, *args, fetch_limit),
         )

@@ -298,7 +298,7 @@ def test_indexes_explain_query_plan_and_startup_backfill(tmp_path, monkeypatch):
         "WHERE shown = 1 GROUP BY source_kind, playlist_id, group_title"
     )
     assert "idx_channels_callsign_lower" in plan(
-        "SELECT vcn FROM channels WHERE shown = 1 AND ulower(call_sign) >= 'fx' AND ulower(call_sign) < 'fy'"
+        "SELECT vcn FROM channels WHERE shown = 1 AND lower(call_sign) >= 'fx' AND lower(call_sign) < 'fy'"
     )
     assert "idx_airings_ch_window" in plan(
         "SELECT id FROM airings WHERE channel_vcn = '4.1' AND begins_at < ? AND ends_at > ?",

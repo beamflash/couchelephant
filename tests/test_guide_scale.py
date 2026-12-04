@@ -333,7 +333,7 @@ def test_scale_explain_query_plans_have_zero_scans_or_temp_sorts(scale_client):
         conn,
         "search_channels_short_alpha",
         f"SELECT {guide_query._CH_COLS}, c.network FROM channels c "
-        "WHERE ulower(c.call_sign) >= ? AND ulower(c.call_sign) < ? AND c.shown = 1 LIMIT 1001",
+        "WHERE lower(c.call_sign) >= ? AND lower(c.call_sign) < ? AND c.shown = 1 LIMIT 1001",
         ("fx", "fy"),
     )
     _assert_clean_plan(
