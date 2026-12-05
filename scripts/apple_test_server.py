@@ -765,6 +765,14 @@ def main():
             time.sleep(0.1)
         return {"ok": True, "free": _free(), "total": _total()}
 
+    def _forget_lineups():
+        # The app keeps a box's lineup ten minutes; the new one must show now.
+        with tunerbox._lock:
+            tunerbox._lineups.clear()
+
+    def _demo_lineup_saved():
+        return [(vcn, call) for vcn, (call, _) in demo_guide.CHANNELS.items()]
+
     @web.app.post("/test/bigguide")
     def _bigguide_on(n: int = 2000):
         """Test only: a long lineup (n channels, programs of uneven length) in
@@ -772,6 +780,10 @@ def main():
         from tests import fake_bigguide
         with db.tx() as c:
             fake_bigguide.install(c, max(1, min(n, 4000)))
+            big = fake_bigguide.numbers(c)
+        # The living room box can tune them too, so a test can watch one.
+        fake_tuner.LINEUP[:] = _demo_lineup_saved() + [(v, "BG" + v.replace(".", "")) for v in big]
+        _forget_lineups()
         BIG_GUIDE["on"] = True
         return {"ok": True, "n": n}
 
@@ -788,6 +800,8 @@ def main():
         from tests import fake_bigguide
         with db.tx() as c:
             fake_bigguide.uninstall(c)
+        fake_tuner.LINEUP[:] = _demo_lineup_saved()
+        _forget_lineups()
         BIG_GUIDE["on"] = False
         return {"ok": True}
 
