@@ -90,11 +90,18 @@ def _seed_multi_source():
     return now
 
 
+def _open_filters(page):
+    if not page.locator("#fmenu.open").count():
+        page.click("#fbtn")
+        page.wait_for_selector("#fmenu.open")
+
+
 def test_source_category_favorites_composition_and_adaptive_dropdown(page):
     _seed_multi_source()
     page.goto("/guide")
     page.wait_for_selector(".gprog")
 
+    _open_filters(page)
     opts = page.locator("#g-source option").all_inner_texts()
     assert opts == ["All (5)", "Antenna (2)", "Main IPTV (3)", "Empty IPTV (0)"]
 
@@ -126,6 +133,7 @@ def test_source_category_favorites_composition_and_adaptive_dropdown(page):
 
     # Switch to Empty IPTV (0 groups) -> Category falls back to curated genres and resets to All
     page.click("#g-favorites")  # turn off
+    _open_filters(page)
     page.select_option("#g-source", "m3u:2")
     page.wait_for_function("() => document.querySelector('#g-category').textContent === 'Category: All'")
     page.click("#g-category")
@@ -133,6 +141,7 @@ def test_source_category_favorites_composition_and_adaptive_dropdown(page):
     page.click("#g-category")
 
     # Switch to Antenna -> Category shows curated genres, only 4.1 & 5.1 shown
+    _open_filters(page)
     page.select_option("#g-source", "antenna")
     page.wait_for_function(
         "() => Array.from(document.querySelectorAll('.growr')).map(e => e.dataset.vcn).join(',') === '4.1,5.1'"
@@ -175,6 +184,7 @@ def test_long_group_list_inline_search_and_truncated_server_lookup(page):
 
     page.goto("/guide")
     page.wait_for_selector(".gprog")
+    _open_filters(page)
     page.select_option("#g-source", "m3u:1")
     page.click("#g-category")
     page.wait_for_selector("#g-category-search")
@@ -211,6 +221,7 @@ def test_long_group_list_inline_search_and_truncated_server_lookup(page):
     page.on("request", lambda req: group_calls.append(req.url) if "/api/tv/guide/groups" in req.url else None)
     page.goto("/guide")
     page.wait_for_selector(".gprog")
+    _open_filters(page)
     page.select_option("#g-source", "all")
     page.click("#g-category")
     page.fill("#g-category-search", "Group 255")
@@ -223,6 +234,7 @@ def test_filter_persists_in_localstorage_and_falls_back_on_deleted_playlist(page
     page.goto("/guide")
     page.wait_for_selector(".gprog")
 
+    _open_filters(page)
     page.select_option("#g-source", "m3u:1")
     page.click("#g-category")
     page.click('.g-catopt[data-cat="US | Sports"]')
@@ -239,6 +251,7 @@ def test_filter_persists_in_localstorage_and_falls_back_on_deleted_playlist(page
 
     page.reload()
     page.wait_for_selector(".gprog")
+    _open_filters(page)
     assert page.locator("#g-source").input_value() == "m3u:1"
     assert page.locator("#g-category").inner_text() == "Category: US | Sports"
     assert page.locator("#g-favorites.on").count() == 1
@@ -255,6 +268,7 @@ def test_filter_persists_in_localstorage_and_falls_back_on_deleted_playlist(page
 
     page.reload()
     page.wait_for_selector(".gprog")
+    _open_filters(page)
     assert page.locator("#g-source").input_value() == "all"
     assert page.locator("#g-category").inner_text() == "Category: All"
     stored_after = json.loads(page.evaluate("localStorage.getItem('ce.guide.filter.v1')"))
@@ -267,6 +281,7 @@ def test_jump_popover_404_200_highlight_no_tune_and_restore_pill(page):
     page.wait_for_selector(".gprog")
 
     page.evaluate("window.__watched = null; if (window.CE && CE.Player) CE.Player.watch = function (c) { window.__watched = c; };")
+    _open_filters(page)
     page.select_option("#g-source", "m3u:1")
     page.wait_for_function(
         "() => Array.from(document.querySelectorAll('.growr')).map(e => e.dataset.vcn).join(',') === '1001,1002,1003'"
@@ -284,7 +299,7 @@ def test_jump_popover_404_200_highlight_no_tune_and_restore_pill(page):
     page.wait_for_selector("#g-jump-err:not([hidden])")
     assert "99999" in page.locator("#g-jump-err").inner_text()
     assert page.locator("#g-jump-pop.open").is_visible()
-    assert page.locator("#g-source").input_value() == "m3u:1"
+    assert "Filters (1)" in page.locator("#fbtn").inner_text()
 
     # Shorthand "4" -> "4.1": clears filter temporarily without touching localStorage, never calls watch()
     page.fill("#g-jump-input", "4")
@@ -302,6 +317,7 @@ def test_jump_popover_404_200_highlight_no_tune_and_restore_pill(page):
         "() => document.getElementById('g-restore-pill').hidden && "
         "Array.from(document.querySelectorAll('.growr')).map(e => e.dataset.vcn).join(',') === '1001,1002,1003'"
     )
+    _open_filters(page)
     assert page.locator("#g-source").input_value() == "m3u:1"
 
 
@@ -318,6 +334,7 @@ def test_rapid_filter_switching_discards_stale_responses(page):
     page.route("**/api/tv/guide?*", intercept)
 
     # Trigger Sports (delayed), then immediately switch to News (fast)
+    _open_filters(page)
     page.click("#g-category")
     page.click('.g-catopt[data-cat="Sports"][data-kind="genre"]')
     page.click("#g-category")
@@ -336,8 +353,10 @@ def test_split_search_tabs_auto_select_show_in_guide_and_search_all(page):
     page.wait_for_selector(".gprog")
 
     # Filter to Antenna, then search for "HBO" (only on Main IPTV)
+    _open_filters(page)
     page.select_option("#g-source", "antenna")
     page.wait_for_function("() => document.querySelectorAll('.growr').length === 2")
+    page.click("#fbtn")
 
     page.click("#sbtoggle")
     page.fill("#sbinput", "HBO")
@@ -438,3 +457,111 @@ def test_sliding_window_bounds_dom_to_180_channels_and_2_time_chunks(page):
         ".gtick", "els => Math.max.apply(null, els.map(e => +e.dataset.t))")
     assert later_max_t > initial_max_t
     assert page.locator(".gtick").count() <= 25
+
+
+def test_unified_filters_menu_badge_count_and_clear_keeps_favorites(page):
+    _seed_multi_source()
+    page.goto("/guide")
+    page.wait_for_selector(".gprog")
+
+    assert page.locator("#g-controls #fbtn").is_visible()
+    assert page.locator("#g-controls #g-favorites").is_visible()
+    assert page.locator("#g-controls #g-jump").is_visible()
+    assert not page.locator("#g-source").is_visible()
+    assert not page.locator("#g-category").is_visible()
+
+    _open_filters(page)
+    assert page.locator("#fmenu #g-source").is_visible()
+    assert page.locator("#fmenu #g-category").is_visible()
+    assert page.locator("#fmenu #fq").is_visible()
+    assert page.locator("#fmenu #fgrid .fsec").count() >= 1
+
+    # Source -> Filters (1)
+    page.select_option("#g-source", "m3u:1")
+    page.wait_for_function("() => document.getElementById('fbtn').textContent.includes('Filters (1)')")
+
+    # Category -> Filters (2)
+    page.click("#g-category")
+    page.click('.g-catopt[data-cat="US | Sports"]')
+    page.wait_for_function("() => document.getElementById('fbtn').textContent.includes('Filters (2)')")
+
+    # Airing facet -> Filters (3)
+    page.locator('#fgrid .fbox[data-k="inc"]').first.click()
+    page.wait_for_function("() => document.getElementById('fbtn').textContent.includes('Filters (3)')")
+
+    # Favorites stays dedicated and separate from the Filters count
+    page.click("#g-favorites")
+    page.wait_for_selector("#g-favorites.on")
+    assert "Filters (3)" in page.locator("#fbtn").inner_text()
+
+    # Clear inside Filters resets Source, Category, and facets while keeping Favorites active
+    _open_filters(page)
+    page.click("#fclear")
+    page.wait_for_function(
+        "() => document.getElementById('fbtn').textContent.trim() === 'Filters' && "
+        "!document.getElementById('fbtn').classList.contains('on')"
+    )
+    assert page.locator("#g-source").input_value() == "all"
+    assert page.locator("#g-category").inner_text() == "Category: All"
+    assert page.locator("#g-favorites.on").count() == 1
+
+
+def test_quick_jump_positions_and_left_edge_triggers(page):
+    _clear_guide()
+    now = int(time.time()) // 1800 * 1800
+    with db.tx() as c:
+        c.execute("INSERT INTO programs (guid, title, section) VALUES ('p1', 'Show', 'shows')")
+        ch_rows = []
+        air_rows = []
+        for i in range(1, 102):
+            vcn = str(i)
+            ch_rows.append((vcn, f"C{i}", f"Chan {i}", "tuner", "antenna", None, 1, 1, 0, i, 0))
+            air_rows.append((f"a_{i}", "p1", vcn, f"C{i}", f"Chan {i}", now - 300, now + 3600))
+        c.executemany(
+            "INSERT INTO channels (vcn, call_sign, title, made_by, source_kind, playlist_id, "
+            "active, shown, is_favorite, vcn_major, vcn_minor) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            ch_rows,
+        )
+        c.executemany(
+            "INSERT INTO airings (id, program_guid, channel_vcn, channel_call_sign, channel_title, "
+            "begins_at, ends_at) VALUES (?,?,?,?,?,?,?)",
+            air_rows,
+        )
+        guide_index.rebuild_channels_fts(c)
+        guide_index.rebuild_programs_fts(c)
+    guide_index.bump_meta_version()
+
+    page.goto("/guide")
+    page.wait_for_selector(".gprog")
+
+    # Click Channel corner -> opens Quick Jump focused on Top
+    page.click("#g-corner")
+    page.wait_for_selector("#g-jump-pop.open")
+    assert page.evaluate("document.activeElement.id === 'g-jump-top'")
+    page.click("#g-jump-bottom")
+    page.wait_for_selector("#channel-101.ghit")
+    assert not page.locator("#g-jump-pop").is_visible()
+
+    # Click left-edge quick-jump button on a channel row -> jump Halfway (channel 51)
+    page.locator(".gjumpedge").last.click()
+    page.wait_for_selector("#g-jump-pop.open")
+    page.click("#g-jump-half")
+    page.wait_for_selector("#channel-51.ghit")
+
+    # Pressing ArrowLeft while focused on a channel opens Quick Jump focused on Top
+    page.locator('#channel-51 .gch.watch').focus()
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_selector("#g-jump-pop.open")
+    assert page.evaluate("document.activeElement.id === 'g-jump-top'")
+    page.click("#g-jump-q1")
+    page.wait_for_selector("#channel-26.ghit")
+
+    page.click("#g-jump")
+    page.wait_for_selector("#g-jump-pop.open")
+    page.click("#g-jump-q3")
+    page.wait_for_selector("#channel-76.ghit")
+
+    page.click("#g-jump")
+    page.wait_for_selector("#g-jump-pop.open")
+    page.click("#g-jump-top")
+    page.wait_for_selector("#channel-1.ghit")

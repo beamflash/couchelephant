@@ -388,8 +388,41 @@ def device_delete(device_id: int):
 
 # ---------- shaping rows for a client ----------
 
-def _base(request: Request) -> str:
-    return str(request.base_url).rstrip("/")
+def public_base_url(request: Request | None) -> str:
+    """Base URL for client-facing links, honoring HTTPS reverse-proxy headers."""
+    if request is None:
+        return ""
+    base = str(request.base_url).rstrip("/")
+    if base.startswith("http://"):
+        headers = request.headers
+        xfp = (headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
+        cfv = (headers.get("cf-visitor") or "").lower()
+        fwd = (headers.get("forwarded") or "").lower()
+        https_proxy = (
+            xfp == "https"
+            or '"https"' in cfv
+            or "proto=https" in fwd
+            or 'proto="https"' in fwd
+        )
+        if not https_proxy:
+            netloc = (request.url.netloc or "").lower()
+            if netloc:
+                for hname in ("origin", "referer"):
+                    val = (headers.get(hname) or "").strip()
+                    if val.lower().startswith("https://"):
+                        try:
+                            if urllib.parse.urlsplit(val).netloc.lower() == netloc:
+                                https_proxy = True
+                                break
+                        except ValueError:
+                            pass
+        if https_proxy:
+            return "https://" + base[len("http://"):]
+    return base
+
+
+def _base(request: Request | None) -> str:
+    return public_base_url(request)
 
 
 def _art(program_guid, base=""):
@@ -937,10 +970,18 @@ def tv_guide_groups(source: str = "all", q: str = "", limit: int = 100):
     return guide_query.guide_groups(source=source, q=q, limit=limit)
 
 
+@router.get("/api/tv/guide/facets")
+def tv_guide_facets():
+    """Secondary airing facets (Kind, Genres, Teams) for paired TV and mobile clients."""
+    return filters.facets()
+
+
 @router.get("/api/tv/guide/jump")
 def tv_guide_jump(
     request: Request,
     vcn: str = "",
+    position: str = "",
+    fraction: float | None = None,
     source: str = "all",
     category: str = "all",
     category_kind: str = "",
@@ -951,9 +992,11 @@ def tv_guide_jump(
     f: str = "",
     x: str = "",
 ):
-    """Resolve a channel number and return a guide window centered on it."""
+    """Resolve a channel number or relative position and return a guide window."""
     status, payload = guide_query.guide_jump(
         vcn,
+        position=position,
+        fraction=fraction,
         base_url=_base(request),
         source=source,
         category=category,

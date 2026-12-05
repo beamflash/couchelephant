@@ -9,11 +9,14 @@ def _channels(page):
 
 def test_the_filter_bar_renders_and_all_is_chosen(guide):
     assert guide.locator("#g-filterbar").is_visible()
-    assert guide.locator("#g-source").input_value() == "all"
-    assert guide.locator("#g-category").inner_text() == "Category: All"
+    assert guide.locator("#fbtn").is_visible()
     assert guide.locator("#g-favorites").get_attribute("aria-pressed") == "false"
     assert guide.locator("#g-jump").is_visible()
     assert guide.locator("#sbtoggle").is_visible()
+    guide.click("#fbtn")
+    guide.wait_for_selector("#fmenu.open")
+    assert guide.locator("#g-source").input_value() == "all"
+    assert guide.locator("#g-category").inner_text() == "Category: All"
 
 
 def test_an_empty_favorites_filter_says_how_to_add_one(page):
@@ -42,10 +45,13 @@ def test_starring_a_channel_puts_it_on_favorites_and_unstarring_removes_it(guide
 
 
 def test_the_sports_category_keeps_only_channels_with_sport(guide):
+    guide.click("#fbtn")
+    guide.wait_for_selector("#fmenu.open")
     guide.click("#g-category")
     guide.click('.g-catopt[data-cat="Sports"][data-kind="genre"]')
     guide.wait_for_selector(".gprog")
     assert guide.locator("#g-category").inner_text() == "Category: Sports"
+    assert "Filters (1)" in guide.locator("#fbtn").inner_text()
     titles = [guide.locator(".gprog").nth(i).get_attribute("title") or ""
               for i in range(guide.locator(".gprog").count())]
     assert titles and all("Chiefs" in t or "Bills" in t or "\n" in t for t in titles)
@@ -98,9 +104,13 @@ def test_enter_on_the_star_toggles_it_and_does_not_start_playback(browser, base_
 
 def test_the_filter_controls_carry_accessible_state(guide):
     assert guide.locator("#g-filterbar [role=tab]").count() == 0
+    assert guide.locator("#fbtn").get_attribute("aria-expanded") == "false"
     assert guide.locator("#g-favorites").get_attribute("aria-pressed") == "false"
-    assert guide.locator("#g-category").get_attribute("aria-expanded") == "false"
     assert guide.locator("#g-jump").get_attribute("aria-expanded") == "false"
+    guide.click("#fbtn")
+    guide.wait_for_selector("#fmenu.open")
+    assert guide.locator("#fbtn").get_attribute("aria-expanded") == "true"
+    assert guide.locator("#g-category").get_attribute("aria-expanded") == "false"
 
 
 def test_a_search_result_recording_opens_on_the_recordings_page(page):

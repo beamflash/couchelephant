@@ -591,3 +591,144 @@ def test_apple_test_server_cursor_rows_skips_paged_and_filtered_requests(client)
     finally:
         web.app.user_middleware = orig_middleware
         web.app.middleware_stack = web.app.build_middleware_stack()
+
+
+def test_guide_jump_position_endpoints_and_filters(client):
+    now = int(time.time()) // 3600 * 3600
+    sports_mask = guide_index.normalize_genre_mask(["NFL Football"], section="sports")
+    with db.tx() as c:
+        c.execute("INSERT INTO playlists (id, name, location, enabled) VALUES (1, 'IPTV 1', 'http://x/1', 1)")
+        c.execute("INSERT INTO programs (guid, title, section, genres, genre_mask) "
+                  "VALUES ('p_spt', 'Sport', 'sports', '[\"NFL Football\"]', ?)", (sports_mask,))
+        ch_rows = []
+        pc_rows = []
+        air_rows = []
+        for i in range(1, 51):
+            vcn = str(i)
+            grp = "SportsGrp" if i <= 20 else "NewsGrp"
+            ch_rows.append((vcn, f"C{i}", f"Ch {i}", "m3u", "m3u", 1, grp, 1, 1, 1 if i % 5 == 0 else 0, i, 0))
+            pc_rows.append((1, f"k{i}", f"Ch {i}", grp, f"http://s/{i}", vcn))
+            if i <= 15:
+                air_rows.append((f"a{i}", "p_spt", vcn, now - 300, now + 3600, sports_mask))
+        # Also add 2 antenna channels
+        ch_rows.append(("101", "A101", "Ant 101", "tuner", "antenna", None, None, 1, 1, 1, 101, 0))
+        ch_rows.append(("102", "A102", "Ant 102", "tuner", "antenna", None, None, 1, 1, 0, 102, 0))
+        c.executemany(
+            "INSERT INTO channels (vcn, call_sign, title, made_by, source_kind, playlist_id, "
+            "group_title, active, shown, is_favorite, vcn_major, vcn_minor) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            ch_rows,
+        )
+        c.executemany(
+            "INSERT INTO playlist_channels (playlist_id, ext_key, name, group_title, url, vcn, enabled) "
+            "VALUES (?,?,?,?,?,?,1)",
+            pc_rows,
+        )
+        c.executemany(
+            "INSERT INTO airings (id, program_guid, channel_vcn, begins_at, ends_at, genre_mask) "
+            "VALUES (?,?,?,?,?,?)",
+            air_rows,
+        )
+        guide_index.rebuild_channel_genres(c, now=now)
+
+    # All 52 channels: top, q1, half, q3, bottom
+    expected = {
+        "top": "1",        # idx 0
+        "q1": "14",        # round(0.25 * 51) = 13 -> vcn 14
+        "half": "27",      # round(0.5 * 51) = 26 -> vcn 27
+        "q3": "39",        # round(0.75 * 51) = 38 -> vcn 39
+        "bottom": "102",   # last channel
+    }
+    for pos, want_vcn in expected.items():
+        r = client.get("/api/tv/guide/jump", params={"position": pos, "start": now, "limit": 10})
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d["ok"] is True
+        assert d["filter_cleared"] is False
+        assert d["cleared_reason"] is None
+        assert d["target_vcn"] == want_vcn
+        nums = [c["channel"]["number"] for c in d["window"]["channels"]]
+        assert want_vcn in nums
+        if pos == "top":
+            assert nums[0] == "1"
+            assert d["window"]["has_prev"] is False
+            assert d["window"]["has_next"] is True
+        elif pos == "bottom":
+            assert nums[-1] == "102"
+            assert nums == ["43", "44", "45", "46", "47", "48", "49", "50", "101", "102"]
+            assert d["window"]["has_prev"] is True
+            assert d["window"]["has_next"] is False
+
+    # Aliases and case-insensitivity + fraction
+    assert client.get("/api/tv/guide/jump", params={"position": "QUARTER", "start": now, "limit": 10}).json()["target_vcn"] == "14"
+    assert client.get("/api/tv/guide/jump", params={"position": "Middle", "start": now, "limit": 10}).json()["target_vcn"] == "27"
+    assert client.get("/api/tv/guide/jump", params={"position": "three_quarters", "start": now, "limit": 10}).json()["target_vcn"] == "39"
+    assert client.get("/api/tv/guide/jump", params={"fraction": 0.5, "start": now, "limit": 10}).json()["target_vcn"] == "27"
+
+    # Active source + group + favorites filters are preserved (never cleared)
+    grp_half = client.get(
+        "/api/tv/guide/jump",
+        params={"position": "half", "source": "m3u:1", "category": "SportsGrp", "category_kind": "group", "start": now, "limit": 10},
+    ).json()
+    assert grp_half["filter_cleared"] is False
+    # 20 channels in SportsGrp -> round(0.5 * 19) = 10 -> vcn 11
+    assert grp_half["target_vcn"] == "11"
+    assert all(int(c["channel"]["number"]) <= 20 for c in grp_half["window"]["channels"])
+
+    fav_bot = client.get(
+        "/api/tv/guide/jump",
+        params={"position": "bottom", "source": "m3u:1", "favorites": 1, "start": now, "limit": 5},
+    ).json()
+    assert fav_bot["filter_cleared"] is False
+    # m3u:1 favorites are 5,10,15,20,25,30,35,40,45,50 -> last 5 are 30..50
+    assert fav_bot["target_vcn"] == "50"
+    assert [c["channel"]["number"] for c in fav_bot["window"]["channels"]] == ["30", "35", "40", "45", "50"]
+
+    genre_q3 = client.get(
+        "/api/tv/guide/jump",
+        params={"position": "q3", "category": "Sports", "category_kind": "genre", "start": now, "limit": 5},
+    ).json()
+    assert genre_q3["filter_cleared"] is False
+    # 15 sports channels -> round(0.75 * 14) = 10 -> vcn 11
+    assert genre_q3["target_vcn"] == "11"
+
+    # Empty filter result returns 200 with empty window and filter_cleared=False
+    empty = client.get(
+        "/api/tv/guide/jump",
+        params={"position": "half", "source": "antenna", "category": "News", "category_kind": "genre", "start": now},
+    )
+    assert empty.status_code == 200
+    ed = empty.json()
+    assert ed["ok"] is True
+    assert ed["target_vcn"] == ""
+    assert ed["filter_cleared"] is False
+    assert ed["window"]["channels"] == []
+
+    # Invalid position returns 400
+    bad = client.get("/api/tv/guide/jump", params={"position": "nowhere"})
+    assert bad.status_code == 400
+
+
+def test_tv_guide_facets_endpoint(client):
+    now = int(time.time()) // 3600 * 3600
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO channels (vcn, call_sign, title, active, shown, vcn_major, vcn_minor) "
+            "VALUES ('4.1', 'WDAF', 'FOX 4', 1, 1, 4, 1)"
+        )
+        c.execute(
+            "INSERT INTO programs (guid, title, section, genres) "
+            "VALUES ('p_f1', 'Live Game', 'sports', '[\"Football\"]')"
+        )
+        c.execute(
+            "INSERT INTO airings (id, program_guid, channel_vcn, resolution, premiere, begins_at, ends_at) "
+            "VALUES ('a_f1', 'p_f1', '4.1', '1080', 1, ?, ?)",
+            (now - 300, now + 3600),
+        )
+    r = client.get("/api/tv/guide/facets")
+    assert r.status_code == 200
+    groups = r.json()
+    assert isinstance(groups, list)
+    titles = {g["title"] for g in groups}
+    assert "Kind" in titles
+    kind_ids = {row["id"] for g in groups if g["title"] == "Kind" for row in g["rows"]}
+    assert "hd" in kind_ids and "sport" in kind_ids

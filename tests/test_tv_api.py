@@ -1030,3 +1030,66 @@ def test_a_destination_that_is_gone_fails_the_notification_test(client, tuner):
     tv = _pair(client)
     r = client.post("/api/tv/settings/notify/999/test", headers=tv).json()
     assert r["passed"] is False and "no longer exists" in r["message"]
+
+
+def test_tv_endpoints_upgrade_urls_behind_https_reverse_proxy(client, tuner):
+    from app.guides import index as guide_index
+
+    rec = _record()
+    now = int(time.time())
+    with db.tx() as c:
+        c.execute(
+            "UPDATE channels SET logo_path = 'logo.png', title = 'Proxy Channel', shown = 1 WHERE vcn = ?",
+            (rec["channel_vcn"],),
+        )
+        c.execute("UPDATE recordings SET title = 'Proxy Recording' WHERE id = ?", (rec["id"],))
+        c.execute(
+            "INSERT OR IGNORE INTO programs (guid, title, section) VALUES ('p-proxy', 'Proxy Show', 'shows')"
+        )
+        c.execute(
+            "INSERT OR IGNORE INTO airings (id, program_guid, channel_vcn, channel_title, begins_at, ends_at) "
+            "VALUES ('air-proxy', 'p-proxy', ?, 'Proxy Chan', ?, ?)",
+            (rec["channel_vcn"], now - 300, now + 3600),
+        )
+        guide_index.sync_channel_metadata(c)
+        guide_index.rebuild_channels_fts(c)
+        guide_index.rebuild_programs_fts(c)
+
+    proxy_headers = [
+        {"X-Forwarded-Proto": "https"},
+        {"X-Forwarded-Proto": "https, http"},
+        {"CF-Visitor": '{"scheme":"https"}'},
+        {"Forwarded": "for=1.2.3.4;proto=https"},
+        {"Referer": "https://testserver/home"},
+        {"Origin": "https://testserver"},
+    ]
+
+    for hdrs in proxy_headers:
+        home = client.get("/api/tv/home", headers=hdrs).json()
+        recent = home["recent"][0]
+        assert recent["art"].startswith("https://testserver/"), hdrs
+        assert recent["channel"]["logo"].startswith("https://testserver/"), hdrs
+        assert recent["playlist"].startswith("https://testserver/"), hdrs
+
+        recs = client.get("/api/tv/recordings", headers=hdrs).json()
+        rcard = recs["recorded"][0]
+        assert rcard["art"].startswith("https://testserver/"), hdrs
+        assert rcard["channel"]["logo"].startswith("https://testserver/"), hdrs
+        assert rcard["playlist"].startswith("https://testserver/"), hdrs
+
+        guide = client.get("/api/tv/guide", params={"paged": 1, "start": now}, headers=hdrs).json()
+        gch = next(ch for ch in guide["channels"] if ch["channel"]["number"] == rec["channel_vcn"])
+        assert gch["channel"]["logo"].startswith("https://testserver/"), hdrs
+
+        search = client.get(
+            "/api/tv/guide/search", params={"q": "Proxy"}, headers=hdrs
+        ).json()
+        assert search["airings"], hdrs
+        assert search["airings"][0]["channel"]["logo"].startswith("https://testserver/"), hdrs
+        assert search["recordings"][0]["art"].startswith("https://testserver/"), hdrs
+        assert search["recordings"][0]["playlist"].startswith("https://testserver/"), hdrs
+
+    # Cross-host Referer or Origin must not upgrade plain HTTP requests.
+    cross = client.get("/api/tv/home", headers={"Referer": "https://other.example/home"}).json()
+    assert cross["recent"][0]["art"].startswith("http://testserver/")
+    assert cross["recent"][0]["playlist"].startswith("http://testserver/")

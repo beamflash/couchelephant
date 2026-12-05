@@ -237,6 +237,17 @@
     }, 6000);
   }
 
+  function sameOriginHttps(url) {
+    if (!url || typeof url !== 'string') return url;
+    if (window.location && window.location.protocol === 'https:') {
+      var prefix = 'http://' + window.location.host + '/';
+      if (url.indexOf(prefix) === 0) {
+        return 'https://' + window.location.host + '/' + url.slice(prefix.length);
+      }
+    }
+    return url;
+  }
+
   function withEpoch(url, epoch) {
     if (!url || epoch == null) return url;
     try {
@@ -295,6 +306,7 @@
   }
 
   function loadStream(src, from, prefs) {
+    src = sameOriginHttps(src);
     pendingSeek = from > 0 ? from : null;
     if (hls) { hls.destroy(); hls = null; }
     if (video.getAttribute('src')) {
@@ -382,7 +394,7 @@
     }
     var prefs = currentPrefs();
     now.epoch = nextEp;
-    now.playlist = withEpoch(now.playlist, nextEp);
+    now.playlist = sameOriginHttps(withEpoch(now.playlist, nextEp));
     now.complete = true;
     el.querySelector('#tvplive').hidden = true;
     el.querySelector('#tvpguide').hidden = !onAir();
@@ -411,7 +423,7 @@
         pendingSwitch = null;
         var prefs = currentPrefs();
         now.epoch = nextEp;
-        now.playlist = rec.playlist;
+        now.playlist = sameOriginHttps(rec.playlist);
         now.complete = rec.complete;
         now.end_note = rec.end_note;
         el.querySelector('#tvplive').hidden = !!now.complete;
@@ -433,7 +445,7 @@
   function header(channel, title) {
     var logo = el.querySelector('#tvplogo');
     logo.hidden = !channel || !channel.logo;
-    if (channel && channel.logo) logo.src = channel.logo;
+    if (channel && channel.logo) logo.src = sameOriginHttps(channel.logo);
     el.querySelector('#tvpnum').textContent = channel ? channel.number : '';
     el.querySelector('#tvpt').textContent = title || '';
   }
@@ -503,7 +515,7 @@
     build();
     now = r;
     playingCut = at === 'cut' && !!r.cut_playlist;
-    var src = playingCut ? r.cut_playlist : r.playlist;
+    var src = sameOriginHttps(playingCut ? r.cut_playlist : r.playlist);
     header(r.channel, r.title);
     el.querySelector('#tvps').textContent = r.subtitle || '';
     el.querySelector('#tvpdesc').textContent = '';

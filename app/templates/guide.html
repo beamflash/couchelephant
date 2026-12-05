@@ -47,18 +47,48 @@
 </script>
 {% endif %}
 
-{# Top filter bar: Source, adaptive Category, Favorites toggle, Channel Jump, Search, and secondary Filters. #}
+{# Top filter bar: unified Filters (Source, Category, Airing), Favorites toggle, Jump, and Search. #}
 <div class="g-filterbar" id="g-filterbar" role="region" aria-label="Guide filters">
   <div class="g-controls" id="g-controls">
-    <select id="g-source" class="g-select" aria-label="Source">
-      <option value="all">All</option>
-    </select>
+    <div class="fwrap" id="fwrap">
+      <button type="button" class="fbtn {{ 'on' if nfilters }}" id="fbtn" aria-haspopup="dialog" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
+        Filters{% if nfilters %} ({{ nfilters }}){% endif %}
+      </button>
+      <div class="fmenu" id="fmenu" role="dialog" aria-label="Guide filters">
+        <div class="fhead"><span>Filters</span>
+          <button type="button" class="fclear" id="fclear">Clear</button>
+          <button type="button" class="fclose" id="fclose" aria-label="Close filters">&times;</button></div>
 
-    <div class="g-catwrap" id="g-catwrap">
-      <button type="button" id="g-category" class="g-catbtn" aria-haspopup="listbox" aria-expanded="false">Category: All</button>
-      <div class="g-catmenu" id="g-catmenu" role="listbox" aria-label="Category options" hidden>
-        <input type="search" id="g-category-search" class="g-catsearch" placeholder="Search groups..." autocomplete="off" hidden>
-        <div class="g-catlist" id="g-catlist"></div>
+        <div class="fprimary">
+          <div class="fprow">
+            <label class="flabel" for="g-source">Source</label>
+            <select id="g-source" class="g-select" aria-label="Source">
+              <option value="all">All</option>
+            </select>
+          </div>
+          <div class="fprow">
+            <label class="flabel" for="g-category">Category</label>
+            <div class="g-catwrap" id="g-catwrap">
+              <button type="button" id="g-category" class="g-catbtn" aria-haspopup="listbox" aria-expanded="false">Category: All</button>
+              <div class="g-catmenu" id="g-catmenu" role="listbox" aria-label="Category options" hidden>
+                <input type="search" id="g-category-search" class="g-catsearch" placeholder="Search groups..." autocomplete="off" hidden>
+                <div class="g-catlist" id="g-catlist"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fsubhead">Airing Filters</div>
+        <input class="fsearch" id="fq" placeholder="Search filters..." autocomplete="off">
+        <div class="fapplied" id="fapplied"></div>
+        <div class="fscroll"><div class="fgrid" id="fgrid">
+          <div class="fgh">Name</div>
+          <div class="fgh c" title="Include: keep only airings that match. Several includes narrow further.">Incl</div>
+          <div class="fgh c" title="Exclude: hide airings that match, whatever else they matched. Exclude wins.">Excl</div>
+        </div></div>
       </div>
     </div>
 
@@ -70,8 +100,18 @@
     </button>
 
     <div class="g-jumpwrap" id="g-jumpwrap">
-      <button type="button" id="g-jump" class="g-jumpbtn" aria-haspopup="dialog" aria-expanded="false" title="Jump to channel number (# or g)"># Jump</button>
-      <div class="g-jumppop" id="g-jump-pop" role="dialog" aria-label="Jump to channel" hidden>
+      <button type="button" id="g-jump" class="g-jumpbtn" aria-haspopup="dialog" aria-expanded="false" title="Jump to channel or position (# or g)"># Jump</button>
+      <div class="g-jumppop" id="g-jump-pop" role="dialog" aria-label="Jump to channel or position" hidden>
+        <div class="g-jumpquick" role="group" aria-label="Quick jump">
+          <span class="tiny dim">Quick jump</span>
+          <div class="g-jumpquick-row">
+            <button type="button" id="g-jump-top" class="tiny" data-pos="top">Top</button>
+            <button type="button" id="g-jump-q1" class="tiny" data-pos="q1">1/4</button>
+            <button type="button" id="g-jump-half" class="tiny" data-pos="half">Halfway</button>
+            <button type="button" id="g-jump-q3" class="tiny" data-pos="q3">3/4</button>
+            <button type="button" id="g-jump-bottom" class="tiny" data-pos="bottom">Bottom</button>
+          </div>
+        </div>
         <form id="g-jump-form" class="g-jumpform">
           <label for="g-jump-input" class="tiny dim">Channel number</label>
           <div class="g-jumprow">
@@ -85,7 +125,7 @@
     </div>
   </div>
 
-  {# Search and secondary airing facets share one form. #}
+  {# Search and hidden facet inputs share one form. #}
   <form method="get" action="/guide" class="row filterbar" id="sb">
     {% if not q %}<input type="hidden" name="day" value="{{ day }}">{% endif %}
     {% if tab %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
@@ -102,27 +142,6 @@
       <a class="iconbtn" id="sbclear" href="/guide" title="Clear search" aria-label="Clear" {{ '' if q else 'hidden' }}>
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
              stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
-    </div>
-
-    <div class="fwrap" id="fwrap">
-      <button type="button" class="fbtn {{ 'on' if nfilters }}" id="fbtn">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
-             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></svg>
-        Filters{% if nfilters %} ({{ nfilters }}){% endif %}
-      </button>
-      <div class="fmenu" id="fmenu">
-        <div class="fhead"><span>Filters</span>
-          <button type="button" class="fclear" id="fclear">Clear</button>
-          <button type="button" class="fclose" id="fclose" aria-label="Close filters">&times;</button></div>
-        <input class="fsearch" id="fq" placeholder="Search filters..." autocomplete="off">
-        <div class="fapplied" id="fapplied"></div>
-        <div class="fscroll"><div class="fgrid" id="fgrid">
-          <div class="fgh">Name</div>
-          <div class="fgh c" title="Include: keep only airings that match. Several includes narrow further.">Incl</div>
-          <div class="fgh c" title="Exclude: hide airings that match, whatever else they matched. Exclude wins.">Excl</div>
-        </div></div>
-      </div>
     </div>
   </form>
 </div>
@@ -188,7 +207,7 @@
      data-plex="{{ 1 if plex else 0 }}">
   <div class="gridinner" id="gi">
     <div class="ghead" id="ghead">
-      <div class="gcorner">Channel</div>
+      <div class="gcorner" id="g-corner" role="button" tabindex="0" title="Quick jump: Top, 1/4, Halfway, 3/4, Bottom" aria-label="Quick jump">Channel</div>
       <div class="gtimes" id="gtimes"></div>
     </div>
     <div class="grows" id="grows"></div>

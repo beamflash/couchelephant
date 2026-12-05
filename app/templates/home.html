@@ -31,6 +31,17 @@
       note = document.getElementById('livenote');
   var cards = {};          // id -> the row a card was drawn from
 
+  function sameOriginHttps(url) {
+    if (!url || typeof url !== 'string') return url;
+    if (window.location && window.location.protocol === 'https:') {
+      var prefix = 'http://' + window.location.host + '/';
+      if (url.indexOf(prefix) === 0) {
+        return 'https://' + window.location.host + '/' + url.slice(prefix.length);
+      }
+    }
+    return url;
+  }
+
   function clock(s) {
     s = Math.max(0, Math.round(s));
     var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
@@ -41,9 +52,9 @@
     // The guide's own picture when it has one. A channel plate otherwise, so
     // a card is never an empty box.
     if (r.art) return '<div class="tvart" style="background-image:url(\'' +
-                      encodeURI(r.art).replace(/'/g, '%27') + '\')"></div>';
+                      encodeURI(sameOriginHttps(r.art)).replace(/'/g, '%27') + '\')"></div>';
     return '<div class="tvart none">' + (r.channel && r.channel.logo
-      ? '<img src="' + esc(r.channel.logo) + '" alt="">'
+      ? '<img src="' + esc(sameOriginHttps(r.channel.logo)) + '" alt="">'
       : '<span>' + esc(r.channel ? r.channel.number : '') + '</span>') + '</div>';
   }
 
@@ -108,7 +119,7 @@
 
   function channelCard(c) {
     return '<button type="button" class="tvchan" data-watch="' + esc(c.channel.number) + '">' +
-      (c.channel.logo ? '<img src="' + esc(c.channel.logo) + '" alt="">'
+      (c.channel.logo ? '<img src="' + esc(sameOriginHttps(c.channel.logo)) + '" alt="">'
                       : '<span class="tvnum">' + esc(c.channel.number) + '</span>') +
       '<span class="tvchbody"><b>' + esc(c.title) + '</b>' +
       '<span class="dim tiny">' + esc(c.channel.number) + ' ' + esc(c.channel.name) +

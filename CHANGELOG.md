@@ -2,8 +2,33 @@
 
 ## 1.5.59 - 2026-12-04
 
+### Added
+
+- **Unified Filters button with dedicated Favorites toggle across all guides.**
+  Web, iPhone, iPad, Apple TV, live TV overlays, and multiview pickers now
+  share one consistent filter bar: a single `Filters` button holding Source,
+  Category or Group, and airing Include/Exclude filters (with an active filter
+  count badge and Clear all button), next to a standalone `Favorites` toggle.
+- **Quick-Jump (Top, 1/4, Halfway, 3/4, Bottom) in all guides.** Pressing Left
+  from a channel on Apple TV, clicking the left edge of a channel or the
+  Channel header on Web and iOS, or opening Jump now offers quick-jump buttons
+  to Top, 1/4 down, Halfway, 3/4 down, and Bottom alongside direct channel
+  number entry, backed by `GET /api/tv/guide/jump?position=...`.
+- **Day bar on Apple TV and iPhone/iPad guides.** The `Today` plus upcoming
+  days bar from the Web guide is now available on Apple TV, iPhone, and iPad
+  guides so you can jump straight to any day in the guide horizon.
+
 ### Fixed
 
+- **Blank recording thumbnails and `manifestLoadError` behind HTTPS reverse
+  proxies.** API base URL helpers now honor `X-Forwarded-Proto`, `CF-Visitor`,
+  `Forwarded`, and same-host `Origin`/`Referer` HTTPS headers so thumbnails,
+  channel logos, and HLS playlists use `https://` behind reverse proxies
+  instead of being blocked as mixed content.
+- **Apple TV Guide Search Back/Menu button jumping to Home.** Guide Search now
+  presents in an isolated full-screen cover with an explicit `Guide` back
+  button and exit handler so pressing Back/Menu always returns to the Guide
+  even when the search box has text.
 - **Playlist refresh wiping enabled IPTV channels on `tvg-id` shifts.**
   `playlist.refresh()` now adopts shifted or renamed entries in place by
   matching their stream URL (and unique `(name, group_title)` fallback if both

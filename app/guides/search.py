@@ -43,7 +43,9 @@ def _programs_fts_query(q_clean: str) -> str:
 def _base_url(request: Request | None) -> str:
     if request is None:
         return ""
-    return str(request.base_url).rstrip("/")
+    from ..routes.tv import public_base_url
+
+    return public_base_url(request)
 
 
 def _dummy_request() -> Request:

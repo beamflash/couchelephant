@@ -904,9 +904,65 @@ def _channel_matches_filter(target_row, resolved: dict) -> bool:
     return True
 
 
-def guide_jump(
-    vcn: str,
+_POSITION_FRACTIONS = {
+    "top": 0.0,
+    "q1": 0.25,
+    "quarter": 0.25,
+    "half": 0.5,
+    "middle": 0.5,
+    "q3": 0.75,
+    "three_quarters": 0.75,
+    "bottom": 1.0,
+}
+
+
+def _count_matching_channels(resolved: dict, chosen: list[str], dropped: list[str]) -> int:
+    def _count_branch(group_val: tuple[str, str | None] | None) -> int:
+        from_sql, where, args = _channel_clauses(
+            resolved, chosen, dropped, group_val=group_val
+        )
+        row = db.one(
+            f"SELECT COUNT(*) AS cnt FROM {from_sql} WHERE {' AND '.join(where)}",
+            tuple(args),
+        )
+        return int(row["cnt"]) if row else 0
+
+    if resolved["category_kind"] == "group" and resolved["category"] == "__ungrouped__":
+        return _count_branch(("IS NULL", None)) + _count_branch(("=", ""))
+    return _count_branch(None)
+
+
+def _channel_at_offset(
+    resolved: dict,
+    chosen: list[str],
+    dropped: list[str],
+    offset: int,
+):
+    if resolved["category_kind"] == "group" and resolved["category"] == "__ungrouped__":
+        rows = _query_channel_rows(
+            resolved, chosen, dropped, desc=False, limit=offset + 1
+        )
+        return rows[offset] if offset < len(rows) else None
+
+    genre_bit = resolved["genre_bit"]
+    order_expr = (
+        "cg.vcn_major, cg.vcn_minor, cg.channel_vcn"
+        if genre_bit
+        else "c.vcn_major, c.vcn_minor, c.vcn"
+    )
+    from_sql, where, args = _channel_clauses(resolved, chosen, dropped)
+    sql = (
+        f"SELECT {_CH_COLS} FROM {from_sql} "
+        f"WHERE {' AND '.join(where)} "
+        f"ORDER BY {order_expr} LIMIT 1 OFFSET ?"
+    )
+    return db.one(sql, (*args, offset))
+
+
+def guide_jump_position(
     *,
+    position: str = "",
+    fraction: float | None = None,
     base_url: str = "",
     source: str = "all",
     category: str = "all",
@@ -919,7 +975,207 @@ def guide_jump(
     x: str = "",
     unwatchable: set[str] | None = None,
 ) -> tuple[int, dict]:
-    """Resolve a channel number and return a window centered on it."""
+    """Jump to a relative position (top, q1, half, q3, bottom) within the active filter."""
+    pos_norm = (position or "").strip().lower()
+    if pos_norm:
+        if pos_norm not in _POSITION_FRACTIONS:
+            return 400, {"ok": False, "error": f"Unknown jump position: {position}"}
+        frac = _POSITION_FRACTIONS[pos_norm]
+    elif fraction is not None:
+        frac = max(0.0, min(1.0, float(fraction)))
+    else:
+        return 400, {"ok": False, "error": "Provide a channel number or jump position."}
+
+    lim = max(1, min(100, int(limit)))
+    span_hours = max(1, min(24, int(hours)))
+    now = int(time.time())
+    start_ts = int(start) if start is not None else now
+    end_ts = start_ts + span_hours * 3600
+    lo, hi = _guide_horizon()
+
+    fav_bool = (
+        bool(int(favorites))
+        if isinstance(favorites, (int, str)) and str(favorites).isdigit()
+        else bool(favorites)
+    )
+    resolved = _resolve_filter(
+        source=source,
+        category=category,
+        category_kind=category_kind,
+        favorites=fav_bool,
+    )
+    inc_tokens = filters.parse(f)
+    exc_tokens = filters.parse(x)
+    chosen = [t.split(":", 1)[1] for t in inc_tokens if t.startswith("channel:") and t.split(":", 1)[1]]
+    dropped = [t.split(":", 1)[1] for t in exc_tokens if t.startswith("channel:") and t.split(":", 1)[1]]
+
+    total = _count_matching_channels(resolved, chosen, dropped)
+    if total == 0:
+        window = guide_page(
+            base_url=base_url,
+            limit=lim,
+            direction="after",
+            cursor="",
+            start=start_ts,
+            hours=span_hours,
+            source=resolved["source"],
+            category=resolved["category"],
+            category_kind=resolved["category_kind"],
+            favorites=resolved["favorites"],
+            f=f,
+            x=x,
+            unwatchable=unwatchable,
+        )
+        window.pop("ok", None)
+        return 200, {
+            "ok": True,
+            "target_vcn": "",
+            "filter_cleared": False,
+            "cleared_reason": None,
+            "window": window,
+        }
+
+    if pos_norm == "top" or frac <= 0.0:
+        window = guide_page(
+            base_url=base_url,
+            limit=lim,
+            direction="after",
+            cursor="",
+            start=start_ts,
+            hours=span_hours,
+            source=resolved["source"],
+            category=resolved["category"],
+            category_kind=resolved["category_kind"],
+            favorites=resolved["favorites"],
+            f=f,
+            x=x,
+            unwatchable=unwatchable,
+        )
+        window.pop("ok", None)
+        target_vcn = window["channels"][0]["channel"]["number"] if window["channels"] else ""
+        return 200, {
+            "ok": True,
+            "target_vcn": target_vcn,
+            "filter_cleared": False,
+            "cleared_reason": None,
+            "window": window,
+        }
+
+    if pos_norm == "bottom" or frac >= 1.0:
+        fetched = _query_channel_rows(
+            resolved,
+            chosen,
+            dropped,
+            desc=True,
+            limit=lim + 1,
+        )
+        has_prev = len(fetched) > lim
+        crows = list(reversed(fetched[:lim]))
+        has_next = False
+        prev_cursor = _format_cursor(crows[0]) if crows else None
+        next_cursor = _format_cursor(crows[-1]) if crows else None
+        channels = _hydrate_page_channels(
+            crows,
+            base_url=base_url,
+            start_ts=start_ts,
+            end_ts=end_ts,
+            now=now,
+            genre_bit=resolved["genre_bit"],
+            unwatchable=unwatchable or set(),
+            f=f,
+            x=x,
+        )
+        window = {
+            "now": now,
+            "start": start_ts,
+            "end": end_ts,
+            "guide_start": lo,
+            "guide_end": hi,
+            "applied_filter": {
+                "source": resolved["source"],
+                "category": resolved["category"],
+                "category_kind": resolved["category_kind"],
+                "favorites": resolved["favorites"],
+                "fallback_applied": resolved["fallback_applied"],
+            },
+            "prev_cursor": prev_cursor,
+            "next_cursor": next_cursor,
+            "has_prev": has_prev,
+            "has_next": has_next,
+            "channels": channels,
+        }
+        target_vcn = channels[-1]["channel"]["number"] if channels else ""
+        return 200, {
+            "ok": True,
+            "target_vcn": target_vcn,
+            "filter_cleared": False,
+            "cleared_reason": None,
+            "window": window,
+        }
+
+    idx = min(total - 1, max(0, round(frac * (total - 1))))
+    row = _channel_at_offset(resolved, chosen, dropped, idx)
+    target_vcn = row["vcn"] if row else ""
+    window = guide_page(
+        base_url=base_url,
+        limit=lim,
+        direction="around",
+        anchor=target_vcn,
+        start=start_ts,
+        hours=span_hours,
+        source=resolved["source"],
+        category=resolved["category"],
+        category_kind=resolved["category_kind"],
+        favorites=resolved["favorites"],
+        f=f,
+        x=x,
+        unwatchable=unwatchable,
+    )
+    window.pop("ok", None)
+    return 200, {
+        "ok": True,
+        "target_vcn": target_vcn,
+        "filter_cleared": False,
+        "cleared_reason": None,
+        "window": window,
+    }
+
+
+def guide_jump(
+    vcn: str = "",
+    *,
+    position: str = "",
+    fraction: float | None = None,
+    base_url: str = "",
+    source: str = "all",
+    category: str = "all",
+    category_kind: str = "",
+    favorites: int | bool = 0,
+    start: int | None = None,
+    hours: int = 6,
+    limit: int = 60,
+    f: str = "",
+    x: str = "",
+    unwatchable: set[str] | None = None,
+) -> tuple[int, dict]:
+    """Resolve a channel number or relative position and return a guide window."""
+    if (position or "").strip() or fraction is not None:
+        return guide_jump_position(
+            position=position,
+            fraction=fraction,
+            base_url=base_url,
+            source=source,
+            category=category,
+            category_kind=category_kind,
+            favorites=favorites,
+            start=start,
+            hours=hours,
+            limit=limit,
+            f=f,
+            x=x,
+            unwatchable=unwatchable,
+        )
+
     norm_vcn = (vcn or "").strip()
     if not norm_vcn:
         return 404, {"ok": False, "error": "Channel  is not in the guide."}

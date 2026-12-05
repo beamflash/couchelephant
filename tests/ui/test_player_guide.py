@@ -94,16 +94,34 @@ def test_overlay_filter_bar_is_compact_and_ephemeral(live):
     live.keyboard.press("ArrowDown")
     grid = _frame(live)
     grid.locator(".gprog").first.wait_for(timeout=15000)
-    assert grid.locator("#g-source").is_visible()
-    assert grid.locator("#g-category").is_visible()
+    assert grid.locator("#fbtn").is_visible()
     assert grid.locator("#g-favorites").is_visible()
     assert grid.locator("#g-jump").is_visible()
     assert not grid.locator("#sb").is_visible()
+
+    # Unified Filters menu works inside the overlay and Escape closes it before closing the overlay.
+    grid.locator("#fbtn").click()
+    grid.locator("#fmenu.open").wait_for(timeout=5000)
+    assert grid.locator("#g-source").is_visible()
+    assert grid.locator("#g-category").is_visible()
+    assert grid.locator("#fq").is_visible()
+    grid.locator("#fq").press("Escape")
+    assert not grid.locator("#fmenu.open").count()
+    assert live.locator("#tvpguidebox").is_visible()
 
     # Toggling Favorites in overlay filters the overlay without touching localStorage.
     grid.locator("#g-favorites").click()
     grid.locator("#g-favorites.on").wait_for(timeout=5000)
     assert live.evaluate("localStorage.getItem('ce.guide.filter.v1')") == saved
+    grid.locator("#g-favorites").click()
+    grid.locator(".growr").first.wait_for(timeout=5000)
+
+    # Quick-Jump works via left-edge / corner trigger inside the overlay.
+    grid.locator("#g-corner").click()
+    grid.locator("#g-jump-pop.open").wait_for(timeout=5000)
+    grid.locator("#g-jump-bottom").click()
+    grid.locator(".growr.ghit").first.wait_for(timeout=5000)
+    assert not grid.locator("#g-jump-pop").is_visible()
 
     # Escape closes an open Jump popover inside the overlay before closing the overlay itself.
     grid.locator("#g-jump").click()
