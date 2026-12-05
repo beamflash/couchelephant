@@ -68,12 +68,12 @@ CHANNELS = {
 # while CI on the identical commit passed minutes earlier. A test that depends
 # on which side of the half hour you push is not a test.
 #
-# Rounding up and adding an hour gives between 30 and 60 minutes of runway for
-# a suite that takes about three. It stays well inside `verify.repair_lead`
-# (two hours), so a repair is still refused for the live game and the tests
-# that reach the repair path still have to move it themselves.
+# Adding 90 minutes to the half-hour floor gives 60 to 90 minutes of runway for
+# a suite that now takes ~35 minutes on CI, while staying well inside
+# `verify.repair_lead` (two hours), so a repair is still refused for the live
+# game and the tests that reach the repair path still have to move it themselves.
 LIVE_AT = int(os.environ.get("COUCHELEPHANT_FAKE_ANCHOR")
-              or (int(time.time()) // 1800) * 1800 + 3600)
+              or (int(time.time()) // 1800) * 1800 + 5400)
 REPEAT_AT = LIVE_AT + 2 * 86400
 EPISODE_AT = LIVE_AT + 3600
 DRM_AT = LIVE_AT + 7200

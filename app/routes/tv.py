@@ -393,6 +393,8 @@ def public_base_url(request: Request | None) -> str:
     if request is None:
         return ""
     base = str(request.base_url).rstrip("/")
+    if demo.enabled():
+        return base
     if base.startswith("http://"):
         headers = request.headers
         xfp = (headers.get("x-forwarded-proto") or "").split(",", 1)[0].strip().lower()
