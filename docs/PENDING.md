@@ -20,9 +20,16 @@ setup. Not designed yet; brainstorm with the owner first.
 - **Record by time in the apps.** The server records a "No guide" channel by
   time (web page). The Apple apps can only watch such a channel live.
 
-## Next release, ride along (owner, 2026-12-01)
+## Live TV scrub bar follows the program (owner, 2026-12-05)
 
-Ship with the next real change, not on their own:
+On live TV (antenna and IPTV) in the web page, iPhone/iPad and Apple TV, the
+bottom bar spans the current program, `begins_at` to `ends_at`, not
+`0:00` to the time since tune-in. The playhead sits at the current playback
+time inside that program. Only the part the live buffer really holds is
+blue. Owner's screenshot: `shot5.png` (2026-12-05).
 
-- **Notice fix 8fe88a4** is on main but not released: a house with no Plex is
-  not told that Plex could not find a recording's title.
+## Ignore playlist channel numbers (owner, 2026-12-04)
+
+Per M3U playlist toggle "Ignore playlist numbers, start at N"
+(`ignore_tvg_chno`): drop the playlist's `tvg-chno` values and number its
+channels from N up.
