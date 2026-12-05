@@ -562,7 +562,7 @@ def recording_json(request: Request, rec) -> dict:
         "seconds": round(view["seconds"], 1),
         "complete": view["complete"],
         "position": round(rec["position"] or 0, 1),
-        "playable": (view["segments"] > 0 or state in ("in_plex",)) and not gone,
+        "playable": (recorder.live_ready(rec, view) or state in ("in_plex",)) and not gone,
         # The master playlist, which tells a player the captions are there.
         "playlist": (f"{_base(request)}/hls/{rec['uid']}/master.m3u8"
                      + (f"?e={_epoch_str(rec)}" if _epoch_str(rec) else "")),
@@ -2029,7 +2029,8 @@ def playlist(uid: str, start: str = "", at: str = "", e: str = ""):
             return Response(status_code=404)
         return Response(text, media_type="application/vnd.apple.mpegurl",
                         headers={"Cache-Control": "no-store"})
-    row = db.one("SELECT recorded_by, source_epoch FROM recordings WHERE uid = ?", (uid,))
+    row = db.one("SELECT id, kind, channel_vcn, tuner_box, recorded_by, source_epoch "
+                 "FROM recordings WHERE uid = ?", (uid,))
     if not _epoch_matches(row, e):
         return Response(status_code=404)
     path = recorder.playlist_path(uid)
@@ -2046,6 +2047,13 @@ def playlist(uid: str, start: str = "", at: str = "", e: str = ""):
         # the playlist itself saying "start at the first second", which every
         # player obeys. Asked for by the address, so "Join live" still can.
         text = text.replace("#EXTM3U\n", "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES\n", 1)
+    elif (row and row["kind"] == "live" and not _AT.fullmatch(at)
+          and "#EXT-X-ENDLIST" not in text
+          and "#EXT-X-START:" not in text):
+        buf = recorder.live_buffer_seconds(row)
+        if buf > 0:
+            text = text.replace("#EXTM3U\n",
+                                f"#EXTM3U\n#EXT-X-START:TIME-OFFSET=-{buf},PRECISE=NO\n", 1)
     # The copy opens with one-second segments, so ffmpeg's target duration
     # starts at 1 and grows. A player holds the target it first read, so it
     # is given the longest a segment will be from the start.

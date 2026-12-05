@@ -31,10 +31,18 @@ def test_add_a_playlist_pick_a_group_see_the_clash_and_remove_it(page, tmp_path)
         page.click('#settabs .tab:has-text("Sources")')
         page.fill("#plstname", "Cable box")
         page.fill("#plstloc", str(m3u))
+        page.select_option("#plstbuf", "15")
         page.click("#plstadd")
         row = page.locator("#plstlist .tbox")
         row.wait_for()
         assert "3 of 3 channels on" in row.inner_text()
+        assert "15s buffer" in row.inner_text()
+        row.locator("details.gsedit summary").click()
+        row.locator("select.pbuf").select_option("6")
+        row.locator('button[data-act="pl-save"]').click()
+        page.wait_for_function(
+            "() => document.querySelector('#plstlist .tbox').innerText.includes('6s buffer')")
+        assert db.one("SELECT live_buffer_seconds FROM tuner_boxes WHERE kind = 'm3u'")[0] == 6
         # The address is never drawn.
         assert str(m3u) not in page.content()
         # Turn the Movies group off.

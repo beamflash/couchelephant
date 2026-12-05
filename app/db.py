@@ -493,7 +493,8 @@ CREATE TABLE IF NOT EXISTS tuner_boxes (
     enabled      INTEGER DEFAULT 1,
     last_seen    INTEGER,
     error        TEXT,
-    added_at     INTEGER
+    added_at     INTEGER,
+    live_buffer_seconds INTEGER
 );
 
 -- Where the guide comes from. `kind` picks the class that runs it; `settings`
@@ -525,7 +526,8 @@ CREATE TABLE IF NOT EXISTS playlists (
     enabled          INTEGER DEFAULT 1,
     last_ok_at       INTEGER,
     last_error       TEXT,
-    added_at         INTEGER
+    added_at         INTEGER,
+    live_buffer_seconds INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS playlist_channels (
@@ -934,14 +936,29 @@ MIGRATIONS = [
     ("channels", "vcn_minor", "INTEGER NOT NULL DEFAULT 0"),
     ("programs", "genre_mask", "INTEGER NOT NULL DEFAULT 0"),
     ("airings", "genre_mask", "INTEGER NOT NULL DEFAULT 0"),
+    ("tuner_boxes", "live_buffer_seconds", "INTEGER"),
+    ("playlists", "live_buffer_seconds", "INTEGER"),
 ]
 
 
 def _migrate(conn):
+    added = set()
     for table, column, decl in MIGRATIONS:
         cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         if column not in cols:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            added.add((table, column))
+    if ("tuner_boxes", "live_buffer_seconds") in added:
+        conn.execute(
+            "UPDATE tuner_boxes SET live_buffer_seconds = "
+            "CASE WHEN kind = 'm3u' THEN 10 ELSE 0 END "
+            "WHERE live_buffer_seconds IS NULL"
+        )
+    if ("playlists", "live_buffer_seconds") in added:
+        conn.execute(
+            "UPDATE playlists SET live_buffer_seconds = 10 "
+            "WHERE live_buffer_seconds IS NULL"
+        )
 
 
 def init() -> None:

@@ -139,11 +139,16 @@ def _merge_twins(device_id, count) -> None:
             merged(box_id, min(keep))
 
 
-def add_typed(address: str) -> int:
+def _clamp_buffer(seconds: int) -> int:
+    return max(0, min(30, int(seconds)))
+
+
+def add_typed(address: str, live_buffer_seconds: int = 0) -> int:
     """A box the person named. Asked once who it is; kept even if it is silent."""
     addr = normalise(address)
     if not addr:
         raise ValueError("That is not an address.")
+    buf = _clamp_buffer(live_buffer_seconds)
     have = db.one("SELECT id FROM tuner_boxes WHERE address = ? AND found_by = 'typed'", (addr,))
     if have:
         return have["id"]
@@ -161,14 +166,16 @@ def add_typed(address: str) -> int:
             # Found already (by Plex or the network): the typed address
             # replaces the found one, and the row keeps its place.
             with db.tx() as c:
-                c.execute("UPDATE tuner_boxes SET address = ?, found_by = 'typed' WHERE id = ?",
-                          (addr, same["id"]))
+                c.execute("UPDATE tuner_boxes SET address = ?, found_by = 'typed', "
+                          "live_buffer_seconds = ? WHERE id = ?",
+                          (addr, buf, same["id"]))
             box_id = same["id"]
         else:
             with db.tx() as c:
-                cur = c.execute("INSERT INTO tuner_boxes (address, found_by, enabled, added_at, "
-                                "error) VALUES (?, 'typed', 1, ?, ?)",
-                                (addr, int(time.time()), err))
+                cur = c.execute("INSERT INTO tuner_boxes (address, found_by, enabled, "
+                                "live_buffer_seconds, added_at, error) "
+                                "VALUES (?, 'typed', 1, ?, ?, ?)",
+                                (addr, buf, int(time.time()), err))
                 box_id = cur.lastrowid
     if info:
         _refresh(box_id, info)
@@ -203,6 +210,35 @@ def add_found(address: str, found_by: str, info: dict) -> int | None:
 def set_enabled(box_id: int, on: bool) -> None:
     with db.tx() as c:
         c.execute("UPDATE tuner_boxes SET enabled = ? WHERE id = ?", (1 if on else 0, box_id))
+
+
+def set_live_buffer(box_id: int, seconds: int) -> None:
+    buf = _clamp_buffer(seconds)
+    with db.tx() as c:
+        c.execute("UPDATE tuner_boxes SET live_buffer_seconds = ? WHERE id = ?", (buf, box_id))
+    reset_cache()
+
+
+def live_buffer_for(box_id: int | None, vcn: str = "") -> int:
+    if box_id is not None:
+        box = get(box_id)
+        if box is not None:
+            if box["live_buffer_seconds"] is not None:
+                return int(box["live_buffer_seconds"])
+            return 10 if is_m3u(box) else 0
+        return 0
+    if vcn:
+        try:
+            from . import tuner
+            ids = tuner.carrying(str(vcn))
+            for box in rows(enabled_only=True):
+                if box["id"] in ids:
+                    if box["live_buffer_seconds"] is not None:
+                        return int(box["live_buffer_seconds"])
+                    return 10 if is_m3u(box) else 0
+        except Exception:
+            pass
+    return 0
 
 
 def remove(box_id: int) -> bool:

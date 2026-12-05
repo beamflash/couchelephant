@@ -46,7 +46,8 @@
         (p.enabled ? 'Turn off' : 'Turn on') + '</button>' +
         '<button type="button" class="tiny danger" data-act="pl-remove">Remove</button></span></div>' +
         '<div class="help">' + CE.esc(result(p)) + '</div>' +
-        '<div class="help">Every ' + p.hours + ' hours, ' + p.max_streams + ' at once</div>' +
+        '<div class="help">Every ' + p.hours + ' hours, ' + p.max_streams + ' at once' +
+        (p.live_buffer_seconds > 0 ? ', ' + p.live_buffer_seconds + 's buffer' : '') + '</div>' +
         '<details class="plgroups"><summary>Groups and channels</summary>' +
         '<div class="plgl help">Loading...</div></details>' +
         '<details class="gsedit"><summary>Edit</summary>' +
@@ -57,6 +58,9 @@
         '" style="width:76px"></label> ' +
         '<label>Streams at once <input class="pstreams" type="number" min="1" max="16" value="' +
         p.max_streams + '" style="width:76px"></label> ' +
+        '<label>Live buffer <select class="pbuf">' +
+        CE.bufOptions(p.live_buffer_seconds != null ? p.live_buffer_seconds : 10) +
+        '</select></label> ' +
         '<label>User agent <input class="pua" value="' + CE.esc(p.user_agent) + '"></label> ' +
         '<label>Headers <textarea class="phead" rows="2" placeholder="Name: value, one per line' +
         (p.header_names.length ? '. Now set: ' + CE.esc(p.header_names.join(', ')) +
@@ -173,7 +177,8 @@
           max_streams: box.querySelector('.pstreams').value, user_agent: box.querySelector('.pua').value,
           headers: box.querySelector('.phead').value, location: box.querySelector('.ploc').value,
           number_start: box.querySelector('.pstart').value,
-          number_from_name: box.querySelector('.pname-num').checked ? '1' : '0'};
+          number_from_name: box.querySelector('.pname-num').checked ? '1' : '0',
+          live_buffer_seconds: box.querySelector('.pbuf').value};
         btn.disabled = true;
         send('POST', '/api/playlists/' + id, o).then(fail).then(function (d) {
           btn.disabled = false;
@@ -196,9 +201,11 @@
       var loc = root.querySelector('#plstloc');
       if (!loc.value.trim() || add.disabled) return;
       add.disabled = true; add.textContent = 'Reading...'; say.textContent = '';
+      var bufEl = root.querySelector('#plstbuf');
       send('POST', '/api/playlists', {name: root.querySelector('#plstname').value,
         location: loc.value, max_streams: root.querySelector('#plststreams').value,
-        hours: root.querySelector('#plsthours').value}).then(fail).then(function (d) {
+        hours: root.querySelector('#plsthours').value,
+        live_buffer_seconds: bufEl ? bufEl.value : '10'}).then(fail).then(function (d) {
         add.disabled = false; add.textContent = 'Add';
         if (d.ok) {
           loc.value = ''; root.querySelector('#plstname').value = '';

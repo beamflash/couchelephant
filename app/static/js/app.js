@@ -976,6 +976,8 @@ window.wireSettings = function (root) {
             (b.found_by === 'typed' ? 'added by you' : b.found_by === 'plex'
               ? (CE.plex() ? 'found from Plex' : 'found automatically') : 'found on your network') +
             (b.enabled ? '' : ' / turned off') + '</div>' +
+            '<div class="tbmeta"><label class="dim tiny">Live buffer <select class="tbuf" data-act="buf">' +
+            CE.bufOptions(b.live_buffer_seconds || 0) + '</select></label></div>' +
             (b.error ? '<div class="help bad">' + CE.esc(b.error) + '</div>' : '') +
             b.tuners.map(function (t, i) {
               return '<div class="tline ' + t.state + '">Tuner ' + (i + 1) + ': ' +
@@ -1003,15 +1005,25 @@ window.wireSettings = function (root) {
           headers: {'Content-Type': 'application/x-www-form-urlencoded'},
           body: 'enabled=' + btn.dataset.on});
       });
+      tl.addEventListener('change', function (e) {
+        var sel = e.target.closest('select[data-act="buf"]');
+        if (!sel) return;
+        var id = sel.closest('.tbox').dataset.id;
+        tunerCall('/api/tv/tuners/' + id, {method: 'POST',
+          headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+          body: 'live_buffer_seconds=' + encodeURIComponent(sel.value)});
+      });
       root.querySelector('#tuneradd').addEventListener('click', function () {
         var inp = root.querySelector('#tuneraddr');
+        var buf = root.querySelector('#tunerbuf');
         var btn = this;
         if (!inp.value.trim() || btn.disabled) return;
         // One request at a time: a second click would add the box twice.
         btn.disabled = true;
         tunerCall('/api/tv/tuners', {method: 'POST',
           headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: 'address=' + encodeURIComponent(inp.value.trim())})
+          body: 'address=' + encodeURIComponent(inp.value.trim()) +
+            (buf ? '&live_buffer_seconds=' + encodeURIComponent(buf.value) : '')})
           .then(function (d) { btn.disabled = false; if (d.ok) inp.value = ''; },
                 function () { btn.disabled = false; });
       });

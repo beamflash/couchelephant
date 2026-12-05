@@ -337,12 +337,16 @@ def _sync_box(playlist_id: int) -> None:
             return
         n = max(1, int(pl["max_streams"] or 1))
         on = 1 if pl["enabled"] else 0
-        cur = c.execute("UPDATE tuner_boxes SET name = ?, tuner_count = ?, enabled = ? "
-                        "WHERE address = ? AND kind = 'm3u'", (pl["name"], n, on, addr))
+        buf = (10 if pl["live_buffer_seconds"] is None
+               else max(0, min(30, int(pl["live_buffer_seconds"]))))
+        cur = c.execute("UPDATE tuner_boxes SET name = ?, tuner_count = ?, enabled = ?, "
+                        "live_buffer_seconds = ? WHERE address = ? AND kind = 'm3u'",
+                        (pl["name"], n, on, buf, addr))
         if not cur.rowcount:
             c.execute("INSERT INTO tuner_boxes (address, name, tuner_count, found_by, kind, "
-                      "enabled, added_at) VALUES (?, ?, ?, 'playlist', 'm3u', ?, ?)",
-                      (addr, pl["name"], n, on, int(time.time())))
+                      "enabled, live_buffer_seconds, added_at) "
+                      "VALUES (?, ?, ?, 'playlist', 'm3u', ?, ?, ?)",
+                      (addr, pl["name"], n, on, buf, int(time.time())))
 
 
 def refresh(playlist_id: int) -> dict:

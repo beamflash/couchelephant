@@ -353,9 +353,16 @@
                      aria-label="Streams at once">
               <input id="plsthours" type="number" min="1" max="168" value="24" style="width:76px"
                      aria-label="Refresh every this many hours">
+              <select id="plstbuf" aria-label="Live buffer" style="width:auto">
+                <option value="0">Minimal (0s)</option>
+                <option value="6">Small (6s)</option>
+                <option value="10" selected>Standard (10s)</option>
+                <option value="15">Large (15s)</option>
+                <option value="20">Extra large (20s)</option>
+              </select>
               <button type="button" class="primary" id="plstadd">Add</button>
             </div>
-            <span class="help">Streams at once (most providers allow one or two), then refresh hours.
+            <span class="help">Streams at once (most providers allow one or two), refresh hours, and live buffer.
               A long playlist starts with every channel off. Pick the groups you want after it is added.</span>
           </div>
           <span class="help bad" id="plsterr"></span>
@@ -457,6 +464,13 @@
             <div class="row">
               <input id="tuneraddr" placeholder="192.0.2.10" autocomplete="off"
                      aria-label="Tuner address" style="max-width:220px">
+              <select id="tunerbuf" aria-label="Live buffer" style="width:auto">
+                <option value="0" selected>Minimal (0s)</option>
+                <option value="6">Small (6s)</option>
+                <option value="10">Standard (10s)</option>
+                <option value="15">Large (15s)</option>
+                <option value="20">Extra large (20s)</option>
+              </select>
               <button type="button" id="tuneradd">Add by address</button>
               <span class="help bad" id="tunererr"></span>
             </div>

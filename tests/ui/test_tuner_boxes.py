@@ -89,3 +89,23 @@ def test_the_feeds_line_shows_under_the_tuners(page, two_boxes):
     db.set_setting("live_copies_max", "0")
     open_tuners()
     assert not page.locator("#tunerfeeds").is_visible()
+
+
+def test_tuner_live_buffer_select_persists(boxes):
+    page = boxes
+    url, stop, _ = fake_tuner.start_box(device_id="FAKE000D", total=2)
+    try:
+        page.fill("#tuneraddr", url)
+        page.select_option("#tunerbuf", "10")
+        page.click("#tuneradd")
+        page.wait_for_function("document.querySelectorAll('#tunerlist .tbox').length === 3")
+        third = page.locator("#tunerlist .tbox").nth(2)
+        assert third.locator("select.tbuf").input_value() == "10"
+        third.locator("select.tbuf").select_option("15")
+        page.wait_for_function(
+            "document.querySelectorAll('#tunerlist .tbox')[2].querySelector('select.tbuf').value === '15'"
+        )
+        row = db.one("SELECT live_buffer_seconds FROM tuner_boxes WHERE address = ?", (url,))
+        assert row["live_buffer_seconds"] == 15
+    finally:
+        stop()

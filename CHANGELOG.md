@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.5.58 - 2026-12-04
+
+### Added
+
+- **Per-source live buffer.** Every tuner box and M3U playlist now has a
+  configurable `Live buffer` setting (`0s`, `6s`, `10s`, `15s`, `20s`, up to
+  `30s` via API). HDHomeRun tuners default to `0s` for instant zapping while
+  M3U playlists default to `10s` to absorb bursty IPTV delivery. Live HLS
+  playlists tag `#EXT-X-START:TIME-OFFSET=-<seconds>,PRECISE=NO` and wait for
+  the cushion (with an 8-second safety cap) before reporting playable.
+
+### Changed
+
+- **Direct HLS remux for progressive H.264 streams.** Full-size live and
+  recording viewing copies of progressive `yuv420p` H.264 streams now copy
+  video (`-c:v copy`) and mono/stereo AAC audio (`-c:a copy`) straight into
+  HLS segments instead of decoding and re-encoding, with automatic fallback to
+  hardware/software transcoding if a remux fails.
+- **Direct raw MPEG-TS capture for HTTP playlists.** Playlist HTTP(S) streams
+  that already deliver valid MPEG-TS (`0x47` sync across 3 packets) now write
+  straight to `broadcast.ts` without spawning a redundant capture `ffmpeg`.
+
+### Fixed
+
+- **1080p60 progressive streams misclassified as interlaced.** `probe_stream`
+  and `probe_says_interlaced` now honor `field_order=progressive` and high
+  frame rates (`>=48 fps`) on non-MPEG-2 streams instead of forcing 1080-line
+  progressive H.264/HEVC channels through field-rate deinterlacing (120 fps).
+
 ## 1.5.57 - 2026-12-04
 
 ### Added

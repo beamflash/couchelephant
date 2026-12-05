@@ -124,6 +124,44 @@ def view_info(uid: str) -> dict:
     return {"seconds": seconds, "complete": complete, "segments": segments}
 
 
+def live_buffer_seconds(rec) -> int:
+    """How many seconds of live buffer this session's source wants."""
+    if not rec or rec["kind"] != "live":
+        return 0
+    keys = rec.keys()
+    box_id = None
+    job = _jobs.get(rec["id"])
+    if job:
+        cap = job.source.capture if job.source else job.capture
+        if cap and cap.box_id is not None:
+            box_id = cap.box_id
+    if box_id is None and "tuner_box" in keys:
+        tb = rec["tuner_box"]
+        if tb is not None and str(tb).strip().isdigit():
+            box_id = int(str(tb).strip())
+    vcn = (rec["channel_vcn"] if "channel_vcn" in keys else "") or ""
+    return tunerbox.live_buffer_for(box_id, str(vcn))
+
+
+def live_ready(rec, view: dict, now: float | None = None) -> bool:
+    """True when the viewing copy has enough cushion (or hit the safety cap)."""
+    if view["segments"] <= 0:
+        return False
+    if view["complete"] or not rec or rec["kind"] != "live":
+        return True
+    buf = live_buffer_seconds(rec)
+    if buf <= 0 or view["seconds"] >= buf:
+        return True
+    if now is None:
+        now = time.time()
+    keys = rec.keys()
+    started = (rec["started_at"] if "started_at" in keys else None) or (
+        rec["created_at"] if "created_at" in keys else None)
+    if not started:
+        return False
+    return (now - float(started)) >= min(buf, 8)
+
+
 # ---------- the encoder ----------
 
 _vaapi = None
@@ -188,38 +226,128 @@ def encoder() -> str:
     return "vaapi" if _vaapi_works() else "software"
 
 
-def interlaced(path: str) -> bool:
-    """Is this broadcast interlaced, asked of its first megabyte.
+def _parse_fps(text: str) -> float:
+    text = (text or "").strip(" ,")
+    if not text:
+        return 0.0
+    if "/" in text:
+        num, _, den = text.partition("/")
+        try:
+            d = float(den)
+            return float(num) / d if d > 0 else 0.0
+        except ValueError:
+            return 0.0
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
 
-    A picture 1080, 576 or 480 lines high is broadcast interlaced, or can turn
-    interlaced at the next program, whatever its first pictures say: a channel
-    opening on six seconds of film was taken for progressive and its interlaced
-    program came out combed. The interlaced path also handles progressive
-    pictures correctly, at some extra encoding. 720p is progressive by
-    definition. For any other size the field order and the first seconds of
-    pictures decide. False when ffprobe cannot say, which only costs the
-    deinterlacing, never the video.
-    """
+
+def _parse_streams(said: str) -> tuple[dict, dict, bool]:
+    """Parse ffprobe -of default output into (first_video, first_audio, has_interlaced_frame)."""
+    interlaced_frame = False
+    video: dict = {}
+    audio: dict = {}
+    if "[STREAM]" in said:
+        cur: dict | None = None
+        for raw in said.splitlines():
+            line = raw.strip()
+            if line == "[STREAM]":
+                cur = {}
+            elif line == "[/STREAM]":
+                if cur is not None:
+                    ct = cur.get("codec_type", "")
+                    if ct == "video" and not video:
+                        video = cur
+                    elif ct == "audio" and not audio:
+                        audio = cur
+                    elif not ct and not video and ("height" in cur or "field_order" in cur):
+                        video = cur
+                cur = None
+            elif "=" in line:
+                k, _, v = line.partition("=")
+                v = v.strip(" ,")
+                if k == "interlaced_frame" and v == "1":
+                    interlaced_frame = True
+                elif cur is not None:
+                    cur[k] = v
+        return video, audio, interlaced_frame
+    for token in said.split():
+        if "=" not in token:
+            continue
+        k, _, v = token.partition("=")
+        v = v.strip(" ,")
+        if k == "interlaced_frame" and v == "1":
+            interlaced_frame = True
+        elif k not in video:
+            video[k] = v
+    return video, audio, interlaced_frame
+
+
+def probe_stream(path: str) -> dict:
+    """One ffprobe pass over the first frames for video and audio layout."""
+    empty = {
+        "interlaced": False,
+        "interlaced_frame": False,
+        "video_codec": "",
+        "pix_fmt": "",
+        "field_order": "",
+        "height": 0,
+        "r_frame_rate": "",
+        "audio_codec": "",
+        "audio_channels": 0,
+    }
     try:
         r = subprocess.run(
-            [FFPROBE, "-v", "error", "-select_streams", "v:0", "-read_intervals", "%+#180",
-             "-show_entries", "stream=field_order,height:frame=interlaced_frame",
-             "-of", "default=nw=1", path],
+            [FFPROBE, "-v", "error", "-read_intervals", "%+#180",
+             "-show_entries",
+             "stream=codec_type,codec_name,field_order,height,pix_fmt,r_frame_rate,channels:frame=interlaced_frame",
+             "-of", "default", path],
             capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
-        return False
-    return probe_says_interlaced(r.stdout)
+        return empty
+    video, audio, has_laced_frame = _parse_streams(r.stdout)
+    try:
+        height = int(video.get("height") or 0)
+    except ValueError:
+        height = 0
+    try:
+        channels = int(audio.get("channels") or 0)
+    except ValueError:
+        channels = 0
+    return {
+        "interlaced": probe_says_interlaced(r.stdout),
+        "interlaced_frame": has_laced_frame,
+        "video_codec": video.get("codec_name", ""),
+        "pix_fmt": video.get("pix_fmt", ""),
+        "field_order": video.get("field_order", ""),
+        "height": height,
+        "r_frame_rate": video.get("r_frame_rate", ""),
+        "audio_codec": audio.get("codec_name", ""),
+        "audio_channels": channels,
+    }
+
+
+def interlaced(path: str) -> bool:
+    """Is this broadcast interlaced, asked of its first megabyte."""
+    return probe_stream(path)["interlaced"]
 
 
 def probe_says_interlaced(said: str) -> bool:
     """ffprobe's lines: field_order=tt, height=1080, interlaced_frame=1 and so on."""
-    heights = [w.split("=", 1)[1] for w in said.split() if w.startswith("height=")]
-    if heights and heights[0].strip(",") in ("1080", "1088", "576", "480"):
+    video, _, has_laced_frame = _parse_streams(said)
+    if has_laced_frame:
         return True
-    order = [w.split("=", 1)[1] for w in said.split() if w.startswith("field_order=")]
-    if order and field_order_interlaced(order[0]):
+    fo = video.get("field_order", "")
+    if fo and field_order_interlaced(fo):
         return True
-    return any(w.strip(",") == "interlaced_frame=1" for w in said.split())
+    codec = video.get("codec_name", "")
+    if codec and codec != "mpeg2video":
+        if fo == "progressive":
+            return False
+        if _parse_fps(video.get("r_frame_rate", "")) >= 48.0:
+            return False
+    return video.get("height", "") in ("1080", "1088", "576", "480")
 
 
 def field_order_interlaced(said: str) -> bool:
@@ -297,7 +425,8 @@ def head_interlaced(head) -> bool | None:
 def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
                  src: str | None = None, start_seg: int = 0, v0: float = 0.0,
                  playlist: str = "ff.m3u8", surround: bool = False,
-                 quick_probe: int = 0, height: int | None = None) -> list[str]:
+                 quick_probe: int = 0, height: int | None = None,
+                 remux: bool = False, audio_copy: bool = False) -> list[str]:
     """The ffmpeg command that turns a broadcast on stdin into the viewing copy.
 
     `height` scales a live copy down to that many lines (a small tile in a
@@ -308,6 +437,27 @@ def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
     The broadcast's captions ride inside the video and come through the
     encoder, so a player can turn them on.
     """
+    if remux and not src and not height:
+        args = [FFMPEG, "-hide_banner", "-loglevel", "error", "-y",
+                "-fflags", "+genpts+discardcorrupt"]
+        if quick_probe:
+            args += ["-analyzeduration", str(QUICK_ANALYZE_US),
+                     "-probesize", str(quick_probe)]
+        args += ["-i", "pipe:0"]
+        audio = ["-map", "0:a:0?"] * (2 if surround else 1)
+        if surround:
+            sound = ["-c:a:0", "copy", "-c:a:1", "aac", "-ac:a:1", "2", "-b:a:1", "160k"]
+        elif audio_copy:
+            sound = ["-c:a", "copy"]
+        else:
+            sound = ["-c:a", "aac", "-ac", "2", "-b:a", "160k"]
+        args += ["-map", "0:v:0", *audio, "-c:v", "copy", *sound,
+                 "-f", "hls", "-hls_time", str(SEGMENT_SECONDS),
+                 "-hls_playlist_type", "event",
+                 "-hls_flags", "independent_segments+program_date_time",
+                 "-hls_segment_filename", os.path.join(out_dir, "seg%05d.ts"),
+                 os.path.join(out_dir, "index.m3u8")]
+        return args
     if src:
         keyframes = f"expr:gte(t,n_forced*{SEGMENT_SECONDS})"
     else:
@@ -520,6 +670,19 @@ class _Proc:
             pass
 
 
+class _MultiCloser:
+    def __init__(self, *items):
+        self._items = items
+
+    def close(self):
+        for item in self._items:
+            if item is not None:
+                try:
+                    item.close()
+                except Exception:
+                    pass
+
+
 class Capture(threading.Thread):
     """The tuner's stream, appended to a file, untouched.
 
@@ -620,9 +783,21 @@ class Capture(threading.Thread):
                           "only accepts over http or https.")
             return False
         try:
-            # First a plain copy; a stream that cannot be copied into MPEG-TS
-            # gets its sound re-encoded, once. What worked is remembered.
-            for aac in ([True] if box["id"] in self._aac else [False, True]):
+            # First a plain copy (or direct raw-TS pass-through for http(s)); a
+            # stream that cannot be copied into MPEG-TS gets its sound
+            # re-encoded, once. What worked is remembered.
+            if (_is_web(url) and box["id"] not in self._aac
+                    and not os.environ.get("COUCHELEPHANT_CAPTURE_FFMPEG")):
+                got, opened = self._run_http_direct_or_ffmpeg(
+                    box, url, name, agent, headers, location)
+                if got:
+                    return True
+                if self._halt.is_set() or not opened:
+                    return False
+                tries = [True]
+            else:
+                tries = [True] if box["id"] in self._aac else [False, True]
+            for aac in tries:
                 if self._halt.is_set():
                     return False
                 got, opened = self._run_ffmpeg(
@@ -642,6 +817,145 @@ class Capture(threading.Thread):
         if not self._halt.is_set():
             self.error = f"Could not read the playlist stream {name}."
         return False
+
+    def _run_http_direct_or_ffmpeg(self, box, url, name, agent, headers,
+                                   location) -> tuple[bool, bool]:
+        """Read an http(s) playlist stream directly if raw MPEG-TS, else spawn ffmpeg."""
+        done = threading.Event()
+        feeder = streamfeed.Feeder(url, agent, headers, location, stop=done,
+                                   read_timeout=NO_DATA_SECONDS)
+        self._resp = feeder
+        buf = bytearray()
+        mode = "detect"
+        direct_f = None
+        proc = None
+        err = out_thread = None
+        opened = [False]
+        got = [False]
+        last = [time.monotonic()]
+        ts_magic_len = 3 * 188
+
+        def start_ffmpeg(initial: bytes):
+            nonlocal proc, err, out_thread
+            proc = subprocess.Popen(_capture_argv(url, False),
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE)
+            self._resp = _MultiCloser(feeder, _Proc(proc))
+
+            def read_stderr():
+                for line in proc.stderr:
+                    if line.startswith(b"Input #0"):
+                        opened[0] = True
+
+            def watch():
+                while not done.wait(0.25):
+                    if time.monotonic() - last[0] > NO_DATA_SECONDS:
+                        try:
+                            proc.kill()
+                        except OSError:
+                            pass
+                        feeder.close()
+                        return
+
+            def read_stdout():
+                try:
+                    with open(self.path, "ab", buffering=0) as f:
+                        while not self._halt.is_set():
+                            chunk = proc.stdout.read1(64 * 1024)
+                            if not chunk:
+                                break
+                            last[0] = time.monotonic()
+                            if not got[0]:
+                                self.box_id = box["id"]
+                                self._fresh = True
+                            f.write(chunk)
+                            self._note(len(chunk))
+                            got[0] = True
+                except OSError:
+                    pass
+
+            threading.Thread(target=watch, daemon=True, name="ce-capture-watch").start()
+            err = threading.Thread(target=read_stderr, daemon=True, name="ce-capture-err")
+            err.start()
+            out_thread = threading.Thread(target=read_stdout, daemon=True, name="ce-capture-out")
+            out_thread.start()
+            if initial:
+                proc.stdin.write(initial)
+                proc.stdin.flush()
+
+        def write_direct(data: bytes):
+            nonlocal direct_f
+            if direct_f is None:
+                direct_f = open(self.path, "ab", buffering=0)
+            if not got[0]:
+                self.box_id = box["id"]
+                self._fresh = True
+            direct_f.write(data)
+            self._note(len(data))
+            got[0] = True
+            opened[0] = True
+
+        def sink(chunk: bytes):
+            nonlocal mode
+            if self._halt.is_set():
+                raise OSError("stopped")
+            if mode == "detect":
+                buf.extend(chunk)
+                if len(buf) < ts_magic_len:
+                    return
+                initial = bytes(buf)
+                buf.clear()
+                if initial[0] == 0x47 and initial[188] == 0x47 and initial[376] == 0x47:
+                    mode = "direct"
+                    write_direct(initial)
+                else:
+                    mode = "ffmpeg"
+                    start_ffmpeg(initial)
+                return
+            if mode == "direct":
+                write_direct(chunk)
+            else:
+                proc.stdin.write(chunk)
+                proc.stdin.flush()
+
+        try:
+            with streamfeed.quiet_http():
+                feeder.run(sink)
+            if mode == "detect" and buf and not self._halt.is_set():
+                initial = bytes(buf)
+                buf.clear()
+                mode = "ffmpeg"
+                start_ffmpeg(initial)
+        except Exception as e:
+            if not (done.is_set() or self._halt.is_set() or isinstance(e, OSError)):
+                log.warning("playlist %s: stream stopped: %s", name, _why(e))
+        finally:
+            done.set()
+            feeder.close()
+            if direct_f is not None:
+                try:
+                    direct_f.close()
+                except OSError:
+                    pass
+            if proc is not None:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+                if out_thread is not None:
+                    out_thread.join(timeout=5)
+                if proc.poll() is None:
+                    proc.kill()
+                rc = proc.wait()
+                if out_thread is not None:
+                    out_thread.join(timeout=2)
+                if err is not None:
+                    err.join(timeout=2)
+                proc.stdout.close()
+                proc.stderr.close()
+                if not got[0] and not self._halt.is_set():
+                    log.warning("playlist %s: ffmpeg sent nothing (exit %s)", name, rc)
+        return got[0], opened[0]
 
     def _run_ffmpeg(self, box, argv, name, feed=None) -> tuple[bool, bool]:
         """(sent anything, the input opened). feed is (url, agent, headers,
@@ -819,10 +1133,13 @@ class Converter:
     """ffmpeg, fed the broadcast file as it grows, writing the viewing copy."""
 
     def __init__(self, src: str, out_dir: str, growing, enc: str | None = None,
-                 quick: bool = True, height: int | None = None, from_end: bool = False):
+                 quick: bool = True, height: int | None = None, from_end: bool = False,
+                 remux: bool = True):
         self.src, self.out_dir, self.growing = src, out_dir, growing
         self.quick = quick          # may ffmpeg's look at the stream be short
         self.height = height        # lines to scale to, None for full size
+        self.remux = remux
+        self.used_remux = False
         # Start where the broadcast is now, not at its first byte: a second
         # size of a channel already on, so it is live at once.
         self.base = (_size(src) // 188) * 188 if from_end else 0
@@ -888,30 +1205,46 @@ class Converter:
             log.info("no sequence start found in %s, converting from its first byte",
                      self.src)
         laced = False
-        if self.enc == "vaapi" and not self._stop:
-            laced = head_interlaced(head)
-            if laced is None:
-                # The old way: ffprobe on a megabyte of broadcast.
-                until = time.time() + PROBE_WAIT_SECONDS
-                while (_size(self.src) < PROBE_BYTES and self.growing()
-                       and time.time() < until and not self._stop):
-                    time.sleep(0.05)
-                laced = interlaced(self.src)
+        info = None
+        waited_probe = False
+        want_remux = self.remux and self.height is None and not (head and head.video == "mpeg2")
+        head_laced = head_interlaced(head) if self.enc == "vaapi" else False
+        if (want_remux or head_laced is None) and not self._stop:
+            until = time.time() + PROBE_WAIT_SECONDS
+            while (_size(self.src) < PROBE_BYTES and self.growing()
+                   and time.time() < until and not self._stop):
+                time.sleep(0.05)
+            waited_probe = True
+            info = probe_stream(self.src)
+            laced = info["interlaced"] if head_laced is None else bool(head_laced)
+        elif head_laced is not None:
+            laced = bool(head_laced)
+        use_remux = (
+            want_remux
+            and info is not None
+            and info["video_codec"] == "h264"
+            and info["pix_fmt"] == "yuv420p"
+            and info["field_order"] == "progressive"
+            and not info["interlaced_frame"]
+            and not laced
+        )
+        self.used_remux = bool(use_remux)
         quick_probe = 0
         if (head and self.quick and not head.audio_unknown
                 and (head.audio_at or not head.has_audio)):
             quick_probe = max(QUICK_PROBE_BYTES,
                               (head.audio_at or head.offset) - head.offset + len(head.psi)
                               + 64 * 1024)
-        codec = head.audio if head else ""
+        codec = (head.audio if head else "") or (info["audio_codec"] if info else "")
         if not codec and not self._stop:
             # The stream's table did not name the sound for certain: ask
             # ffprobe, and again while the broadcast grows (the table comes
             # round at most every 0.4 s).
-            until = time.time() + PROBE_WAIT_SECONDS
-            while (_size(self.src) < AUDIO_PROBE_BYTES and self.growing()
-                   and time.time() < until and not self._stop):
-                time.sleep(0.05)
+            if not waited_probe:
+                until = time.time() + PROBE_WAIT_SECONDS
+                while (_size(self.src) < AUDIO_PROBE_BYTES and self.growing()
+                       and time.time() < until and not self._stop):
+                    time.sleep(0.05)
             codec = audio_codec(self.src)
             until = time.time() + AUDIO_PROBE_SECONDS
             while (not codec and self.growing() and _size(self.src) < PROBE_BYTES
@@ -919,12 +1252,15 @@ class Converter:
                 time.sleep(0.1)
                 codec = audio_codec(self.src)
         surround = codec in SURROUND
+        audio_channels = info["audio_channels"] if info else 0
+        audio_copy = (codec == "aac" and audio_channels in (1, 2))
         if self._stop:
             return False
         ff_log = open(os.path.join(self.out_dir, "ffmpeg.log"), "wb")
         self.proc = subprocess.Popen(convert_args(self.enc, self.out_dir, laced,
                                                   surround=surround, quick_probe=quick_probe,
-                                                  height=self.height),
+                                                  height=self.height, remux=use_remux,
+                                                  audio_copy=audio_copy),
                                      stdin=subprocess.PIPE, stdout=ff_log, stderr=ff_log)
         ff_log.close()
         return True
@@ -1008,6 +1344,7 @@ class Job:
         self.capturing = False
         self.software = False       # the chip failed on this recording
         self.quick = True           # a quick start has not failed on it
+        self.remux = True
         self.started = time.monotonic()
 
     def start_capture(self, picker):
@@ -1019,7 +1356,11 @@ class Job:
         was = self.converter
         if was and was.failed():
             said = was.last_words()
-            if was.quick and _SHORT_LOOK.search(said):
+            if was.used_remux:
+                log.warning("remux failed for recording %s, transcoding instead: %s",
+                            self.id, said)
+                self.remux = False
+            elif was.quick and _SHORT_LOOK.search(said):
                 # ffmpeg's short look at the stream was not enough: once more
                 # with its full look, on the same encoder.
                 log.warning("conversion of recording %s failed after a quick start, "
@@ -1040,13 +1381,14 @@ class Job:
             self.converter = Converter(broadcast_path(source.uid), view_dir(self.uid),
                                        lambda: source.capturing,
                                        enc="software" if self.software else None,
-                                       quick=self.quick, height=self.height, from_end=True)
+                                       quick=self.quick, height=self.height, from_end=True,
+                                       remux=self.remux)
         else:
             self.converter = Converter(src or broadcast_path(self.uid),
                                        view_dir(self.uid), lambda: self.capturing,
                                        enc="software" if self.software else None,
                                        quick=self.quick, height=self.height,
-                                       from_end=from_end)
+                                       from_end=from_end, remux=self.remux)
         self.converter.start()
 
     def stop_capture(self, drain: bool = True):

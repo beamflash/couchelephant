@@ -279,11 +279,33 @@
     localizeTimes();
   }
 
+  var BUF_PRESETS = [
+    [0, 'Minimal (0s)'],
+    [6, 'Small (6s)'],
+    [10, 'Standard (10s)'],
+    [15, 'Large (15s)'],
+    [20, 'Extra large (20s)']
+  ];
+  function bufOptions(selected) {
+    var val = parseInt(selected, 10);
+    if (isNaN(val)) val = 0;
+    var has = BUF_PRESETS.some(function (p) { return p[0] === val; });
+    var opts = BUF_PRESETS.slice();
+    if (!has) {
+      opts.push([val, 'Custom (' + val + 's)']);
+      opts.sort(function (a, b) { return a[0] - b[0]; });
+    }
+    return opts.map(function (p) {
+      return '<option value="' + p[0] + '"' + (p[0] === val ? ' selected' : '') + '>' +
+        esc(p[1]) + '</option>';
+    }).join('');
+  }
+
   w.CE = {esc: esc, plex: plex, coarse: coarse, fmtTime: fmtTime, fmtWhen: fmtWhen,
           localizeTimes: localizeTimes, weekStart: weekStart,
           dayNames: dayNames,
           fmtDay: fmtDay, readJson: readJson, KIND_ICON: KIND_ICON,
           optRow: optRow, settingField: settingField,
           recorderField: recorderField, recorderChoice: recorderChoice,
-          showTip: showTip, hideTip: hideTip};
+          bufOptions: bufOptions, showTip: showTip, hideTip: hideTip};
 })(window);

@@ -298,7 +298,9 @@ def _one_box(b) -> dict:
     return {"id": b["id"], "name": b["name"] or ("Playlist" if m3u else "HDHomeRun"),
             "model": b["model"] or "", "kind": "m3u" if m3u else "hdhr",
             "address": addr, "found_by": b["found_by"], "enabled": on,
-            "error": b["error"] or "", "stale": stale, "tuners": tuners}
+            "error": b["error"] or "", "stale": stale, "tuners": tuners,
+            "live_buffer_seconds": (10 if b["live_buffer_seconds"] is None and m3u
+                                    else int(b["live_buffer_seconds"] or 0))}
 
 
 def _box_list() -> list[dict]:
@@ -354,11 +356,13 @@ def tuners_list(channels: str = ""):
 
 
 @router.post("/api/tv/tuners")
-def tuners_add(request: Request, address: str = Form("")):
+def tuners_add(request: Request, address: str = Form(""),
+               live_buffer_seconds: str = Form("0")):
     if not _may_change(request):
         return _no("Only an administrator may change the tuners.", 403)
     try:
-        box_id = tunerbox.add_typed(address)
+        buf = _int_in(live_buffer_seconds, 0, 30, "Live buffer", 0)
+        box_id = tunerbox.add_typed(address, live_buffer_seconds=buf)
     except ValueError as e:
         return _no(str(e))
     box = next((b for b in _box_list() if b["id"] == box_id), None)
@@ -366,7 +370,8 @@ def tuners_add(request: Request, address: str = Form("")):
 
 
 @router.post("/api/tv/tuners/{box_id}")
-def tuners_enable(request: Request, box_id: int, enabled: str = Form("1")):
+def tuners_enable(request: Request, box_id: int, enabled: str | None = Form(None),
+                  live_buffer_seconds: str | None = Form(None)):
     if not _may_change(request):
         return _no("Only an administrator may change the tuners.", 403)
     box = tunerbox.get(box_id)
@@ -374,7 +379,14 @@ def tuners_enable(request: Request, box_id: int, enabled: str = Form("1")):
         return _no("No such tuner.", 404)
     if tunerbox.is_m3u(box):
         return _no(_PLAYLIST_ROW)
-    tunerbox.set_enabled(box_id, enabled in ("1", "true", "on"))
+    if live_buffer_seconds is not None:
+        try:
+            buf = _int_in(live_buffer_seconds, 0, 30, "Live buffer")
+        except ValueError as e:
+            return _no(str(e))
+        tunerbox.set_live_buffer(box_id, buf)
+    if enabled is not None:
+        tunerbox.set_enabled(box_id, enabled in ("1", "true", "on"))
     return JSONResponse({"ok": True})
 
 
@@ -765,7 +777,9 @@ def _playlist_out(r) -> dict:
             "user_agent": r["user_agent"] or "", "header_names": _header_names(r),
             "number_start": r["number_start"], "number_from_name": bool(r["number_from_name"]),
             "last_ok_at": r["last_ok_at"], "last_error": r["last_error"],
-            "channels": n["on_"], "total": n["total"]}
+            "channels": n["on_"], "total": n["total"],
+            "live_buffer_seconds": (10 if r["live_buffer_seconds"] is None
+                                    else int(r["live_buffer_seconds"]))}
 
 
 def _headers_json(text: str) -> str:
@@ -809,7 +823,8 @@ def playlists_list(request: Request):
 def playlist_add(request: Request, name: str = Form(""), location: str = Form(""),
                  hours: str = Form(""), max_streams: str = Form(""),
                  user_agent: str = Form(""), headers: str = Form(""),
-                 number_start: str = Form(""), number_from_name: str = Form("0")):
+                 number_start: str = Form(""), number_from_name: str = Form("0"),
+                 live_buffer_seconds: str = Form("10")):
     if (no := _admin_only(request)):
         return no
     if not location.strip():
@@ -819,15 +834,17 @@ def playlist_add(request: Request, name: str = Form(""), location: str = Form(""
         streams = _int_in(max_streams, 1, 16, "Streams at once", 1)
         start = _int_in(number_start, 1, 99999, "The first number") if number_start.strip() else None
         hdrs = _headers_json(headers)
+        buf = _int_in(live_buffer_seconds, 0, 30, "Live buffer", 10)
     except ValueError as e:
         return _no(str(e))
     name = name.strip()[:80] or "Playlist"
     with db.tx() as c:
         pid = c.execute(
             "INSERT INTO playlists (name, location, hours, max_streams, user_agent, headers, "
-            "number_start, number_from_name, added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "number_start, number_from_name, live_buffer_seconds, added_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (name, location.strip(), hrs, streams, user_agent.strip()[:200] or None, hdrs,
-             start, 1 if _bool(number_from_name) else 0, int(time.time()))).lastrowid
+             start, 1 if _bool(number_from_name) else 0, buf, int(time.time()))).lastrowid
     if not guides.RUN_LOCK.acquire(blocking=False):
         _drop_playlist(pid)
         return _no("A guide refresh is already running", 409)
@@ -858,7 +875,8 @@ def playlist_edit(request: Request, pid: int, name: str | None = Form(None),
                   headers: str | None = Form(None), clear_headers: str | None = Form(None),
                   number_start: str | None = Form(None),
                   number_from_name: str | None = Form(None),
-                  location: str | None = Form(None)):
+                  location: str | None = Form(None),
+                  live_buffer_seconds: str | None = Form(None)):
     if (no := _admin_only(request)):
         return no
     row = _playlist_row(pid)
@@ -888,6 +906,8 @@ def playlist_edit(request: Request, pid: int, name: str | None = Form(None),
                                     if number_start.strip() else None)
         if number_from_name is not None:
             sets["number_from_name"] = 1 if _bool(number_from_name) else 0
+        if live_buffer_seconds is not None:
+            sets["live_buffer_seconds"] = _int_in(live_buffer_seconds, 0, 30, "Live buffer")
     except ValueError as e:
         return _no(str(e))
     new_loc = location.strip() if location is not None else ""
