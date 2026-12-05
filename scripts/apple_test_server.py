@@ -128,6 +128,11 @@ def _xmltv_guide():
     return path
 
 
+# True while POST /test/bigguide has the long lineup in: the four cursor rows
+# below would sit in the middle of it, out of order, so they stay off.
+BIG_GUIDE = {"on": False}
+
+
 def _cursor_rows():
     """Test only: four rows added to the full guide (no tab) for the Apple
     TV guide cursor tests, the same wherever the clock is:
@@ -159,7 +164,8 @@ def _cursor_rows():
         source = (qp.get("source") or "all").strip().lower()
         category = (qp.get("category") or "all").strip().lower()
         if (
-            request.url.path != "/api/tv/guide"
+            BIG_GUIDE["on"]
+            or request.url.path != "/api/tv/guide"
             or response.status_code != 200
             or qp.get("tab")
             or qp.get("cursor")
@@ -758,6 +764,32 @@ def main():
                 break
             time.sleep(0.1)
         return {"ok": True, "free": _free(), "total": _total()}
+
+    @web.app.post("/test/bigguide")
+    def _bigguide_on(n: int = 2000):
+        """Test only: a long lineup (n channels, programs of uneven length) in
+        place of the demo one, so the guide pages and evicts. Off puts it back."""
+        from tests import fake_bigguide
+        with db.tx() as c:
+            fake_bigguide.install(c, max(1, min(n, 4000)))
+        BIG_GUIDE["on"] = True
+        return {"ok": True, "n": n}
+
+    @web.app.get("/test/bigguide")
+    def _bigguide_numbers():
+        """Test only: the long lineup's channel numbers, in lineup order."""
+        from tests import fake_bigguide
+        with db.tx() as c:
+            return {"numbers": fake_bigguide.numbers(c)}
+
+    @web.app.post("/test/bigguide/off")
+    def _bigguide_off():
+        """Test only: the demo lineup back."""
+        from tests import fake_bigguide
+        with db.tx() as c:
+            fake_bigguide.uninstall(c)
+        BIG_GUIDE["on"] = False
+        return {"ok": True}
 
     @web.app.post("/test/multiview/restore")
     def _mv_restore():
