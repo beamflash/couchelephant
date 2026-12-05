@@ -33,3 +33,42 @@ blue. Owner's screenshot: `shot5.png` (2026-12-05).
 Per M3U playlist toggle "Ignore playlist numbers, start at N"
 (`ignore_tvg_chno`): drop the playlist's `tvg-chno` values and number its
 channels from N up.
+
+## Apple TV test notes (owner, 2026-12-05)
+
+Bugs:
+
+- **Multiview options missing from the first player overlay.** On the first
+  channel, the overlay shows no multiview options. They show only after the
+  overlay times out and the owner presses up.
+- **Cursor does not show on "Add a channel".** In a layout where "Add a
+  channel" fills a tile (4 tiles: 3 streams + Add), moving right or down onto
+  it plays the click sound, but the focus ring stays on the old tile. Select
+  still works there, so focus moves but the ring does not draw.
+- **Guide hold-down loops from a program cell.** Holding down with focus on a
+  program loops over a few rows and stops near the start. Holding down from
+  the channel column scrolls far down as expected.
+
+Features:
+
+- **One Multiview button in the player overlay**, shown from the start. It
+  offers "Resume previous multiview session" (when one exists) and "Start new
+  multiview session" (opens the guide to pick the first channel).
+- **Guide context option "Add to a new multiview session"**, live airings
+  only, never future programs.
+- **Auto-hiding buttons in multiview.** A small multiview session (profile)
+  button next to "Add a channel". Both hide after the cursor is idle, like the
+  player overlay. With no "Add a channel" tile, the profile button hides alone.
+- **Saved multiview configurations.** The profile button saves the channels
+  and their tiles under a name the user gives, and loads them again.
+- **Record from the hold-select menu** on a multiview tile.
+- **Focus view** from the hold-select menu, for 2 to 9 tiles. The focused tile
+  is large, anchored top left. Small tiles start at the top right, run down
+  the right side to the bottom right corner, then wrap left along the bottom
+  to the bottom left corner (9 tiles = 1 large + 8 small). Hold-select on the
+  focused tile offers "Return to regular view" (equal tiles).
+- **Subtitles on non-focused tiles**, a setting in every client:
+  "Always", "Never", "Only when the user has subtitles on". The focused tile
+  follows the user's normal subtitle choice.
+- **Search Filters**: a search box in the Filters panel that narrows the
+  filter list as the user types.
