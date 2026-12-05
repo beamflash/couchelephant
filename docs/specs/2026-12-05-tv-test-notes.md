@@ -766,17 +766,13 @@ the Apple apps (standing OK for CouchElephant TestFlight); update the wiki
   is needed.
 - A pixel-perfect match to Channels or YouTube TV for Focus view.
 
-## 9. Open questions (only the owner can answer)
+## 9. Owner answers
 
-1. **Start new multiview session, from the player overlay.** The owner's
-   note says it "opens the guide to pick the first channel". Today the
-   playing channel is already tile 1 and the guide picks tile 2. Which
-   should it be? (a) The playing channel stays as tile 1 and the guide picks
-   the next one (this spec's default; nothing is stopped). (b) The guide's
-   pick replaces the playing channel as tile 1, and the playing channel
-   stops.
+1. "Start new multiview session" from the player overlay: the playing channel
+   stays as tile 1 and the guide picks tile 2. Nothing stops. (Owner,
+   2026-12-05.)
 
-Everything else (idle time of 5 seconds, Focus view grid per count, the 30-layout and 40-character
-limits, default layout name, record resolved by the server, the Settings
-placement of the subtitle option) is settled above and marked builder's call
-or lead's call; tell us if any should change after you try it.
+Everything else (idle time of 5 seconds, Focus view grid per count, the
+30-layout and 40-character limits, default layout name, record resolved by the
+server, the Settings placement of the subtitle option) is settled above and
+marked builder's call or lead's call.
