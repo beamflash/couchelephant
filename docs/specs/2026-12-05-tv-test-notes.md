@@ -753,7 +753,6 @@ the Apple apps (standing OK for CouchElephant TestFlight); update the wiki
 
 ## 8. Non-goals
 
-- Fixing or diagnosing the guide hold-down loop here (3.3 is a placeholder).
 - A multiview screen on iPhone or on web; saved layouts or subtitle
   settings on web.
 - Stopping a recording from a tile (Recordings does that).
