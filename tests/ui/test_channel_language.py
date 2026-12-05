@@ -88,10 +88,9 @@ def test_a_channels_language_is_overridden_from_its_row(settings):
     settings.wait_for_function(
         "() => /Saved/.test(document.querySelector('.lgrow[data-vcn=\"41.1\"] .chsay').textContent)")
     assert db.one("SELECT language_override o FROM channels WHERE vcn = '41.1'")["o"] == "es"
-    row.locator(".lgsel").select_option("")
-    settings.wait_for_function(
-        "() => document.querySelector('.lgrow[data-vcn=\"41.1\"] .lgsel').value === ''")
-    settings.wait_for_timeout(300)
+    # Wait for the save itself, not a fixed sleep.
+    with settings.expect_response(lambda r: r.url.endswith("/language") and r.request.method == "POST"):
+        row.locator(".lgsel").select_option("")
     assert db.one("SELECT language_override o FROM channels WHERE vcn = '41.1'")["o"] is None
 
 

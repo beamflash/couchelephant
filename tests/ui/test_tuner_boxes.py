@@ -101,10 +101,9 @@ def test_tuner_live_buffer_select_persists(boxes):
         page.wait_for_function("document.querySelectorAll('#tunerlist .tbox').length === 3")
         third = page.locator("#tunerlist .tbox").nth(2)
         assert third.locator("select.tbuf").input_value() == "10"
-        third.locator("select.tbuf").select_option("15")
-        page.wait_for_function(
-            "document.querySelectorAll('#tunerlist .tbox')[2].querySelector('select.tbuf').value === '15'"
-        )
+        # Wait for the save itself: the select shows 15 before the request lands.
+        with page.expect_response(lambda r: "/api/tv/tuners/" in r.url and r.request.method == "POST"):
+            third.locator("select.tbuf").select_option("15")
         row = db.one("SELECT live_buffer_seconds FROM tuner_boxes WHERE address = ?", (url,))
         assert row["live_buffer_seconds"] == 15
     finally:
