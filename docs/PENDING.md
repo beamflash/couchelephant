@@ -47,7 +47,11 @@ Bugs:
   still works there, so focus moves but the ring does not draw.
 - **Guide hold-down loops from a program cell.** Holding down with focus on a
   program loops over a few rows and stops near the start. Holding down from
-  the channel column scrolls far down as expected.
+  the channel column scrolls far down as expected. Owner video IMG_6695.mov
+  (2026-12-05): this is the guide over the player (HBO Signature playing).
+  Focus starts on 4.1 (Arizona vs St. John's). The hold runs down to about
+  21.x, jumps back up to 9.x and 10.x, runs down again, and repeats for about
+  12 seconds. It stops on 21.1 (The Expendables).
 
 Features:
 
