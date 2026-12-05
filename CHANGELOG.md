@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.59 - 2026-12-04
+
+### Fixed
+
+- **Playlist refresh wiping enabled IPTV channels on `tvg-id` shifts.**
+  `playlist.refresh()` now adopts shifted or renamed entries in place by
+  matching their stream URL (and unique `(name, group_title)` fallback if both
+  URL and `tvg-id` rotate), using a two-phase key update so channel shifts
+  preserve `enabled`, channel numbers, and user customizations without creating
+  duplicates or disabling the lineup.
+- **New channels in enabled groups staying enabled on big playlists.**
+  Playlists over `BIG_PLAYLIST` (500 entries) still start all off when first
+  added, but subsequent refreshes now enable genuinely new entries arriving in
+  groups that are already turned on while keeping disabled groups off.
+
 ## 1.5.58 - 2026-12-04
 
 ### Added

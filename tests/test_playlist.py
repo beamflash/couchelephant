@@ -484,3 +484,131 @@ def test_a_file_playlist_may_also_name_plain_paths():
              "#EXTINF:-1,C", "http://a.example/c"]
     got = [e["url"] for e in playlist.parse(lines, {}, web=False)]
     assert got == ["/media/a.ts", "http://a.example/c"]
+
+
+def test_big_playlist_tvg_id_shift_preserves_enabled_and_numbers(no_plex, tmp_path):
+    """Regression: Dispatcharr shifting tvg-id by 1 after an early channel must
+    adopt every existing row in place by stream URL without disabling the lineup."""
+    n = playlist.BIG_PLAYLIST + 20
+    f = tmp_path / "disp.m3u"
+
+    def write_m3u(shift: int, drop_idx: int | None = None):
+        out = ["#EXTM3U"]
+        for i in range(n):
+            if i == drop_idx:
+                continue
+            num = 1000 + i + (shift if i >= 5 else 0)
+            grp = "US| NEWS" if i % 2 == 0 else "US| SPORT"
+            out.append(f'#EXTINF:-1 tvg-id="{num}" tvg-chno="{num}" group-title="{grp}",Ch {i}')
+            out.append(f"http://172.25.1.12:9191/proxy/ts/stream/uuid-{i}")
+        f.write_text("\n".join(out) + "\n")
+
+    write_m3u(shift=0)
+    pid = _add(str(f))
+    playlist.refresh(pid)
+    # Big new playlist starts off; user turns on every channel and sets a custom number.
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET enabled = 1 WHERE playlist_id = ?", (pid,))
+        c.execute("UPDATE playlist_channels SET user_number = '777' WHERE name = 'Ch 10'")
+    playlist.assign_numbers(pid)
+    playlist._write_channels(pid)
+    assert db.one("SELECT count(*) FROM channels WHERE made_by = 'm3u'")[0] == n
+
+    # Drop Ch 5 and shift every subsequent tvg-id/tvg-chno down by 1.
+    write_m3u(shift=-1, drop_idx=5)
+    out = playlist.refresh(pid)
+    assert out["ok"] and out["clashes"] == 0
+    # Zero duplicate rows created; every remaining channel stays enabled.
+    assert db.one("SELECT count(*) FROM playlist_channels WHERE playlist_id = ?", (pid,))[0] == n
+    assert db.one("SELECT count(*) FROM playlist_channels WHERE playlist_id = ? AND enabled = 1",
+                  (pid,))[0] == n - 1
+    assert db.one("SELECT count(*) FROM channels WHERE made_by = 'm3u' AND shown = 1")[0] == n - 1
+    # Custom number on shifted row survives in place.
+    ch10 = db.one("SELECT vcn, user_number, enabled FROM playlist_channels WHERE name = 'Ch 10'")
+    assert (ch10["vcn"], ch10["user_number"], ch10["enabled"]) == ("777", "777", 1)
+    # Truly removed Ch 5 is disabled.
+    assert db.one("SELECT enabled FROM playlist_channels WHERE name = 'Ch 5'")[0] == 0
+
+
+def test_refresh_adopts_by_name_and_group_when_url_and_tvg_id_both_rotate(no_plex, tmp_path):
+    f = tmp_path / "rot.m3u"
+    f.write_text(
+        '#EXTM3U\n'
+        '#EXTINF:-1 tvg-id="100" tvg-chno="100" group-title="News",MSNBC\nhttp://old.example/1.ts\n'
+        '#EXTINF:-1 tvg-id="101" tvg-chno="101" group-title="News",CNN\nhttp://old.example/2.ts\n'
+    )
+    pid = _add(str(f))
+    playlist.refresh(pid)
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET user_number = '500' WHERE name = 'MSNBC'")
+        c.execute("UPDATE playlist_channels SET enabled = 0 WHERE name = 'CNN'")
+    playlist.assign_numbers(pid)
+    playlist._write_channels(pid)
+
+    # Rotate stream host AND tvg-id at the same time.
+    f.write_text(
+        '#EXTM3U\n'
+        '#EXTINF:-1 tvg-id="200" tvg-chno="200" group-title="News",MSNBC\nhttp://new.example/1.ts\n'
+        '#EXTINF:-1 tvg-id="201" tvg-chno="201" group-title="News",CNN\nhttp://new.example/2.ts\n'
+    )
+    out = playlist.refresh(pid)
+    assert out["ok"]
+    assert db.one("SELECT count(*) FROM playlist_channels WHERE playlist_id = ?", (pid,))[0] == 2
+    msnbc = db.one("SELECT enabled, vcn, user_number, url FROM playlist_channels WHERE name = 'MSNBC'")
+    cnn = db.one("SELECT enabled, url FROM playlist_channels WHERE name = 'CNN'")
+    assert (msnbc["enabled"], msnbc["vcn"], msnbc["user_number"]) == (1, "500", "500")
+    assert msnbc["url"] == "http://new.example/1.ts"
+    # User's disabled choice on CNN stays disabled.
+    assert (cnn["enabled"], cnn["url"]) == (0, "http://new.example/2.ts")
+
+
+def test_big_playlist_new_channels_inherit_enabled_groups(no_plex, tmp_path):
+    n = playlist.BIG_PLAYLIST + 10
+    f = tmp_path / "grp.m3u"
+    lines = ["#EXTM3U"]
+    for i in range(n):
+        grp = "KeepOn" if i < 20 else "KeepOff"
+        lines.append(f'#EXTINF:-1 tvg-id="id{i}" group-title="{grp}",Ch {i}')
+        lines.append(f"http://s.example/{i}")
+    f.write_text("\n".join(lines) + "\n")
+    pid = _add(str(f))
+    playlist.refresh(pid)
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET enabled = 1 WHERE group_title = 'KeepOn'")
+    playlist.assign_numbers(pid)
+    playlist._write_channels(pid)
+
+    # Add one new channel to KeepOn and one new channel to KeepOff.
+    lines += [
+        '#EXTINF:-1 tvg-id="new_on" group-title="KeepOn",New On', "http://s.example/new_on",
+        '#EXTINF:-1 tvg-id="new_off" group-title="KeepOff",New Off', "http://s.example/new_off",
+    ]
+    f.write_text("\n".join(lines) + "\n")
+    assert playlist.refresh(pid)["ok"]
+    assert db.one("SELECT enabled FROM playlist_channels WHERE name = 'New On'")[0] == 1
+    assert db.one("SELECT enabled FROM playlist_channels WHERE name = 'New Off'")[0] == 0
+
+
+def test_refresh_prefers_enabled_row_over_stale_disabled_key_collision(no_plex, tmp_path):
+    f = tmp_path / "dup.m3u"
+    f.write_text('#EXTM3U\n#EXTINF:-1 tvg-id="2057" tvg-chno="2057" group-title="News",MSNBC\nhttp://s/msnbc\n')
+    pid = _add(str(f))
+    playlist.refresh(pid)
+    # Seed a stale disabled duplicate that already holds the ext_key for tvg-id=2056.
+    target_key = next(playlist.parse([
+        "#EXTM3U",
+        '#EXTINF:-1 tvg-id="2056" tvg-chno="2056" group-title="News",MSNBC',
+        "http://s/msnbc",
+    ]))["ext_key"]
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO playlist_channels (playlist_id, ext_key, name, tvg_id, group_title, url, enabled) "
+            "VALUES (?, ?, 'MSNBC', '2056', 'News', 'http://s/msnbc', 0)",
+            (pid, target_key),
+        )
+    f.write_text('#EXTM3U\n#EXTINF:-1 tvg-id="2056" tvg-chno="2056" group-title="News",MSNBC\nhttp://s/msnbc\n')
+    out = playlist.refresh(pid)
+    assert out["ok"]
+    enabled = db.query("SELECT id, vcn, tvg_id, ext_key FROM playlist_channels WHERE playlist_id = ? AND enabled = 1", (pid,))
+    assert len(enabled) == 1
+    assert enabled[0]["tvg_id"] == "2056" and enabled[0]["vcn"] == "2056"

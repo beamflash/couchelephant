@@ -370,28 +370,125 @@ def refresh(playlist_id: int) -> dict:
     except Exception:
         return _fail(playlist_id, pl["name"], "could not read the playlist")
     big = len(entries) > BIG_PLAYLIST
-    keys = {e["ext_key"] for e in entries}
     with db.tx() as c:
-        have = {r["ext_key"] for r in c.execute(
-            "SELECT ext_key FROM playlist_channels WHERE playlist_id = ?", (playlist_id,))}
+        existing = c.execute(
+            "SELECT id, ext_key, url, name, group_title, enabled "
+            "FROM playlist_channels WHERE playlist_id = ?",
+            (playlist_id,),
+        ).fetchall()
+        is_new_playlist = len(existing) == 0
+
+        # Groups already turned on (>=50% enabled) keep new channels enabled even
+        # on a big playlist; a brand-new big playlist still starts all off.
+        grp_tot: dict[str, int] = {}
+        grp_on: dict[str, int] = {}
+        for r in existing:
+            g = r["group_title"] or ""
+            grp_tot[g] = grp_tot.get(g, 0) + 1
+            if r["enabled"]:
+                grp_on[g] = grp_on.get(g, 0) + 1
+        enabled_groups = {
+            g for g, tot in grp_tot.items()
+            if tot > 0 and grp_on.get(g, 0) * 2 >= tot
+        }
+
+        by_key = {r["ext_key"]: r for r in existing}
+        enabled_urls = {r["url"] for r in existing if r["enabled"] and r["url"]}
+        matched_ids: set[int] = set()
         updates = []
-        inserts = []
-        default_on = 0 if big else 1
+        unmatched_entries = []
         for e in entries:
             number = _num(e["chno"]) or _num(e["channel_number"])
-            if e["ext_key"] in have:
+            row = by_key.get(e["ext_key"])
+            # If an ext_key hit is an old disabled row while an enabled row
+            # carries the same stream URL, defer to URL adoption so the active
+            # channel keeps its enabled state and number.
+            if (row is not None and row["id"] not in matched_ids
+                    and (row["enabled"] or (e["url"] or "") not in enabled_urls)):
+                matched_ids.add(row["id"])
                 updates.append(
                     (e["name"], e["tvg_id"], e["tvg_name"], e["group_title"],
-                     e["logo_url"], e["url"], number, playlist_id, e["ext_key"]))
+                     e["logo_url"], e["url"], number, row["id"]))
             else:
+                unmatched_entries.append((e, number))
+
+        gone_rows = [r for r in existing if r["id"] not in matched_ids]
+        gone_by_url: dict[str, list] = {}
+        gone_by_ng: dict[tuple[str, str], list] = {}
+        for r in sorted(gone_rows, key=lambda x: (0 if x["enabled"] else 1, x["id"])):
+            if r["url"]:
+                gone_by_url.setdefault(r["url"], []).append(r)
+            ng = (r["name"] or "", r["group_title"] or "")
+            if ng[0]:
+                gone_by_ng.setdefault(ng, []).append(r)
+
+        adopted: list[tuple] = []
+        still_unmatched = []
+        # Pass A: adopt gone rows by exact stream URL (survives tvg-id / name /
+        # group shifts from Dispatcharr or upstream providers without losing state).
+        for e, number in unmatched_entries:
+            cands = gone_by_url.get(e["url"] or "", [])
+            hit = next((r for r in cands if r["id"] not in matched_ids), None)
+            if hit is not None:
+                matched_ids.add(hit["id"])
+                adopted.append(
+                    (hit["id"], e["ext_key"], e["name"], e["tvg_id"], e["tvg_name"],
+                     e["group_title"], e["logo_url"], e["url"], number))
+            else:
+                still_unmatched.append((e, number))
+
+        # Pass B: adopt gone rows by unique (name, group_title) when both URL and
+        # tvg-id rotated together; truly new rows inherit enabled_groups.
+        inserts = []
+        for e, number in still_unmatched:
+            ng = (e["name"] or "", e["group_title"] or "")
+            cands = [r for r in gone_by_ng.get(ng, []) if r["id"] not in matched_ids]
+            if len(cands) == 1:
+                hit = cands[0]
+                matched_ids.add(hit["id"])
+                adopted.append(
+                    (hit["id"], e["ext_key"], e["name"], e["tvg_id"], e["tvg_name"],
+                     e["group_title"], e["logo_url"], e["url"], number))
+            else:
+                g = e["group_title"] or ""
+                if is_new_playlist:
+                    on = 0 if big else 1
+                elif not big:
+                    on = 1
+                else:
+                    on = 1 if g in enabled_groups else 0
                 inserts.append(
                     (playlist_id, e["ext_key"], e["name"], e["tvg_id"], e["tvg_name"],
-                     e["group_title"], e["logo_url"], e["url"], number, default_on))
+                     e["group_title"], e["logo_url"], e["url"], number, on))
+
+        # If a stale unmatched row still holds an ext_key an adopted/inserted
+        # row now owns, vacate its ext_key before writing the new keys.
+        wanted_keys = {r[1] for r in adopted} | {r[1] for r in inserts}
+        colliding_gone = [
+            (f"__gone__:{r['id']}", r["id"])
+            for r in existing
+            if r["id"] not in matched_ids and r["ext_key"] in wanted_keys
+        ]
+        if colliding_gone:
+            c.executemany(
+                "UPDATE playlist_channels SET ext_key = ?, enabled = 0 WHERE id = ?",
+                colliding_gone)
         if updates:
             c.executemany(
                 "UPDATE playlist_channels SET name = ?, tvg_id = ?, tvg_name = ?, "
-                "group_title = ?, logo_url = ?, url = ?, number = ? "
-                "WHERE playlist_id = ? AND ext_key = ?", updates)
+                "group_title = ?, logo_url = ?, url = ?, number = ? WHERE id = ?",
+                updates)
+        if adopted:
+            # Two-phase ext_key update avoids UNIQUE(playlist_id, ext_key) clashes
+            # when rows swap keys in the same refresh.
+            c.executemany(
+                "UPDATE playlist_channels SET ext_key = ? WHERE id = ?",
+                [(f"__adopt__:{r[0]}", r[0]) for r in adopted])
+            c.executemany(
+                "UPDATE playlist_channels SET ext_key = ?, name = ?, tvg_id = ?, "
+                "tvg_name = ?, group_title = ?, logo_url = ?, url = ?, number = ? "
+                "WHERE id = ?",
+                [(r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[0]) for r in adopted])
         if inserts:
             c.executemany(
                 "INSERT INTO playlist_channels (playlist_id, ext_key, name, tvg_id, "
@@ -399,19 +496,16 @@ def refresh(playlist_id: int) -> dict:
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", inserts)
         # Gone from the list: turned off, not forgotten, so a recording that
         # points at the number still finds its channel.
-        gone = [
-            (r["id"],)
-            for r in c.execute("SELECT id, ext_key FROM playlist_channels WHERE playlist_id = ?",
-                               (playlist_id,)).fetchall()
-            if r["ext_key"] not in keys
-        ]
+        gone = [(r["id"],) for r in existing if r["id"] not in matched_ids]
         if gone:
             c.executemany("UPDATE playlist_channels SET enabled = 0 WHERE id = ?", gone)
     nums = assign_numbers(playlist_id)
     _write_channels(playlist_id)
     try:
+        from .guides import index as guide_index
         from .guides import linking
         linking.link_all()
+        guide_index.bump_meta_version()
     except Exception:
         log.exception("could not link channels after playlist %s", pl["name"])
     with db.tx() as c:
