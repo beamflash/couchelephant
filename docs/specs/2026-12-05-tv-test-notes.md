@@ -510,8 +510,8 @@ Layout (`MultiviewRules`, a new `focusFrames(tiles:in:gap:margin:)` beside
 
   | Tiles (1 large +) | s small | c x r | Slots | Small tile |
   |---|---|---|---|---|
-  | 2 | 1 | 2 x 2 | 3 | 1/2 width, top right only |
-  | 3 | 2 | 3 x 2 | 4 | 1/3 width |
+  | 2 | 1 | 3 x 3 | 5 | 1/3, top right only |
+  | 3 | 2 | 3 x 3 | 5 | 1/3 |
   | 4 | 3 | 3 x 3 | 5 | 1/3 |
   | 5 | 4 | 4 x 3 | 6 | 1/4 |
   | 6 | 5 | 4 x 3 | 6 | 1/4 |
@@ -522,7 +522,7 @@ Layout (`MultiviewRules`, a new `focusFrames(tiles:in:gap:margin:)` beside
   With 9 tiles the 8 small tiles end exactly in the bottom left corner, as the
   owner described. Unused slots stay empty and black. The Add cell, if there
   is room under the cap, takes the next free slot after the last small tile.
-- 2 tiles: large left, small top right (`2 x 2`, one cell at the top right).
+- 2 tiles: large left, small top right (`3 x 3`, large spans 2 x 2, one cell at the top right).
   **Lead's call.**
 - Gap and margin use the same constants as regular view
   (`gapTV`, `gapPad`, `margin`, `MultiviewRules.swift:112-114`).
