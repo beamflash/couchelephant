@@ -1501,10 +1501,12 @@ window.wireSettings = function (root) {
         headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: body})
         .then(CE.readJson);
     };
-    var cndraw = function () {
+    var cnseq = 0;
+    var cndraw = function (note) {
       var q = cnq ? cnq.value.trim() : '';
-      fetch('/api/channels?q=' + encodeURIComponent(q)).then(CE.readJson).then(function (d) {
-        if (!d.ok) return;
+      var seq = ++cnseq;
+      return fetch('/api/channels?q=' + encodeURIComponent(q)).then(CE.readJson).then(function (d) {
+        if (!d.ok || seq !== cnseq) return;
         cnlist.innerHTML = d.channels.map(function (c) {
           var link = c.guide_name ? c.guide_name + ' (' + c.guide_source + ')' :
             (c.guide_link_by === 'user' ? 'No guide' : 'Automatic');
@@ -1520,11 +1522,25 @@ window.wireSettings = function (root) {
             '<button type="button" class="tiny cnpick">Guide link</button>' +
             '<span class="cnpicker"></span><span class="chsay"></span></div>';
         }).join('') || '<span class="help">No channels yet.</span>';
+        // Put the status note back on the redrawn row so "Saved" does not flash away.
+        if (note && note.vcn) {
+          var rows = cnlist.querySelectorAll('.cnrow');
+          for (var i = 0; i < rows.length; i++) {
+            if (rows[i].dataset.vcn === note.vcn) {
+              var s = rows[i].querySelector('.chsay');
+              if (s) {
+                s.textContent = note.text;
+                s.className = 'chsay' + (note.kind ? ' ' + note.kind : '');
+              }
+              break;
+            }
+          }
+        }
       });
     };
     if (cnq) cnq.addEventListener('input', function () {
       clearTimeout(cnq._t);
-      cnq._t = setTimeout(cndraw, 250);
+      cnq._t = setTimeout(function () { cndraw(); }, 250);
     });
     cnlist.addEventListener('change', function (e) {
       var row = e.target.closest('.cnrow');
@@ -1535,9 +1551,14 @@ window.wireSettings = function (root) {
       else if (e.target.classList.contains('cnsel')) o = {guide_channel_id: e.target.value};
       if (!o) return;
       cnpost(vcn, o).then(function (d) {
-        say.textContent = d.ok ? 'Saved' : (d.error || 'Did not work.');
-        say.className = 'chsay' + (d.ok ? '' : ' bad');
-        if (d.ok && (o.guide_channel_id !== undefined || o.number !== undefined)) cndraw();
+        var msg = d.ok ? 'Saved' : (d.error || 'Did not work.');
+        var kind = d.ok ? '' : 'bad';
+        if (d.ok && (o.guide_channel_id !== undefined || o.number !== undefined)) {
+          cndraw({vcn: vcn, text: msg, kind: kind});
+        } else {
+          say.textContent = msg;
+          say.className = 'chsay' + (kind ? ' ' + kind : '');
+        }
       });
     });
     cnlist.addEventListener('click', function (e) {
@@ -1553,7 +1574,7 @@ window.wireSettings = function (root) {
       });
     });
     // A playlist changed what is on: the list is read again.
-    root.addEventListener('ce:channels', cndraw);
+    root.addEventListener('ce:channels', function () { cndraw(); });
     cndraw();
   }
 

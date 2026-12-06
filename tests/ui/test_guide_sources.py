@@ -37,16 +37,20 @@ def test_edit_a_channel_number_and_pick_a_guide_link(page):
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="channels"]')
     page.click('#settabs .tab:has-text("Numbers and guide")')
-    page.fill("#cnq", "ZZTEST")
+    # Wait for the debounced filter redraw before editing the row.
+    with page.expect_response(lambda r: "/api/channels" in r.url and "ZZTEST" in r.url):
+        page.fill("#cnq", "ZZTEST")
     row = page.locator('.cnrow[data-vcn="901.1"]')
     row.wait_for()
     row.locator(".cnnum").fill("44")
     row.locator(".cnnum").press("Tab")
     row.locator(".chsay:has-text('Saved')").wait_for()
+    assert row.locator(".cnnum").input_value() == "44"
     assert db.one("SELECT user_number FROM channels WHERE vcn = '901.1'")[0] == "44"
     row.locator(".cnpick").click()
     row.locator(".cnsel").select_option(label="Alpha Guide (Cable)")
     page.wait_for_selector('.cnrow[data-vcn="901.1"] .cnlink:has-text("Alpha Guide")')
+    row.locator(".chsay:has-text('Saved')").wait_for()
     link = db.one("SELECT guide_link_by FROM channels WHERE vcn = '901.1'")[0]
     assert link == "user"
     assert page.csp_violations == []

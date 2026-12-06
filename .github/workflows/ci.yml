@@ -9,6 +9,9 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
   pull_request:
   workflow_dispatch:
   # Release calls this, so a published image is always one the suite passed.
