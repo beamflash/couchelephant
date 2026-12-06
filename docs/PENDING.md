@@ -13,7 +13,7 @@ setup. Not designed yet; brainstorm with the owner first.
 
 - **Turn on Schedules Direct** when Schedules Direct approves CouchElephant:
   set `SD_ENABLED = True` in `app/guides/sd.py`, release, and update the wiki
-  page `Schedules-Direct`. A real test needs the owner's own trial account.
+  page `Schedules-Direct`. The owner has a paid Schedules Direct account (`datbird`, through 2027-12) with lineups DirecTV Kansas City, Optimum Brooklyn and antenna 66112; Dispatcharr already uses it, so CE can share those lineups for the test.
 - **Real Threadfin test.** The 2026-11-30 LAN test's Threadfin container
   streamed to no client at all (curl too). Try again with a known-good
   Threadfin setup before launch; the emulator test covers the code path.
@@ -76,3 +76,23 @@ Features:
   follows the user's normal subtitle choice.
 - **Search Filters**: a search box in the Filters panel that narrows the
   filter list as the user types.
+
+## Live start waits for the buffer (owner, 2026-12-05)
+
+Today `recorder.live_ready` starts playback once the source's live buffer is
+saved, OR after a fixed `min(buf, 8)` seconds, whichever comes first. With a
+bursty IPTV source (Lux sends 7 to 12 s gaps) the 8 s shortcut can start the
+player with far less cushion than the buffer setting, and a gap then stalls it.
+
+- New server-wide setting in Settings: **"Start playback before the buffer is
+  full"**, on/off, default **on**.
+- When on, **"Longest wait before starting anyway"** in seconds, default **10**
+  (replaces the fixed 8), adjustable.
+- When off, the spinner waits until the full live buffer is saved, with no time
+  limit; only a failed stream ends the wait.
+- The spinner shows on every client (web, iPhone/iPad, Apple TV) for the whole
+  wait.
+- Owner's own server: on, **15** s. Lux playlist live buffer is already **20** s
+  (set 2026-12-05 on `playlists.live_buffer_seconds`; note the tuner row copies
+  the playlist value on every refresh, so set it on the playlist).
+
