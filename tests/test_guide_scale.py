@@ -430,13 +430,19 @@ def test_scale_latencies_payload_size_and_legacy_cap(scale_client):
         r = client.get(url, params=params)
         assert r.status_code == 200, f"{url} {params}: {r.text}"
 
+    # One sample can be slow for a reason that is not the endpoint (a garbage
+    # collection, a neighbor on a shared runner, a cache rebuilt once). Each
+    # is measured several times and the median is held to the bar.
     timings: dict[str, float] = {}
     payload_bytes = 0
     for name, url, params in endpoints:
-        t0 = time.perf_counter()
-        resp = client.get(url, params=params)
-        dt_ms = (time.perf_counter() - t0) * 1000.0
-        assert resp.status_code == 200
+        samples = []
+        for _ in range(5):
+            t0 = time.perf_counter()
+            resp = client.get(url, params=params)
+            samples.append((time.perf_counter() - t0) * 1000.0)
+            assert resp.status_code == 200
+        dt_ms = sorted(samples)[len(samples) // 2]
         timings[name] = dt_ms
         if name == "guide_page1":
             payload_bytes = len(resp.content)
