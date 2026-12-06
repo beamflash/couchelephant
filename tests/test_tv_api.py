@@ -227,6 +227,10 @@ def test_live_tv_left_while_playing_gives_the_tuner_back_in_a_minute(client, tun
     playing = client.post("/api/tv/live/9.1").json()["recording"]["id"]
     paused = client.post("/api/tv/live/5.1").json()["recording"]["id"]
     _until(lambda: len(tuner.live) == 2)
+    # Both have been playing: the clock jump below is a viewer who left, not a
+    # channel that never sent anything (which fails after a minute).
+    _until(lambda: all(recorder._jobs.get(i) and recorder._jobs[i].capture
+                       and recorder._jobs[i].capture.bytes for i in (playing, paused)))
     assert client.post(f"/api/tv/live/{playing}/keepalive", data={"paused": "0"}).json()["ok"]
     assert client.post(f"/api/tv/live/{paused}/keepalive", data={"paused": "1"}).json()["ok"]
     recorder.tick(now=int(time.time()) + recorder.LIVE_IDLE_SECONDS + 5)
