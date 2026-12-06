@@ -498,7 +498,10 @@
     }
   }
 
+  // Bumped by every new wait and by close, so an older wait loop stops.
+  var waitToken = 0;
   function wait(title, text) {
+    waitToken++;
     build();
     header(null, title);
     el.querySelector('#tvps').textContent = '';
@@ -569,6 +572,7 @@
   }
 
   function close() {
+    waitToken++;
     stop();
     closeGuide();
     el.hidden = true;
@@ -585,11 +589,11 @@
   // the session failed or is gone, or when the player is closed. The count is
   // only a ceiling (10 minutes) for a server that never answers.
   var WAIT_TRIES = 400;
-  function whenPlayable(id, at, tries) {
-    if (el.hidden) return;                  // closed while waiting
-    function again() { setTimeout(function () { whenPlayable(id, at, tries - 1); }, 1500); }
+  function whenPlayable(id, at, tries, tok) {
+    if (el.hidden || tok !== waitToken) return;     // closed, or a newer wait began
+    function again() { setTimeout(function () { whenPlayable(id, at, tries - 1, tok); }, 1500); }
     fetch('/api/tv/recordings/' + id).then(CE.readJson).then(function (d) {
-      if (el.hidden) return;
+      if (el.hidden || tok !== waitToken) return;
       if (!d.ok) { say(d.error); return; }
       if (d.recording.state === 'failed') {
         say(d.recording.error || 'The video did not start. Try again in a moment.');
@@ -609,7 +613,7 @@
     play: function (r, at) {
       if (r.seconds > 0) { open(r, at); return; }
       wait(r.title, 'Getting the video ready...');
-      whenPlayable(r.id, at, WAIT_TRIES);
+      whenPlayable(r.id, at, WAIT_TRIES, waitToken);
     },
     /* Watch a channel live. Live TV already playing gives its tuner back
        first, the way a television changes channel. */
@@ -618,11 +622,16 @@
           now.channel.number === vcn) { closeGuide(); return; }
       if (el) { closeGuide(); stop(); }
       wait('Channel ' + vcn, 'Tuning...');
+      var tok = waitToken;
       fetch('/api/tv/live/' + encodeURIComponent(vcn), {method: 'POST'})
         .then(CE.readJson).then(function (d) {
+          if (tok !== waitToken) {            // another channel or a close came first
+            if (d.ok && d.recording) fetch('/api/tv/live/' + d.recording.id + '/stop', {method: 'POST'});
+            return;
+          }
           if (!d.ok) { say(d.error); return; }
           now = d.recording;       // so Close gives the tuner back even now
-          whenPlayable(d.recording.id, 'live', WAIT_TRIES);
+          whenPlayable(d.recording.id, 'live', WAIT_TRIES, tok);
         });
     },
     isOpen: function () { return !!el && !el.hidden; },

@@ -529,18 +529,73 @@ def test_live_start_early_off_waits_for_the_full_buffer_with_no_limit():
                                now=5000) is False
 
 
-def test_live_start_early_off_a_failed_capture_ends_the_wait():
+def _fake_job(monkeypatch, rec, bytes_=0, error=None):
+    stopped = []
+    cap = SimpleNamespace(bytes=bytes_, error=error, box_id=None)
+    job = SimpleNamespace(source=None, capture=cap, capturing=True,
+                          stop=lambda: stopped.append(rec["id"]))
+    monkeypatch.setitem(recorder._jobs, rec["id"], job)
+    return stopped
+
+
+def test_a_live_session_with_no_media_after_a_minute_fails_with_the_captures_words(
+        monkeypatch, client):
+    for early in ("1", "0"):
+        db.set_setting("live_start_early", early)
+        rec = _live_row(30)
+        stopped = _fake_job(monkeypatch, rec, 0, "Could not read the playlist stream Lux.")
+        recorder._fail_silent_live(1000 + 59)
+        assert recorder.get(rec["id"])["state"] != "failed", "not before a minute"
+        recorder._fail_silent_live(1000 + 60)
+        row = recorder.get(rec["id"])
+        assert row["state"] == "failed"
+        assert row["error"] == "Could not read the playlist stream Lux."
+        assert stopped == [rec["id"]], "the tuner is given back"
+        assert rec["id"] not in recorder._jobs
+
+
+def test_a_failed_live_session_says_so_to_the_players(client, monkeypatch):
     rec = _live_row(30)
+    _fake_job(monkeypatch, rec, 0, None)
+    recorder._fail_silent_live(1000 + 90)
+    d = client.get(f"/api/tv/recordings/{rec['id']}").json()["recording"]
+    assert d["state"] == "failed" and d["playable"] is False
+    assert d["error"] == "The channel sent nothing. Try again in a moment."
+
+
+def test_slow_data_with_the_early_start_off_never_fails(monkeypatch, client):
     db.set_setting("live_start_early", "0")
+    rec = _live_row(30)
+    stopped = _fake_job(monkeypatch, rec, 4000, None)      # bytes came, view not yet
+    for t in (60, 120, 600, 3600):
+        recorder._fail_silent_live(1000 + t)
+        assert recorder.get(rec["id"])["state"] != "failed"
+    assert stopped == []
+    assert recorder.live_ready(rec, _view(8.0), now=1000 + 600) is False
+
+
+def test_a_session_with_media_whose_source_drops_keeps_retrying(monkeypatch, client):
+    rec = _live_row(30)
+    stopped = _fake_job(monkeypatch, rec, 9000, "The stream dropped.")
+    recorder._fail_silent_live(1000 + 300)
+    row = recorder.get(rec["id"])
+    assert row["state"] != "failed" and stopped == []
+    assert rec["id"] in recorder._jobs
+    recorder._jobs.pop(rec["id"], None)
+
+
+def test_recordings_are_not_touched_by_the_live_start_failure(monkeypatch, client):
+    b_id = tunerbox.add_typed("http://192.0.2.99", live_buffer_seconds=0)
     with db.tx() as c:
-        c.execute("UPDATE recordings SET state = 'failed', error = 'No signal' WHERE id = ?",
-                  (rec["id"],))
-    failed = recorder.get(rec["id"])
-    # The wait is over: the session reports failed with its error, and a
-    # capture that closed its copy is ready to play what there is.
-    assert failed["state"] == "failed" and failed["error"] == "No signal"
-    assert recorder.live_ready(failed, {"segments": 2, "seconds": 3.0, "complete": True},
-                               now=1002) is True
+        rid = c.execute(
+            "INSERT INTO recordings (uid, kind, state, title, channel_vcn, tuner_box, "
+            "created_at, started_at) VALUES (?, 'recording', 'recording', 'Show', '5.1', ?, 1000, 1000)",
+            ("ee" * 16, str(b_id))).lastrowid
+    rec = recorder.get(rid)
+    stopped = _fake_job(monkeypatch, rec, 0, "x")
+    recorder._fail_silent_live(1000 + 600)
+    assert recorder.get(rid)["state"] == "recording" and stopped == []
+    recorder._jobs.pop(rid, None)
 
 
 def test_live_start_max_wait_stays_between_1_and_120(client):

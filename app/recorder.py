@@ -41,6 +41,10 @@ SEGMENT_SECONDS = 4
 # app the system put to sleep comes back to its channel. A player that is
 # closed says so and ends the session at once.
 LIVE_IDLE_SECONDS = 60
+# A live session whose capture has saved no media this long after the tune
+# has failed to start. One that has media and is still filling a long buffer
+# has not: it keeps its retries.
+LIVE_START_FAIL_SECONDS = 60
 # The longest a live session may hold a tuner without a recording behind it.
 LIVE_MAX_SECONDS = 12 * 3600
 # How many times the viewing copy is started again for one recording.
@@ -1853,6 +1857,7 @@ def tick(now: int | None = None) -> None:
         _close_idle_live(now)
         _stop_due(now)
         _watch_running(now)
+        _fail_silent_live(now)
         _start_due(now)
         _give_up_on_missed(now)
 
@@ -2017,6 +2022,28 @@ def _stop_due(now):
             _set(rec_id, state="failed", ended_at=now,
                  error=(job.capture.error if job.capture and job.capture.error
                         else "The tuner sent nothing for the whole broadcast."))
+
+
+def _fail_silent_live(now):
+    """A live session that saved no media in the first minute failed to start.
+    It becomes 'failed' with the capture's own words, so every player ends its
+    wait at once instead of spinning. The tuner goes back now. The row stays
+    for the players to read; closing the player (or going idle) removes it."""
+    for rec_id, job in list(_jobs.items()):
+        rec = get(rec_id)
+        if (not rec or rec["kind"] != "live" or rec["state"] == "failed"
+                or job.source is not None or not job.capture):
+            continue
+        if now - (rec["created_at"] or now) < LIVE_START_FAIL_SECONDS:
+            continue
+        if job.capture.bytes or (rec["bytes"] or 0) or view_info(rec["uid"])["segments"]:
+            continue                # media came: slow, not failed
+        why = job.capture.error or "The channel sent nothing. Try again in a moment."
+        for row in [rec, *_followers(rec_id)]:
+            _set(row["id"], state="failed", ended_at=now, error=why)
+        job.stop()
+        _jobs.pop(rec_id, None)
+        shutil.rmtree(view_dir(rec["uid"]), ignore_errors=True)
 
 
 def pause_limit() -> int:
