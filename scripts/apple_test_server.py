@@ -128,11 +128,6 @@ def _xmltv_guide():
     return path
 
 
-# True while POST /test/bigguide has the long lineup in: the four cursor rows
-# below would sit in the middle of it, out of order, so they stay off.
-BIG_GUIDE = {"on": False}
-
-
 def _cursor_rows():
     """Test only: four rows added to the full guide (no tab) for the Apple
     TV guide cursor tests, the same wherever the clock is:
@@ -157,6 +152,9 @@ def _cursor_rows():
                               "live": False, "sport": False, "recording": None,
                               "recordable": False} for i, (b, e) in enumerate(programs)]}
 
+    # While POST /test/bigguide has the long lineup in (web.app.state.big_guide),
+    # the four rows would sit in the middle of it out of order, so they stay off.
+    # The flag lives on the app, not the module: a test runs this function alone.
     @web.app.middleware("http")
     async def _add_rows(request, call_next):
         response = await call_next(request)
@@ -164,7 +162,7 @@ def _cursor_rows():
         source = (qp.get("source") or "all").strip().lower()
         category = (qp.get("category") or "all").strip().lower()
         if (
-            BIG_GUIDE["on"]
+            getattr(web.app.state, "big_guide", False)
             or request.url.path != "/api/tv/guide"
             or response.status_code != 200
             or qp.get("tab")
@@ -784,7 +782,7 @@ def main():
         # The living room box can tune them too, so a test can watch one.
         fake_tuner.LINEUP[:] = _demo_lineup_saved() + [(v, "BG" + v.replace(".", "")) for v in big]
         _forget_lineups()
-        BIG_GUIDE["on"] = True
+        web.app.state.big_guide = True
         return {"ok": True, "n": n}
 
     @web.app.get("/test/bigguide")
@@ -802,7 +800,7 @@ def main():
             fake_bigguide.uninstall(c)
         fake_tuner.LINEUP[:] = _demo_lineup_saved()
         _forget_lineups()
-        BIG_GUIDE["on"] = False
+        web.app.state.big_guide = False
         return {"ok": True}
 
     @web.app.post("/test/multiview/restore")
