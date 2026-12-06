@@ -90,6 +90,7 @@ STORES = {
         # Named multiview sessions shared across the household.
         "table": "multiview_layouts", "key": ("name",), "pk": ("name",), "db": "main",
         "cols": ("name", "channels", "focus", "featured", "created_at", "updated_at"),
+        "nocase": ("name",),
         "label": "Multiview layouts",
     },
     "destinations": {
@@ -217,9 +218,17 @@ def _logo_dir():
     return paths.logos_dir()
 
 
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
 def _key(spec, rec):
-    return "\x1f".join("" if rec.get(c) is None else str(rec.get(c))
-                       for c in spec["key"])
+    nocase = set(spec.get("nocase") or ())
+    parts = []
+    for c in spec["key"]:
+        v = "" if rec.get(c) is None else str(rec.get(c))
+        # Match SQLite COLLATE NOCASE (ASCII-only folding).
+        parts.append(v.translate(_ASCII_LOWER) if c in nocase else v)
+    return "\x1f".join(parts)
 
 
 def snapshot(include_secrets: bool = False) -> dict[str, dict[str, dict]]:
@@ -298,8 +307,9 @@ def apply(name: str, rows: list[dict], delete_missing: bool = False) -> tuple[in
             continue
         cols = sorted(rec)
         # Conflict on the table's OWN primary key, not on the portable one.
+        nocase = set(spec.get("nocase") or ())
         keys = [c for c in spec["pk"] if c in cols] or cols[:1]
-        sets = [c for c in cols if c not in keys]
+        sets = [c for c in cols if c not in keys or c in nocase]
         sql = (f"INSERT INTO {spec['table']} ({', '.join(cols)}) "
                f"VALUES ({', '.join('?' * len(cols))})")
         if sets:

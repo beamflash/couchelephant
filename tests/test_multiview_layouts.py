@@ -251,6 +251,69 @@ def test_backup_and_restore_round_trip(client, tmp_path):
     assert by_name["News"]["featured"] is None
 
 
+def test_backup_and_restore_survives_case_only_rename(client, tmp_path):
+    _seed_channels()
+    r = _create(client, "Game Night", ["5.1", "9.1"], focus=1, featured=0)
+    assert r.status_code == 200
+    lid = r.json()["layout"]["id"]
+
+    dest = str(tmp_path / "backups")
+    jid = backups.save_job(None, name="Test", dest_path=dest, raw_db=True, with_secrets=False)
+    out = backups.run_job(jid)
+    assert out["ok"], out.get("error")
+
+    assert client.post(
+        f"/api/tv/multiview/layouts/{lid}/rename", data={"name": "game night"}
+    ).status_code == 200
+    assert _create(client, "Extra", ["41.1", "62.1"]).status_code == 200
+
+    report = backups.restore(dest, out["file"], replace=True)
+    assert report["ok"]
+
+    layouts = client.get("/api/tv/multiview/layouts").json()["layouts"]
+    assert len(layouts) == 1
+    assert layouts[0]["name"] == "Game Night"
+    assert [c["number"] for c in layouts[0]["channels"]] == ["5.1", "9.1"]
+    assert layouts[0]["focus"] == 1
+    assert layouts[0]["featured"] == 0
+
+
+def test_backingstore_sync_handles_case_only_rename(client, tmp_path):
+    from app import backingstore
+
+    _seed_channels()
+    r = _create(client, "Game Night", ["5.1", "9.1"], focus=1, featured=0)
+    assert r.status_code == 200
+    lid = r.json()["layout"]["id"]
+
+    db.set_setting("backingstore_backend", "sqlite")
+    db.set_setting("sqlite_path", str(tmp_path / "remote.db"))
+    assert backingstore.sync_all()["ok"]
+
+    assert client.post(
+        f"/api/tv/multiview/layouts/{lid}/rename", data={"name": "game night"}
+    ).status_code == 200
+    res = backingstore.sync_all()
+    assert res["ok"]
+    assert res["stores"]["multiview_layouts"]["push"] == 1
+    assert res["stores"]["multiview_layouts"]["delete_remote"] == 0
+
+    remote = backingstore.chosen().read_all("multiview_layouts")
+    assert len(remote) == 1
+    assert next(iter(remote.values()))["name"] == "game night"
+
+    # Simulate remote having "Game Night" while local has "game night".
+    with db.tx() as c:
+        c.execute("DELETE FROM sync_shadow WHERE store = 'multiview_layouts'")
+    remote_key = next(iter(remote))
+    remote_rec = dict(remote[remote_key], name="Game Night", updated_at=9999999999)
+    backingstore.chosen().write("multiview_layouts", {remote_key: remote_rec}, [])
+    backingstore.sync_all()
+    layouts = client.get("/api/tv/multiview/layouts").json()["layouts"]
+    assert len(layouts) == 1
+    assert layouts[0]["name"] == "Game Night"
+
+
 def test_paired_device_key_reaches_all_four(client):
     _seed_channels()
     db.set_setting("auth_mode", "local")
