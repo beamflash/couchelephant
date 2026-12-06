@@ -321,3 +321,84 @@ def test_follower_tile_record_and_recording_finish_keeps_tile_playing(client, si
     assert not recorder.view_info(follower_uid)["complete"]
     assert six.live == ["5.1"]
 
+
+def test_recording_finish_never_replays_and_allows_second_recording(client, six):
+    now = int(time.time())
+    _airing("a-seq1", "g-seq1", "5.1", now - 60, length=120,
+            title="First Show", show=None)
+    live_id = client.post("/api/tv/live/5.1", data={"height": "360"}).json()["recording"]["id"]
+    live_bpath = recorder.broadcast_path(recorder.get(live_id)["uid"])
+    _until(lambda: _segments(live_id) > 0)
+
+    # First recording takes over and finishes while the live tile stays open.
+    r1 = client.post(f"/api/tv/live/{live_id}/record")
+    assert r1.status_code == 200, r1.text
+    rec1_id = _recording_rows("5.1")[0]["id"]
+    rec1_bpath = recorder.broadcast_path(recorder.get(rec1_id)["uid"])
+    _until(lambda: (recorder.tick() or recorder.get(rec1_id)["state"] == "recording"))
+    _until(lambda: _segments(rec1_id) > 0)
+
+    recorder._set(rec1_id, stops_at=int(time.time()) - 1)
+    recorder.tick()
+    _until(lambda: (recorder.tick() or not recorder.busy(rec1_id)))
+    assert recorder.get(rec1_id)["state"] == "finished"
+
+    # Remove the finished recording's broadcast file and verify the live converter
+    # moved strictly forward back to P_L and never tries to reopen P_R1.
+    import os
+    os.remove(rec1_bpath)
+    conv = recorder._jobs[live_id].converter
+    _until(lambda: conv.src == live_bpath and conv.hop_index == 2)
+    segs_after_first = _segments(live_id)
+    _until(lambda: _segments(live_id) > segs_after_first + 2)
+    assert conv.hop_index == 2
+    assert conv.src == live_bpath
+
+    # A second consecutive recording on the same live tile also works cleanly.
+    with db.tx() as c:
+        c.execute("UPDATE airings SET ends_at = ? WHERE id = 'a-seq1'", (now - 10,))
+    _airing("a-seq2", "g-seq2", "5.1", now - 5, length=3600,
+            title="Second Show", show=None)
+    r2 = client.post(f"/api/tv/live/{live_id}/record")
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["airing"] == "Second Show"
+    rec2_id = [r["id"] for r in _recording_rows("5.1") if r["id"] != rec1_id][0]
+    _until(lambda: (recorder.tick() or recorder.get(rec2_id)["state"] == "recording"))
+    _until(lambda: _segments(rec2_id) > 0)
+    assert tuner_mod.free() == 3
+
+    recorder._set(rec2_id, stops_at=int(time.time()) - 1)
+    recorder.tick()
+    _until(lambda: (recorder.tick() or not recorder.busy(rec2_id)))
+    assert recorder.get(rec2_id)["state"] == "finished"
+    _until(lambda: conv.hop_index == 4 and conv.src == live_bpath)
+    segs_after_second = _segments(live_id)
+    _until(lambda: _segments(live_id) > segs_after_second)
+
+
+def test_canceling_the_recording_keeps_the_live_tile_playing(client, six):
+    now = int(time.time())
+    _airing("a-cancel", "g-cancel", "5.1", now - 60, length=3600,
+            title="Cancelable Show", show=None)
+    live_id = client.post("/api/tv/live/5.1", data={"height": "360"}).json()["recording"]["id"]
+    live_uid = recorder.get(live_id)["uid"]
+    live_bpath = recorder.broadcast_path(live_uid)
+    _until(lambda: _segments(live_id) > 0)
+
+    r = client.post(f"/api/tv/live/{live_id}/record")
+    assert r.status_code == 200, r.text
+    rec_id = _recording_rows("5.1")[0]["id"]
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    _until(lambda: _segments(rec_id) > 0)
+
+    recorder.cancel(rec_id)
+    assert recorder.get(rec_id) is None
+    assert six.live == ["5.1"]
+
+    conv = recorder._jobs[live_id].converter
+    _until(lambda: conv.src == live_bpath and conv.hop_index == 2)
+    segs_at_cancel = _segments(live_id)
+    _until(lambda: _segments(live_id) > segs_at_cancel + 2)
+    assert not recorder.view_info(live_uid)["complete"]
+
+

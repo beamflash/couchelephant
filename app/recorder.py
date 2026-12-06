@@ -747,6 +747,7 @@ class Capture(threading.Thread):
         self._write_lock = threading.Lock()
         self._out = None
         self._out_path: str | None = None
+        self.hops: list[tuple[str, int]] = [(path, 0)]
 
     def _write_bytes(self, data: bytes) -> None:
         """Append bytes to the current broadcast path, reopening if handed off."""
@@ -774,7 +775,6 @@ class Capture(threading.Thread):
         """Move this running capture to another job and broadcast file."""
         with self._write_lock:
             old_job_id = self.job_id
-            old_path = self.path
             if self._out is not None:
                 self._out.close()
                 self._out = None
@@ -790,7 +790,7 @@ class Capture(threading.Thread):
             if self.connected_at:
                 self._first = time.monotonic()
                 self._last = None
-            _handoffs[old_path] = (new_path, offset)
+            self.hops.append((new_path, offset))
             tuner.transfer(old_job_id, new_job_id)
 
     def run(self):
@@ -811,10 +811,16 @@ class Capture(threading.Thread):
                     e, tuner.NoTunerFree) else str(e)
             if options:
                 box, url = options[0]
-                if tunerbox.is_m3u(box) and not tuner.reserve(self.job_id, box, self._vcn()):
-                    failed.add(box["id"])       # another job took the last stream
-                    self.error = "Every stream of this playlist is in use."
-                    continue
+                if tunerbox.is_m3u(box):
+                    with self._write_lock:
+                        jid = self.job_id
+                        rec = get(jid)
+                        reserved = tuner.reserve(
+                            jid, box, rec["channel_vcn"] if rec else "")
+                    if not reserved:
+                        failed.add(box["id"])       # another job took the last stream
+                        self.error = "Every stream of this playlist is in use."
+                        continue
                 if self._stream(box, url):
                     if not self._kind:
                         self._kind = (tunerbox.is_m3u(box),)
@@ -836,7 +842,8 @@ class Capture(threading.Thread):
                 self._halt.wait(3)
 
     def _vcn(self) -> str:
-        rec = get(self.job_id)
+        with self._write_lock:
+            rec = get(self.job_id)
         return rec["channel_vcn"] if rec else ""
 
     def _stream_ffmpeg(self, box, url) -> bool:
@@ -1111,7 +1118,8 @@ class Capture(threading.Thread):
                 return self._stream_ffmpeg(box, url)
             finally:
                 self._resp = None
-                tuner.release(self.job_id)
+                with self._write_lock:
+                    tuner.release(self.job_id)
         try:
             with httpx.stream("GET", url,
                               timeout=httpx.Timeout(10, read=NO_DATA_SECONDS)) as r:
@@ -1138,7 +1146,8 @@ class Capture(threading.Thread):
                 if not got and not self._halt.is_set():
                     # A 200 that ends with nothing in it (Threadfin does this
                     # for a channel it cannot tune): same as a refusal.
-                    rec = get(self.job_id)
+                    with self._write_lock:
+                        rec = get(self.job_id)
                     vcn = rec["channel_vcn"] if rec else ""
                     self.error = f"The tuner sent nothing for channel {vcn}."
         except Exception as e:
@@ -1148,7 +1157,8 @@ class Capture(threading.Thread):
             self._close_out()
             self._resp = None
             if held:
-                tuner.release(self.job_id)
+                with self._write_lock:
+                    tuner.release(self.job_id)
         return got
 
     def _note(self, n: int):
@@ -1174,7 +1184,8 @@ class Capture(threading.Thread):
                 r.close()
             except Exception:
                 pass
-        tuner.release(self.job_id)
+        with self._write_lock:
+            tuner.release(self.job_id)
 
 
 def copy_token(uid: str) -> str:
@@ -1199,7 +1210,21 @@ class Converter:
 
     def __init__(self, src: str, out_dir: str, growing, enc: str | None = None,
                  quick: bool = True, height: int | None = None, from_end: bool = False,
-                 remux: bool = True):
+                 remux: bool = True, hops: list[tuple[str, int]] | None = None,
+                 hop_lock=None):
+        self.hops = hops
+        self.hop_lock = hop_lock
+        if hops is not None:
+            if hop_lock is not None:
+                with hop_lock:
+                    self.hop_index = len(hops) - 1
+                    src, hop_offset = hops[self.hop_index]
+            else:
+                self.hop_index = len(hops) - 1
+                src, hop_offset = hops[self.hop_index]
+        else:
+            self.hop_index = 0
+            hop_offset = 0
         self.src, self.out_dir, self.growing = src, out_dir, growing
         self.quick = quick          # may ffmpeg's look at the stream be short
         self.height = height        # lines to scale to, None for full size
@@ -1207,13 +1232,33 @@ class Converter:
         self.used_remux = False
         # Start where the broadcast is now, not at its first byte: a second
         # size of a channel already on, so it is live at once.
-        self.base = (_size(src) // 188) * 188 if from_end else 0
+        self.base = max(hop_offset, (_size(src) // 188) * 188) if from_end else hop_offset
         self.enc = enc or encoder()
         self.proc: subprocess.Popen | None = None
         self.returncode: int | None = None
         self._stop = False
         self.start_at, self.prefix = 0, b""
         self._thread = threading.Thread(target=self._feed, daemon=True)
+
+    def _next_hop(self) -> tuple[str, int] | None:
+        if self.hops is None:
+            return None
+        if self.hop_lock is not None:
+            with self.hop_lock:
+                if self.hop_index + 1 < len(self.hops):
+                    return self.hops[self.hop_index + 1]
+                return None
+        if self.hop_index + 1 < len(self.hops):
+            return self.hops[self.hop_index + 1]
+        return None
+
+    def _advance_hop(self) -> tuple[str, int] | None:
+        nxt = self._next_hop()
+        if nxt is None:
+            return None
+        self.hop_index += 1
+        self.src, self.base = nxt
+        return nxt
 
     def start(self):
         # Always from the first byte into an empty folder. A playlist that is
@@ -1247,7 +1292,7 @@ class Converter:
                         if scan.unreadable:
                             break       # a table this reader cannot read
                         continue
-                    if not self.growing() or self.src in _handoffs or time.time() >= until:
+                    if not self.growing() or self._next_hop() is not None or time.time() >= until:
                         break
                     time.sleep(0.01)
         except OSError:
@@ -1259,9 +1304,9 @@ class Converter:
     def _launch(self) -> bool:
         """Start ffmpeg once there is enough broadcast to know its shape."""
         head = self._find_start()
-        if head is None and self.src in _handoffs and os.path.exists(_handoffs[self.src][0]):
-            self.src, self.base = _handoffs[self.src]
-            head = self._find_start()
+        while head is None and self._advance_hop() is not None:
+            if os.path.exists(self.src):
+                head = self._find_start()
         if head:
             self.start_at, self.prefix = self.base + head.offset, head.psi
         else:
@@ -1280,7 +1325,7 @@ class Converter:
         if (want_remux or head_laced is None) and not self._stop:
             until = time.time() + PROBE_WAIT_SECONDS
             while (_size(self.src) < PROBE_BYTES and self.growing()
-                   and self.src not in _handoffs
+                   and self._next_hop() is None
                    and time.time() < until and not self._stop):
                 time.sleep(0.05)
             waited_probe = True
@@ -1312,13 +1357,13 @@ class Converter:
             if not waited_probe:
                 until = time.time() + PROBE_WAIT_SECONDS
                 while (_size(self.src) < AUDIO_PROBE_BYTES and self.growing()
-                       and self.src not in _handoffs
+                       and self._next_hop() is None
                        and time.time() < until and not self._stop):
                     time.sleep(0.05)
             codec = audio_codec(self.src)
             until = time.time() + AUDIO_PROBE_SECONDS
             while (not codec and self.growing() and _size(self.src) < PROBE_BYTES
-                   and self.src not in _handoffs
+                   and self._next_hop() is None
                    and time.time() < until and not self._stop):
                 time.sleep(0.1)
                 codec = audio_codec(self.src)
@@ -1338,9 +1383,7 @@ class Converter:
 
     def _feed(self):
         while not os.path.exists(self.src):
-            nxt = _handoffs.get(self.src)
-            if nxt and os.path.exists(nxt[0]):
-                self.src, self.base = nxt
+            if self._advance_hop() is not None:
                 continue
             if self._stop or not self.growing():
                 return
@@ -1348,9 +1391,8 @@ class Converter:
         if not self._launch():
             return
         proc = self.proc
-        cur_src = self.src
         try:
-            f = open(cur_src, "rb")
+            f = open(self.src, "rb")
             try:
                 # From the start of the first sequence, with the stream's
                 # table of contents in front (tsstart).
@@ -1369,15 +1411,28 @@ class Converter:
                             proc.stdin.write(chunk)
                         break
                     else:
-                        nxt = _handoffs.get(cur_src)
-                        if nxt and os.path.exists(nxt[0]):
+                        nxt = self._advance_hop()
+                        if nxt is not None:
                             tail = f.read()
                             if tail:
                                 proc.stdin.write(tail)
                             f.close()
-                            cur_src, offset = nxt
-                            f = open(cur_src, "rb")
-                            f.seek(offset)
+                            while True:
+                                next_path, offset = nxt
+                                try:
+                                    f = open(next_path, "rb")
+                                    f.seek(offset)
+                                    break
+                                except OSError:
+                                    # A canceled recording unlinks its file; skip forward
+                                    # if the return-to-live hop is already in the list.
+                                    later = self._advance_hop()
+                                    if later is not None:
+                                        nxt = later
+                                        continue
+                                    if self._stop or not self.growing():
+                                        raise
+                                    time.sleep(0.02)
                             continue
                         time.sleep(0.02)
             finally:
@@ -1426,6 +1481,8 @@ class Job:
     def __init__(self, rec, source: "Job | None" = None):
         self.id, self.uid = rec["id"], rec["uid"]
         self.source = source
+        self.hops = source.hops if source else None
+        self.hop_lock = source.hop_lock if source else None
         self.height = rec["live_height"] if "live_height" in rec.keys() else None
         self.capture: Capture | None = None
         self.converter: Converter | None = None
@@ -1446,6 +1503,8 @@ class Job:
 
     def start_capture(self, picker):
         self.capture = Capture(picker, broadcast_path(self.uid), self.id)
+        self.hops = self.capture.hops
+        self.hop_lock = self.capture._write_lock
         self.capturing = True
         self.capture.start()
 
@@ -1479,13 +1538,14 @@ class Job:
                                        lambda: source.is_growing(),
                                        enc="software" if self.software else None,
                                        quick=self.quick, height=self.height, from_end=True,
-                                       remux=self.remux)
+                                       remux=self.remux, hops=self.hops, hop_lock=self.hop_lock)
         else:
             self.converter = Converter(src or broadcast_path(self.uid),
                                        view_dir(self.uid), lambda: self.is_growing(),
                                        enc="software" if self.software else None,
                                        quick=self.quick, height=self.height,
-                                       from_end=from_end, remux=self.remux)
+                                       from_end=from_end, remux=self.remux,
+                                       hops=self.hops, hop_lock=self.hop_lock)
         self.converter.start()
 
     def stop_capture(self, drain: bool = True):
@@ -1505,7 +1565,6 @@ class Job:
 
 
 _jobs: dict[int, Job] = {}
-_handoffs: dict[str, tuple[str, int]] = {}
 _lock = threading.RLock()
 
 
@@ -1690,7 +1749,6 @@ def cancel(rec_id: int) -> None:
     from . import library
     library.remove_file(rec)        # a filed recording's file is not in rec_dir
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
-    _handoffs.pop(broadcast_path(rec["uid"]), None)
     with db.tx() as c:
         c.execute("DELETE FROM recordings WHERE id = ?", (rec_id,))
 
@@ -1771,12 +1829,11 @@ _refused_live: set[int] = set()
 CONNECTING_SECONDS = 15
 
 
-def _connecting(vcn: str | None = None) -> int:
+def _connecting_ids(boxes: set[int] | None = None) -> set[int]:
     """Our captures started in the last few seconds that have not connected
     and are not already counted in tuner._holds (reserved playlist streams)."""
     now = time.monotonic()
-    boxes = tuner.carrying(vcn) if vcn is not None else None
-    n = 0
+    out: set[int] = set()
     for jid, j in _jobs.items():
         if not (j.capture and j.capturing and j.capture.box_id is None
                 and now - j.started < CONNECTING_SECONDS):
@@ -1787,15 +1844,21 @@ def _connecting(vcn: str | None = None) -> int:
             jvcn = j.capture._vcn()
             if jvcn and not (tuner.carrying(jvcn) & boxes):
                 continue
-        n += 1
-    return n
+        out.add(jid)
+    return out
+
+
+def _connecting(vcn: str | None = None) -> int:
+    """Count of still-connecting captures for `vcn` (or all channels)."""
+    boxes = tuner.carrying(vcn) if vcn is not None else None
+    return len(_connecting_ids(boxes))
 
 
 def _no_room_for_live(vcn: str) -> bool:
     # Asked of the boxes now: a status a few seconds old misses the sessions
     # started since, and a full house would be offered a tuner it has not got.
     tunerbox.forget_statuses()
-    return tuner.free(vcn) - _connecting(vcn) <= 0
+    return tuner.no_room_for(vcn, _connecting_ids)
 
 
 def start_live(vcn: str, title: str | None = None, channel_title: str | None = None,
@@ -2289,7 +2352,6 @@ def _end_live(rec, why: str | None = None, force: bool = False):
     if job:
         job.stop()
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
-    _handoffs.pop(broadcast_path(rec["uid"]), None)
     with db.tx() as c:
         c.execute("DELETE FROM recordings WHERE id = ?", (rec["id"],))
     source = rec["live_source"]
@@ -2406,7 +2468,6 @@ def shutdown() -> None:
         for job in _jobs.values():
             job.stop()
         _jobs.clear()
-        _handoffs.clear()
         _kept.clear()
         _refused_live.clear()
         _ended_why.clear()

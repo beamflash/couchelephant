@@ -249,6 +249,30 @@ def free(vcn: str | None = None, hdhr_only: bool = False) -> int:
     return sum(_free_on(b, sts[b["id"]]) for b in boxes)
 
 
+def no_room_for(vcn: str, connecting_ids_fn) -> bool:
+    """True when no tuner on any box carrying `vcn` is free after counting
+    still-connecting captures returned by `connecting_ids_fn(box_ids)`."""
+    boxes = allowed_boxes()
+    if not boxes:
+        raise TunerError(NO_ADDRESS)
+    carry_boxes = [b for b, _, _ in _carry(boxes, vcn)[0]]
+    if not carry_boxes:
+        raise TunerError(f"No tuner carries channel {vcn}.")
+    sts = tunerbox.statuses(carry_boxes)
+    free_in_st = sum(_free_on(b, sts[b["id"]]) for b in carry_boxes)
+    box_ids = {b["id"] for b in carry_boxes}
+    conn = connecting_ids_fn(box_ids)
+    if free_in_st - len(conn) <= 0:
+        return True
+    if all(sts[b["id"]] is not None and not tunerbox.is_m3u(b) for b in carry_boxes):
+        total_in_st = sum(len(sts[b["id"]]) for b in carry_boxes)
+        with _hold_lock:
+            held = {j for j, (bid, _) in _holds.items() if bid in box_ids}
+        if total_in_st - len(conn | held) <= 0:
+            return True
+    return False
+
+
 def free_by_channel() -> dict[str, int]:
     """Free tuners for every channel in the lineup, from one status read of
     every box: per channel, the free count on the boxes that carry it."""
