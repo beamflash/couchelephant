@@ -143,7 +143,11 @@ def test_chunk_limit_is_1006(srv):
 def test_art_and_image_redirect(srv):
     base, _ = srv
     t = _tok(base)
-    art = httpx.post(base + "/metadata/programs", headers=_h(t),
+    no_slash = httpx.post(base + "/metadata/programs", headers=_h(t),
+                          json=[fake_sd.PROGRAM_ID])
+    assert no_slash.status_code == 400
+    assert no_slash.json()["code"] == 1008
+    art = httpx.post(base + "/metadata/programs/", headers=_h(t),
                      json=[fake_sd.PROGRAM_ID]).json()
     uri = art[0]["data"][0]["uri"]
     r = httpx.get(base + "/image/" + uri, headers=_h(t), follow_redirects=False)

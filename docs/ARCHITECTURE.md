@@ -26,7 +26,7 @@ readable by whoever inherits it.
 | `app/tuner.py` | Which tuner a recording uses: picking one, holding it, giving it back |
 | `app/playlist.py` | M3U playlists as tuners: read the list, number the channels, keep them |
 | `app/streamfeed.py` | Reads a playlist stream and hands the bytes to ffmpeg, so a stream login never shows on a command line |
-| `app/guides/` | **Where the guide comes from.** `__init__.py` runs each guide source on its schedule. `plex.py`, `xmltv.py` and `sd.py` (Schedules Direct, switched off by `SD_ENABLED`) are the kinds. `linking.py` links each tuner channel to a guide channel. `keys.py` names a program by its source |
+| `app/guides/` | **Where the guide comes from.** `__init__.py` runs each guide source on its schedule. `plex.py`, `xmltv.py` and `sd.py` (Schedules Direct) are the kinds. `linking.py` links each tuner channel to a guide channel. `keys.py` names a program by its source |
 | `app/guides/index.py` | Materializes channel filter and VCN sort columns, maintains the 24-hour `channel_genres` bitmask table, and rebuilds `channels_fts` and `programs_fts` |
 | `app/guides/query.py` | Keyset-paginated `GET /api/tv/guide`, filter metadata (`guide_meta`), IPTV group search (`guide_groups`), and channel `guide_jump` queries |
 | `app/guides/search.py` | FTS5 split `Channels \| Programs` search (`search_guide`) and FTS5-backed legacy `search_legacy` |
@@ -213,7 +213,7 @@ take the other with it.
 | `guide_sources` | Each place a guide comes from: Plex, an XMLTV file or link, or Schedules Direct |
 | `guide_channels` | The channels of a non-Plex guide, which tuner channels link to |
 | `playlists`, `playlist_channels` | M3U playlists and their entries |
-| `sd_days`, `sd_programs`, `sd_images` | What was read from Schedules Direct (the source is switched off in this version) |
+| `sd_days`, `sd_programs`, `sd_images` | What was read from Schedules Direct |
 | `expectations` | What a pass is still waiting for, see below |
 | `report_queue`, `report_sent` | Issue reports waiting to send, and how many went today |
 | `plex_subscriptions` | Mirror of Plex's own rules |

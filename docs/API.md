@@ -75,7 +75,7 @@ All of these need an administrator. A failure is `{ok: false, error}`.
 | | |
 | --- | --- |
 | `GET /api/guide-sources` | Every guide source |
-| `POST /api/guide-sources` | Add one. `kind` is `xmltv` (the default; with `name`, `location`, `hours` 1 to 168, `offset_hours` -24 to 24). The guide is read first, and a guide that cannot be read is not saved. `kind=sd` (with `username`, `password`) is refused: **Schedules Direct is off in this version** |
+| `POST /api/guide-sources` | Add one. `kind` is `xmltv` (the default; with `name`, `location`, `hours` 1 to 168, `offset_hours` -24 to 24). The guide is read first, and a guide that cannot be read is not saved. `kind=sd` (with `username`, `password`) adds a Schedules Direct source (unavailable in public demo mode or when `SD_ENABLED` is false) |
 | `POST /api/guide-sources/{id}` | Change `name`, `enabled`, and for XMLTV `hours`, `offset_hours`, `location` (blank keeps the one held). Plex cannot be turned off here |
 | `POST /api/guide-sources/{id}/refresh` | Read it now. `409` while another read runs |
 | `GET /api/guide-sources/{id}/remove-preview` | What removing it would take with it |
@@ -95,9 +95,9 @@ All of these need an administrator. A failure is `{ok: false, error}`.
 | `GET /api/tv/art/{key}` | Art for a recording (`key` is its uid): the picture kept with it, else one from the library, else a drawn title card |
 | `GET /api/guide-progress` | Where each guide source is in a pull, in words and never a location. Administrators only |
 
-### Schedules Direct (off in this version)
+### Schedules Direct
 
-While `SD_ENABLED` is false in `app/guides/sd.py`, each of these answers
+Disabled in public demo mode or when `SD_ENABLED` is set false in `app/guides/sd.py`, in which case each of these answers
 `{ok: false, error: "Schedules Direct is not available in this version. Use XMLTV."}`.
 
 | | |

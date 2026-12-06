@@ -381,6 +381,8 @@ def make_handler(state):
                                     "message": ERRORS[6000][1]}
                                    for p in body or []])
             if path == "/metadata/programs" and m == "POST":
+                return self._send(error_body(1008), 400)
+            if path == "/metadata/programs/" and m == "POST":
                 if len(body or []) > 500:
                     return self._send(error_body(1009))
                 return self._send([{"programID": p, "data": [

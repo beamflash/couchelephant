@@ -11,9 +11,6 @@ setup. Not designed yet; brainstorm with the owner first.
 
 ## Mode 3 leftovers (2026-12-01)
 
-- **Turn on Schedules Direct** when Schedules Direct approves CouchElephant:
-  set `SD_ENABLED = True` in `app/guides/sd.py`, release, and update the wiki
-  page `Schedules-Direct`. The owner has a paid Schedules Direct account (`datbird`, through 2027-12) with lineups DirecTV Kansas City, Optimum Brooklyn and antenna 66112; Dispatcharr already uses it, so CE can share those lineups for the test.
 - **Real Threadfin test.** The 2026-11-30 LAN test's Threadfin container
   streamed to no client at all (curl too). Try again with a known-good
   Threadfin setup before launch; the emulator test covers the code path.

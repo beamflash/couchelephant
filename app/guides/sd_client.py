@@ -18,7 +18,7 @@ from .sd import SD_BASE
 
 TOKEN_DAILY_CAP = 100
 BATCH = 5000
-IMAGE_BATCH = 500   # SD's own limit for /metadata/programs (code 1009)
+IMAGE_BATCH = 500   # SD's own limit for /metadata/programs/ (code 1009)
 TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 # 4009 and 4010 start at 6 hours and double up to a day.
 BACKOFF_FIRST = 6 * 3600
@@ -325,7 +325,7 @@ class SdClient:
         return self._batched("/programs", list(ids), BATCH, lambda part: part)
 
     def program_images(self, ids: list):
-        return self._batched("/metadata/programs", list(ids), IMAGE_BATCH,
+        return self._batched("/metadata/programs/", list(ids), IMAGE_BATCH,
                              lambda part: part)
 
     def _whole_url(self, uri: str) -> bytes:

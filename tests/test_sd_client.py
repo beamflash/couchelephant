@@ -130,7 +130,7 @@ def test_ids_over_5000_are_batched(srv):
 def test_image_art_is_batched_at_the_documented_500(srv):
     base, state = srv
     _client(base).program_images([f"EP{n:012d}" for n in range(1200)])
-    posts = [r for r in state.requests if r["path"] == "/metadata/programs"]
+    posts = [r for r in state.requests if r["path"] == "/metadata/programs/"]
     assert [len(p["body"]) for p in posts] == [500, 500, 200]
 
 
@@ -467,3 +467,22 @@ def test_a_dead_image_host_never_blocks_the_sd_calls(srv):
     n = len(state.requests)
     assert c.schedules([fake_sd.STATION])
     assert len(state.requests) > n
+
+
+def test_program_images_uses_trailing_slash_required_by_live_api(srv):
+    import httpx
+    base, state = srv
+    c = _client(base)
+    got = c.program_images([fake_sd.PROGRAM_ID])
+    assert got[0]["programID"] == fake_sd.PROGRAM_ID
+    assert got[0]["data"][0]["uri"] == f"assets/{fake_sd.PROGRAM_ID}.jpg"
+    posts = [r for r in state.requests if r["path"] == "/metadata/programs/"]
+    assert len(posts) == 1
+    tok = c.token()
+    no_slash = httpx.post(
+        base + "/metadata/programs",
+        headers={"token": tok, "User-Agent": "CouchElephant/test"},
+        json=[fake_sd.PROGRAM_ID],
+    )
+    assert no_slash.status_code == 400
+    assert no_slash.json()["code"] == 1008

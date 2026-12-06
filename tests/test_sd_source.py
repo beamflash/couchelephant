@@ -396,3 +396,29 @@ def test_only_our_own_picture_paths_pass_besides_https():
                 "//evil.example/api/tv/art/sd/X", "/api/tv/art/sd/a b"):
         assert recart.shown(base, bad) == ""
     assert recart.best("/api/tv/art/sd/EP000000010001") == "", "fetch paths stay https only"
+
+
+@pytest.mark.parametrize("payload,expected_due", [
+    ({"code": 6001, "response": "PROGRAMID_QUEUED", "message": "Queued."}, 1),
+    ({"code": 6000, "response": "INVALID_PROGRAMID", "message": "Unknown."}, 0),
+    ([{"code": 6001, "response": "PROGRAMID_QUEUED"}], 1),
+])
+def test_pictures_handles_sd_data_error_shapes(srv, monkeypatch, payload, expected_due):
+    sid = _source(srv)
+    _tuner()
+    assert _run(sid)[0]
+    pid = fake_sd.PROGRAM_ID
+    with db.tx() as c:
+        c.execute("UPDATE sd_programs SET picture_due = 1 WHERE program_id = ?", (pid,))
+
+    class FakeClient:
+        def program_images(self, ids):
+            return [{"programID": pid, "data": payload}]
+
+        def image(self, uri):
+            raise AssertionError("image() should not be called for error payload")
+
+    got = sd._pictures(FakeClient(), sid, int(time.time()))
+    assert got == 0
+    row = db.one("SELECT picture_due FROM sd_programs WHERE program_id = ?", (pid,))
+    assert row["picture_due"] == expected_due

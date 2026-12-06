@@ -66,8 +66,8 @@ def no_real_reports(request, monkeypatch):
         monkeypatch.setattr(reportconfig, k, "")
 
 
-# Schedules Direct ships switched off until SD approves CouchElephant. Its
-# own tests run as if it were on, so the code stays tested either way.
+# Schedules Direct ships enabled by default. This fixture still ensures
+# SD_ENABLED and guides.KINDS["sd"] are set for SD test modules.
 _SD_TESTS = ("test_sd_", "test_fake_sd")
 
 

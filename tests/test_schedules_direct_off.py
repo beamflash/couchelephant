@@ -1,6 +1,5 @@
-"""The shipped state: SD switched off. A leftover sd row in the database makes
-no call, links nothing and shows nothing. No test here is named test_sd_*, so
-the fixture that switches SD on does not touch it."""
+"""The kill-switch: when SD_ENABLED is turned off, a leftover sd row in the
+database makes no call, links nothing and shows nothing."""
 import json
 import time
 
@@ -13,6 +12,8 @@ from app.guides import sd, sd_client
 
 @pytest.fixture
 def sd_row(no_plex, monkeypatch):
+    monkeypatch.setattr(sd, "SD_ENABLED", False)
+    monkeypatch.delitem(guides.KINDS, "sd", raising=False)
     assert sd.SD_ENABLED is False and "sd" not in guides.KINDS
 
     def boom(*a, **k):
@@ -55,3 +56,7 @@ def test_the_guide_shows_nothing_from_it(sd_row):
     n = db.one("SELECT COUNT(*) n FROM airings a JOIN programs p ON p.guid = a.program_guid "
                "WHERE " + guides.HIDDEN_OFF)["n"]
     assert n == 0
+
+
+def test_sd_ships_enabled():
+    assert sd.SD_ENABLED is True and "sd" in guides.KINDS

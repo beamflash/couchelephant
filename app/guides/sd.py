@@ -19,9 +19,9 @@ from .xmltv import _HTTP_LOGGERS, _linked, _QuietHere, _stamp, _write
 
 log = logging.getLogger("couchelephant.guides.sd")
 
-# The one switch. Off until Schedules Direct approves CouchElephant: no kind,
-# no setup choice, the API says no. Turn it on when they say yes.
-SD_ENABLED = False
+# Schedules Direct approved CouchElephant on 2026-12-06. Kept as a kill switch:
+# when False, no kind, no setup choice, and the API says no.
+SD_ENABLED = True
 
 SD_BASE = "https://json.schedulesdirect.org/20141201"
 # Never pull more than once an hour.
@@ -254,9 +254,16 @@ def _pictures(client, source_id, now) -> int:
         if pid not in due:
             continue
         listed.add(pid)
-        if item.get("code") == 6001:
+        data = item.get("data")
+        code = item.get("code")
+        if not code and isinstance(data, dict):
+            code = data.get("code")
+        elif not code and isinstance(data, list) and any(
+                isinstance(d, dict) and d.get("code") == 6001 for d in data):
+            code = 6001
+        if code == 6001:
             continue            # SD is still making it: due again next run
-        uri = None if item.get("code") else _pick(item.get("data") or [])
+        uri = None if code else _pick(data if isinstance(data, list) else [])
         if not uri:
             done.append(pid)
             continue
