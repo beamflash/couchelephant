@@ -96,7 +96,10 @@ Do only after every IPTV channel's Schedules Direct guide data is settled.
    then Kansas City); 400-449 Kids and Family; 450-499 Music; 500-599 Movies;
    600-699 Premium Movies; 700-799 Spanish; 800-899 Canada; 900-949 UK;
    950-999 Events and Pay-per-view.
-3. **Risk first:** CouchElephant keys channels by number. Before renumbering,
+3. **Risk checked (owner, 2026-12-06):** no favorites, passes or scheduled
+   recordings point at IPTV channels (owner removed IPTV favorites). Still
+   re-check right before renumbering, since CouchElephant keys channels by
+   number. Old text: Before renumbering,
    find favorites, passes and scheduled recordings on IPTV channels and move
    them to the new numbers in the same step.
 4. Show the owner the full new list (name, group, number) and wait for OK;
