@@ -104,3 +104,10 @@ Do only after every IPTV channel's Schedules Direct guide data is settled.
    them to the new numbers in the same step.
 4. Show the owner the full new list (name, group, number) and wait for OK;
    then apply in Dispatcharr, refresh CouchElephant, verify the guide.
+
+## Guide link goes stale when a channel is hidden (2026-12-06)
+
+CouchElephant channels linked to a guide channel "by name" kept pointing at
+guide entries that belonged to channels later hidden in Dispatcharr; 16 had to
+be relinked by hand. Relink by name on every guide refresh, or drop links whose
+guide channel no longer exists.
