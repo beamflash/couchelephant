@@ -82,3 +82,22 @@ Features:
   source had no refresh job (2026-12-06; job recreated). CouchElephant should
   raise a notice when a guide source's data ends within 12 hours of now, so a
   stalled upstream shows up before the guide goes blank.
+
+## IPTV lineup cleanup in Dispatcharr (owner, 2026-12-06)
+
+Do only after every IPTV channel's Schedules Direct guide data is settled.
+
+1. **Friendly group names:** replace the provider's group names (symbols,
+   "US| ENTERTAINMENT ...") with plain names that match the number sections.
+2. **Channel numbers from 100 in sections**, following DirecTV/DISH patterns,
+   gaps left for growth, related channels together (HBO 600-609, Cinemax
+   610-619): under 100 antenna (unchanged); 100-199 Entertainment; 200-249
+   News and Business; 250-299 Lifestyle and Shopping; 300-399 Sports (national,
+   then Kansas City); 400-449 Kids and Family; 450-499 Music; 500-599 Movies;
+   600-699 Premium Movies; 700-799 Spanish; 800-899 Canada; 900-949 UK;
+   950-999 Events and Pay-per-view.
+3. **Risk first:** CouchElephant keys channels by number. Before renumbering,
+   find favorites, passes and scheduled recordings on IPTV channels and move
+   them to the new numbers in the same step.
+4. Show the owner the full new list (name, group, number) and wait for OK;
+   then apply in Dispatcharr, refresh CouchElephant, verify the guide.
