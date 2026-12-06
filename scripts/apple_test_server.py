@@ -759,6 +759,7 @@ def main():
         with db.tx() as c:
             c.execute("DELETE FROM multiview_layouts")
         web.app.state.old_server = False
+        _iptv_groups_off()
         # The box frees a tuner when its reader hangs up; wait for all 4.
         for _ in range(50):
             if len(multi.live) == 0 and _free() == 4:
@@ -806,6 +807,79 @@ def main():
         web.app.state.big_guide = False
         return {"ok": True}
 
+    def _iptv_groups_off():
+        from app.guides import index as guide_index
+        with db.tx() as c:
+            c.execute("DELETE FROM airings WHERE id LIKE 'tg-%'")
+            c.execute("DELETE FROM programs WHERE guid LIKE 'tg-%'")
+            c.execute(
+                "DELETE FROM channels WHERE playlist_id = 99 "
+                "OR vcn IN (SELECT vcn FROM playlist_channels WHERE playlist_id = 99)"
+            )
+            c.execute("DELETE FROM playlist_channels WHERE playlist_id = 99")
+            c.execute("DELETE FROM playlists WHERE id = 99")
+            guide_index.rebuild_channels_fts(c)
+            guide_index.rebuild_programs_fts(c)
+        guide_index.bump_meta_version()
+
+    @web.app.post("/test/iptv_groups")
+    def _iptv_groups_on(n: int = 260):
+        """Test only: seed n distinct IPTV groups (>250 sets groups_truncated)."""
+        from app.guides import index as guide_index
+        count = max(1, min(n, 1000))
+        now = int(time.time()) // 1800 * 1800
+        _iptv_groups_off()
+        with db.tx() as c:
+            c.execute(
+                "INSERT INTO playlists (id, name, location, enabled) VALUES "
+                "(99, 'Test IPTV', 'http://127.0.0.1:9/test.m3u', 1)"
+            )
+            c.execute(
+                "INSERT INTO programs (guid, title, type, updated_at) "
+                "VALUES ('tg-prog', 'Test IPTV Show', 'episode', ?)",
+                (now,),
+            )
+            ch_rows = []
+            pc_rows = []
+            air_rows = []
+            vcns = []
+            for i in range(1, count + 1):
+                vcn = str(3000 + i)
+                grp = f"IPTV Group {i:03d}"
+                call = f"TG{i:03d}"
+                title = f"Test IPTV {i:03d}"
+                vcns.append(vcn)
+                ch_rows.append((vcn, call, title, "m3u", "m3u", 99, grp, 1, 1, 0, 3000 + i, 0, now))
+                pc_rows.append((99, f"tg-{i}", title, grp, f"http://127.0.0.1:9/s/{i}", vcn))
+                air_rows.append((f"tg-air-{i}", "tg-prog", vcn, call, title, now - 600, now + 7200, now))
+            c.executemany(
+                "INSERT INTO channels (vcn, call_sign, title, made_by, source_kind, playlist_id, "
+                "group_title, active, shown, is_favorite, vcn_major, vcn_minor, updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ch_rows,
+            )
+            c.executemany(
+                "INSERT INTO playlist_channels (playlist_id, ext_key, name, group_title, url, vcn, enabled) "
+                "VALUES (?,?,?,?,?,?,1)",
+                pc_rows,
+            )
+            c.executemany(
+                "INSERT INTO airings (id, program_guid, channel_vcn, channel_call_sign, channel_title, "
+                "begins_at, ends_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                air_rows,
+            )
+            guide_index.sync_channel_metadata(c, vcns)
+            guide_index.rebuild_channels_fts(c)
+            guide_index.rebuild_programs_fts(c)
+        guide_index.bump_meta_version()
+        return {"ok": True, "n": count, "truncated": count > 250}
+
+    @web.app.post("/test/iptv_groups/off")
+    def _iptv_groups_off_route():
+        """Test only: remove seeded IPTV groups."""
+        _iptv_groups_off()
+        return {"ok": True}
+
     @web.app.post("/test/multiview/restore")
     def _mv_restore():
         """Test only: the house as it was for the other suites."""
@@ -815,6 +889,7 @@ def main():
             tunerbox.set_enabled(b["id"], b["address"] != mv_url)
         db.set_setting("live_copies_max", "0")
         web.app.state.old_server = False
+        _iptv_groups_off()
         return {"ok": True}
 
     def _free():

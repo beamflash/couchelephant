@@ -565,3 +565,32 @@ def test_quick_jump_positions_and_left_edge_triggers(page):
     page.wait_for_selector("#g-jump-pop.open")
     page.click("#g-jump-top")
     page.wait_for_selector("#channel-1.ghit")
+
+
+def test_fq_narrows_on_every_keystroke(page):
+    _seed_multi_source()
+    page.goto("/guide")
+    page.wait_for_selector(".gprog")
+    _open_filters(page)
+    page.wait_for_selector("#fgrid .frow-name")
+
+    all_facets = page.evaluate("() => fetch('/api/facets').then(r => r.json())")
+    all_rows = [row for sec in all_facets for row in sec["rows"]]
+    assert all_rows, "test guide has facets"
+
+    fq = page.locator("#fq")
+    fq.click()
+    typed = ""
+    for ch in "sp":
+        fq.press(ch)
+        typed += ch
+        expected = [r["name"] for r in all_rows if typed in r["name"].lower()]
+        assert expected, f"fixture must have facets matching {typed!r}"
+        page.wait_for_function(
+            "(n) => document.querySelectorAll('#fgrid .frow-name').length === n",
+            arg=len(expected),
+        )
+        shown = page.locator("#fgrid .frow-name .t").all_inner_texts()
+        assert len(shown) == len(expected)
+        assert all(typed in name.lower() for name in shown)
+
