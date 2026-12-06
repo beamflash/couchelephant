@@ -744,6 +744,54 @@ class Capture(threading.Thread):
         self._aac: set[int] = set() # playlists whose stream needed its sound re-encoded
         self._halt = threading.Event()
         self._resp = None
+        self._write_lock = threading.Lock()
+        self._out = None
+        self._out_path: str | None = None
+
+    def _write_bytes(self, data: bytes) -> None:
+        """Append bytes to the current broadcast path, reopening if handed off."""
+        with self._write_lock:
+            path = self.path
+            if self._out is None or self._out_path != path:
+                if self._out is not None:
+                    self._out.close()
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                self._out = open(path, "ab", buffering=0)
+                self._out_path = path
+            self._out.write(data)
+
+    def _close_out(self) -> None:
+        with self._write_lock:
+            if self._out is not None:
+                try:
+                    self._out.close()
+                except OSError:
+                    pass
+                self._out = None
+                self._out_path = None
+
+    def handoff(self, new_job_id: int, new_path: str) -> None:
+        """Move this running capture to another job and broadcast file."""
+        with self._write_lock:
+            old_job_id = self.job_id
+            old_path = self.path
+            if self._out is not None:
+                self._out.close()
+                self._out = None
+                self._out_path = None
+            os.makedirs(os.path.dirname(new_path), exist_ok=True)
+            offset = _size(new_path)
+            with open(new_path, "ab"):
+                pass
+            self.job_id = new_job_id
+            self.path = new_path
+            self.bytes = 0
+            self.gaps = []
+            if self.connected_at:
+                self._first = time.monotonic()
+                self._last = None
+            _handoffs[old_path] = (new_path, offset)
+            tuner.transfer(old_job_id, new_job_id)
 
     def run(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -848,7 +896,6 @@ class Capture(threading.Thread):
         self._resp = feeder
         buf = bytearray()
         mode = "detect"
-        direct_f = None
         proc = None
         err = out_thread = None
         opened = [False]
@@ -880,20 +927,21 @@ class Capture(threading.Thread):
 
             def read_stdout():
                 try:
-                    with open(self.path, "ab", buffering=0) as f:
-                        while not self._halt.is_set():
-                            chunk = proc.stdout.read1(64 * 1024)
-                            if not chunk:
-                                break
-                            last[0] = time.monotonic()
-                            if not got[0]:
-                                self.box_id = box["id"]
-                                self._fresh = True
-                            f.write(chunk)
-                            self._note(len(chunk))
-                            got[0] = True
+                    while not self._halt.is_set():
+                        chunk = proc.stdout.read1(64 * 1024)
+                        if not chunk:
+                            break
+                        last[0] = time.monotonic()
+                        if not got[0]:
+                            self.box_id = box["id"]
+                            self._fresh = True
+                        self._write_bytes(chunk)
+                        self._note(len(chunk))
+                        got[0] = True
                 except OSError:
                     pass
+                finally:
+                    self._close_out()
 
             threading.Thread(target=watch, daemon=True, name="ce-capture-watch").start()
             err = threading.Thread(target=read_stderr, daemon=True, name="ce-capture-err")
@@ -905,13 +953,10 @@ class Capture(threading.Thread):
                 proc.stdin.flush()
 
         def write_direct(data: bytes):
-            nonlocal direct_f
-            if direct_f is None:
-                direct_f = open(self.path, "ab", buffering=0)
             if not got[0]:
                 self.box_id = box["id"]
                 self._fresh = True
-            direct_f.write(data)
+            self._write_bytes(data)
             self._note(len(data))
             got[0] = True
             opened[0] = True
@@ -953,11 +998,7 @@ class Capture(threading.Thread):
         finally:
             done.set()
             feeder.close()
-            if direct_f is not None:
-                try:
-                    direct_f.close()
-                except OSError:
-                    pass
+            self._close_out()
             if proc is not None:
                 try:
                     proc.stdin.close()
@@ -1031,20 +1072,20 @@ class Capture(threading.Thread):
         err.start()
         got = False
         try:
-            with open(self.path, "ab", buffering=0) as f:
-                while not self._halt.is_set():
-                    chunk = proc.stdout.read1(64 * 1024)
-                    if not chunk:
-                        break
-                    last[0] = time.monotonic()
-                    if not got:
-                        self.box_id = box["id"]
-                        self._fresh = True
-                    f.write(chunk)
-                    self._note(len(chunk))
-                    got = True
+            while not self._halt.is_set():
+                chunk = proc.stdout.read1(64 * 1024)
+                if not chunk:
+                    break
+                last[0] = time.monotonic()
+                if not got:
+                    self.box_id = box["id"]
+                    self._fresh = True
+                self._write_bytes(chunk)
+                self._note(len(chunk))
+                got = True
         finally:
             done.set()
+            self._close_out()
             if proc.poll() is None:
                 proc.kill()
             rc = proc.wait()
@@ -1080,28 +1121,31 @@ class Capture(threading.Thread):
                     return False
                 r.raise_for_status()
                 self.box_id = box["id"]
-                rec = get(self.job_id)
-                tuner.hold(self.job_id, box["id"], rec["channel_vcn"] if rec else "")
+                with self._write_lock:
+                    jid = self.job_id
+                    rec = get(jid)
+                    tuner.hold(jid, box["id"], rec["channel_vcn"] if rec else "")
                 self._fresh = True
                 held = True
                 # Unbuffered, so the converter reading this file sees each
                 # chunk as soon as it is written.
-                with open(self.path, "ab", buffering=0) as f:
-                    for chunk in r.iter_bytes(64 * 1024):
-                        if self._halt.is_set():
-                            break
-                        f.write(chunk)
-                        self._note(len(chunk))
-                        got = True
+                for chunk in r.iter_bytes(64 * 1024):
+                    if self._halt.is_set():
+                        break
+                    self._write_bytes(chunk)
+                    self._note(len(chunk))
+                    got = True
                 if not got and not self._halt.is_set():
                     # A 200 that ends with nothing in it (Threadfin does this
                     # for a channel it cannot tune): same as a refusal.
+                    rec = get(self.job_id)
                     vcn = rec["channel_vcn"] if rec else ""
                     self.error = f"The tuner sent nothing for channel {vcn}."
         except Exception as e:
             if not self._halt.is_set():
                 self.error = f"The tuner stream stopped: {_why(e)}"
         finally:
+            self._close_out()
             self._resp = None
             if held:
                 tuner.release(self.job_id)
@@ -1203,7 +1247,7 @@ class Converter:
                         if scan.unreadable:
                             break       # a table this reader cannot read
                         continue
-                    if not self.growing() or time.time() >= until:
+                    if not self.growing() or self.src in _handoffs or time.time() >= until:
                         break
                     time.sleep(0.01)
         except OSError:
@@ -1215,6 +1259,9 @@ class Converter:
     def _launch(self) -> bool:
         """Start ffmpeg once there is enough broadcast to know its shape."""
         head = self._find_start()
+        if head is None and self.src in _handoffs and os.path.exists(_handoffs[self.src][0]):
+            self.src, self.base = _handoffs[self.src]
+            head = self._find_start()
         if head:
             self.start_at, self.prefix = self.base + head.offset, head.psi
         else:
@@ -1233,6 +1280,7 @@ class Converter:
         if (want_remux or head_laced is None) and not self._stop:
             until = time.time() + PROBE_WAIT_SECONDS
             while (_size(self.src) < PROBE_BYTES and self.growing()
+                   and self.src not in _handoffs
                    and time.time() < until and not self._stop):
                 time.sleep(0.05)
             waited_probe = True
@@ -1264,11 +1312,13 @@ class Converter:
             if not waited_probe:
                 until = time.time() + PROBE_WAIT_SECONDS
                 while (_size(self.src) < AUDIO_PROBE_BYTES and self.growing()
+                       and self.src not in _handoffs
                        and time.time() < until and not self._stop):
                     time.sleep(0.05)
             codec = audio_codec(self.src)
             until = time.time() + AUDIO_PROBE_SECONDS
             while (not codec and self.growing() and _size(self.src) < PROBE_BYTES
+                   and self.src not in _handoffs
                    and time.time() < until and not self._stop):
                 time.sleep(0.1)
                 codec = audio_codec(self.src)
@@ -1288,14 +1338,20 @@ class Converter:
 
     def _feed(self):
         while not os.path.exists(self.src):
+            nxt = _handoffs.get(self.src)
+            if nxt and os.path.exists(nxt[0]):
+                self.src, self.base = nxt
+                continue
             if self._stop or not self.growing():
                 return
             time.sleep(0.02)
         if not self._launch():
             return
         proc = self.proc
+        cur_src = self.src
         try:
-            with open(self.src, "rb") as f:
+            f = open(cur_src, "rb")
+            try:
                 # From the start of the first sequence, with the stream's
                 # table of contents in front (tsstart).
                 f.seek(self.start_at)
@@ -1313,7 +1369,19 @@ class Converter:
                             proc.stdin.write(chunk)
                         break
                     else:
+                        nxt = _handoffs.get(cur_src)
+                        if nxt and os.path.exists(nxt[0]):
+                            tail = f.read()
+                            if tail:
+                                proc.stdin.write(tail)
+                            f.close()
+                            cur_src, offset = nxt
+                            f = open(cur_src, "rb")
+                            f.seek(offset)
+                            continue
                         time.sleep(0.02)
+            finally:
+                f.close()
         except (BrokenPipeError, OSError, ValueError):
             pass
         finally:
@@ -1372,6 +1440,10 @@ class Job:
         self.started_at = time.time()
         self.had_media = bool(rec["bytes"]) or view_info(rec["uid"])["segments"] > 0
 
+    def is_growing(self) -> bool:
+        """True while this job or a recording that took over its capture is capturing."""
+        return self.capturing or (self.source is not None and self.source.is_growing())
+
     def start_capture(self, picker):
         self.capture = Capture(picker, broadcast_path(self.uid), self.id)
         self.capturing = True
@@ -1404,13 +1476,13 @@ class Job:
         if self.source:
             source = self.source
             self.converter = Converter(broadcast_path(source.uid), view_dir(self.uid),
-                                       lambda: source.capturing,
+                                       lambda: source.is_growing(),
                                        enc="software" if self.software else None,
                                        quick=self.quick, height=self.height, from_end=True,
                                        remux=self.remux)
         else:
             self.converter = Converter(src or broadcast_path(self.uid),
-                                       view_dir(self.uid), lambda: self.capturing,
+                                       view_dir(self.uid), lambda: self.is_growing(),
                                        enc="software" if self.software else None,
                                        quick=self.quick, height=self.height,
                                        from_end=from_end, remux=self.remux)
@@ -1433,6 +1505,7 @@ class Job:
 
 
 _jobs: dict[int, Job] = {}
+_handoffs: dict[str, tuple[str, int]] = {}
 _lock = threading.RLock()
 
 
@@ -1606,6 +1679,10 @@ def cancel(rec_id: int) -> None:
         return
     with _lock:
         job = _jobs.pop(rec_id, None)
+        if job and rec["kind"] == "recording":
+            live_job = _live_follower_for(job)
+            if live_job is not None:
+                _return_capture_to_live(job, live_job)
     if job:
         job.stop()
     from . import ondemand
@@ -1613,6 +1690,7 @@ def cancel(rec_id: int) -> None:
     from . import library
     library.remove_file(rec)        # a filed recording's file is not in rec_dir
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
+    _handoffs.pop(broadcast_path(rec["uid"]), None)
     with db.tx() as c:
         c.execute("DELETE FROM recordings WHERE id = ?", (rec_id,))
 
@@ -1891,6 +1969,65 @@ def _follow_guide(now):
              stops_at=moved["ends_at"] + trail)
 
 
+def _live_holder_job(vcn: str) -> Job | None:
+    """An active live-session job that holds a capture on `vcn`, if any."""
+    vcn = str(vcn)
+    for job_id, job in _jobs.items():
+        if not (job.capture and job.capturing):
+            continue
+        row = get(job_id)
+        if row and row["kind"] == "live" and str(row["channel_vcn"]) == vcn:
+            return job
+    return None
+
+
+def _live_follower_for(job: Job) -> Job | None:
+    """An active live-session job still reading from this recording's capture."""
+    for jid, j in _jobs.items():
+        if j.source is not job:
+            continue
+        row = get(jid)
+        if row and row["kind"] == "live" and row["state"] in ACTIVE:
+            return j
+    return None
+
+
+def _take_over_live_capture(rec, holder_job: Job) -> None:
+    """Move a live session's running capture to a due recording on the same channel."""
+    cap = holder_job.capture
+    job = Job(rec)
+    job.capture = cap
+    job.capturing = True
+    job.started = holder_job.started
+    cap.handoff(rec["id"], broadcast_path(rec["uid"]))
+    holder_job.capture = None
+    holder_job.capturing = False
+    holder_job.source = job
+    _jobs[rec["id"]] = job
+    if cap.connected_at:
+        cols = {"state": "recording", "started_at": int(time.time())}
+        if cap.box_id is not None:
+            cols["tuner_box"] = str(cap.box_id)
+        _set(rec["id"], **cols)
+    job.start_converter()
+    from . import folders
+    threading.Thread(target=folders.on_start, args=(rec,), daemon=True,
+                     name="ce-folder-check").start()
+
+
+def _return_capture_to_live(rec_job: Job, live_job: Job) -> None:
+    """Return a shared capture from a finishing or canceled recording to its live holder."""
+    cap = rec_job.capture
+    if not cap:
+        return
+    cap.handoff(live_job.id, broadcast_path(live_job.uid))
+    live_job.capture = cap
+    live_job.capturing = True
+    live_job.source = None
+    rec_job.capture = None
+    rec_job.capturing = False
+
+
 def _start_due(now):
     paused = db.get_setting("recorder_paused") == "1"
     rows = db.query(
@@ -1905,13 +2042,18 @@ def _start_due(now):
         if rec["live_source"]:
             # A second size: no tuner, it follows its source's capture.
             source = _jobs.get(rec["live_source"])
-            if source and source.capturing:
+            if source and source.is_growing():
                 job = Job(rec, source)
                 _jobs[rec["id"]] = job
                 job.start_converter()
             continue
         if paused and rec["kind"] == "recording":
             continue                     # paused from the tray; a live view still starts
+        if rec["kind"] == "recording":
+            holder_job = _live_holder_job(rec["channel_vcn"])
+            if holder_job is not None:
+                _take_over_live_capture(rec, holder_job)
+                continue
         try:
             # A new live session takes a tuner only when one is free now, so
             # its player hears at once instead of waiting on a busy box.
@@ -2013,8 +2155,13 @@ def _stop_due(now):
         # never stopped or finished here.
         if rec["recorded_by"] != "couchelephant":
             continue
-        job.stop_capture()
         got = job.capture.bytes if job.capture else 0
+        cap_err = job.capture.error if job.capture else None
+        live_job = _live_follower_for(job) if rec["kind"] == "recording" else None
+        if live_job is not None:
+            _return_capture_to_live(job, live_job)
+        else:
+            job.stop_capture()
         if rec["kind"] == "live":
             _end_live(rec, WHY_LONG, force=True)
         elif got or (rec["bytes"] or 0):
@@ -2024,8 +2171,7 @@ def _stop_due(now):
             job.stop()
             _jobs.pop(rec_id, None)
             _set(rec_id, state="failed", ended_at=now,
-                 error=(job.capture.error if job.capture and job.capture.error
-                        else "The tuner sent nothing for the whole broadcast."))
+                 error=(cap_err or "The tuner sent nothing for the whole broadcast."))
 
 
 def _fail_silent_live(now):
@@ -2143,6 +2289,7 @@ def _end_live(rec, why: str | None = None, force: bool = False):
     if job:
         job.stop()
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
+    _handoffs.pop(broadcast_path(rec["uid"]), None)
     with db.tx() as c:
         c.execute("DELETE FROM recordings WHERE id = ?", (rec["id"],))
     source = rec["live_source"]
@@ -2259,6 +2406,7 @@ def shutdown() -> None:
         for job in _jobs.values():
             job.stop()
         _jobs.clear()
+        _handoffs.clear()
         _kept.clear()
         _refused_live.clear()
         _ended_why.clear()

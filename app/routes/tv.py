@@ -2228,6 +2228,56 @@ def live_keepalive(rec_id: int, paused: str = Form("")):
     return {"ok": True}
 
 
+@router.post("/api/tv/live/{rec_id}/record")
+def live_record(rec_id: int):
+    """Record the broadcast currently showing on a live session's channel."""
+    rec = recorder.get(rec_id)
+    if not rec or rec["kind"] not in ("live", "recording") or rec["state"] not in recorder.ACTIVE:
+        return JSONResponse({"ok": False, "error": "That session has ended."}, status_code=404)
+    if rec["kind"] == "recording":
+        return JSONResponse({"ok": False, "error": "This is already set to record."},
+                            status_code=400)
+    if passes.dry_run_on():
+        return JSONResponse(
+            {"ok": False, "error": "Preview mode is on. Turn it off in Settings to record."},
+            status_code=400,
+        )
+    off = record.recorder_off()
+    if off:
+        return off
+    now = int(time.time())
+    row = db.one(
+        """SELECT a.*, p.rating_key, p.title, p.grandparent_title, p.teams, p.section
+           FROM airings a JOIN programs p ON p.guid = a.program_guid
+           WHERE a.channel_vcn = ? AND a.begins_at <= ? AND a.ends_at > ?
+             AND """ + HIDDEN_OFF + " ORDER BY a.begins_at DESC LIMIT 1",
+        (rec["channel_vcn"], now, now),
+    )
+    if not row:
+        return JSONResponse(
+            {"ok": False, "error":
+             "No guide data for this channel right now, so there is nothing to record."},
+            status_code=400,
+        )
+    if row["drm"]:
+        return JSONResponse(
+            {"ok": False, "error": "This channel is encrypted and cannot be recorded."},
+            status_code=400,
+        )
+    if recorder.booked(row):
+        return JSONResponse({"ok": False, "error": "This is already set to record."},
+                            status_code=400)
+    resp = record._record_ourselves(row, {})
+    if resp.status_code != 200:
+        return resp
+    body = json.loads(resp.body)
+    body["airing"] = _names(
+        row["grandparent_title"], row["title"], row["section"] == "sports"
+    )[0]
+    recorder.tick()
+    return JSONResponse(body, status_code=resp.status_code)
+
+
 # ---------- the video ----------
 
 @router.get("/hls/{uid}/master.m3u8")

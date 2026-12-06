@@ -115,8 +115,9 @@ def test_a_recording_takes_a_live_tuner_only_on_a_box_that_carries_its_channel(t
 
 def test_a_live_tuner_on_a_box_that_carries_the_channel_is_taken(two_boxes):
     a, b = two_boxes
-    live = recorder.start_live("62.1")
-    _until(lambda: (recorder.tick() or b.live == ["62.1"]))
+    a.plex_holds = ["9.1"] * 4
+    live = recorder.start_live("5.1")
+    _until(lambda: (recorder.tick() or b.live == ["5.1"]))
     b.plex_holds = ["5.1"]
     rec_id = _book("62.1", "x")
     recorder.tick()

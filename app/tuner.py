@@ -61,6 +61,14 @@ def hold(job_id: int, box_id: int, vcn: str) -> None:
         _holds[job_id] = (box_id, str(vcn))
 
 
+def transfer(old_job_id: int, new_job_id: int) -> None:
+    """Move a held tuner from one job to another without releasing it."""
+    with _hold_lock:
+        held = _holds.pop(old_job_id, None)
+        if held is not None:
+            _holds[new_job_id] = held
+
+
 def reserve(job_id: int, box, vcn: str) -> bool:
     """Take one of a playlist's streams for a job, in one step, so two jobs
     cannot both see the last one free. False when none is left."""
