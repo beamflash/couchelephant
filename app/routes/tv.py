@@ -1224,6 +1224,227 @@ def favorites_remove(request: Request, vcn: str = Form(...)):
     return _favorites_json(request)
 
 
+# ---------- multiview layouts ----------
+# Named multiview sessions shared across the household.
+
+_MAX_LAYOUTS = 30
+_MAX_LAYOUT_NAME = 40
+
+
+def _layout_name(raw: str) -> tuple[str | None, JSONResponse | None]:
+    name = (raw or "").strip()
+    if not name:
+        return None, JSONResponse(
+            {"ok": False, "error": "Enter a name for this layout."},
+            status_code=400,
+        )
+    if len(name) > _MAX_LAYOUT_NAME:
+        return None, JSONResponse(
+            {"ok": False, "error": f"Layout name must be {_MAX_LAYOUT_NAME} characters or less."},
+            status_code=400,
+        )
+    return name, None
+
+
+def _layout_channels(raw: str) -> tuple[list[str] | None, JSONResponse | None]:
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return None, JSONResponse(
+            {"ok": False, "error": "A layout needs 2 to 9 channels."},
+            status_code=400,
+        )
+    if not isinstance(parsed, list):
+        return None, JSONResponse(
+            {"ok": False, "error": "A layout needs 2 to 9 channels."},
+            status_code=400,
+        )
+    vcns = [c.strip() for c in parsed if isinstance(c, str) and c.strip()]
+    if len(vcns) != len(parsed) or not (2 <= len(vcns) <= 9):
+        return None, JSONResponse(
+            {"ok": False, "error": "A layout needs 2 to 9 channels."},
+            status_code=400,
+        )
+    return vcns, None
+
+
+def _layout_tile_index(
+    raw: str, count: int, required: bool, what: str,
+) -> tuple[int | None, JSONResponse | None]:
+    text = (raw or "").strip()
+    if not text or text.lower() in ("null", "none"):
+        if required:
+            return None, JSONResponse(
+                {"ok": False, "error": f"Pick a valid {what} tile."},
+                status_code=400,
+            )
+        return None, None
+    try:
+        idx = int(text)
+    except ValueError:
+        return None, JSONResponse(
+            {"ok": False, "error": f"Pick a valid {what} tile."},
+            status_code=400,
+        )
+    if not (0 <= idx < count):
+        return None, JSONResponse(
+            {"ok": False, "error": f"Pick a valid {what} tile."},
+            status_code=400,
+        )
+    return idx, None
+
+
+def _layout_lineup() -> dict[str, str]:
+    return {
+        c["vcn"]: c["title"] or c["call_sign"] or f"Channel {c['vcn']}"
+        for c in db.query(
+            "SELECT vcn, title, call_sign FROM channels WHERE "
+            + shown_ch("channels.")
+            + " AND active = 1"
+        )
+    }
+
+
+def _layout_json(row, lineup: dict[str, str] | None = None) -> dict:
+    if lineup is None:
+        lineup = _layout_lineup()
+    vcns = json.loads(row["channels"])
+    channels = []
+    for vcn in vcns:
+        if vcn in lineup:
+            channels.append({"number": vcn, "name": lineup[vcn]})
+        else:
+            channels.append({"number": vcn, "name": _channel_name(vcn), "missing": True})
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "channels": channels,
+        "focus": row["focus"],
+        "featured": row["featured"],
+        "updated_at": row["updated_at"],
+    }
+
+
+@router.get("/api/tv/multiview/layouts")
+def multiview_layouts():
+    lineup = _layout_lineup()
+    rows = db.query("SELECT * FROM multiview_layouts ORDER BY updated_at DESC, id DESC")
+    return {"ok": True, "layouts": [_layout_json(r, lineup) for r in rows]}
+
+
+@router.post("/api/tv/multiview/layouts")
+def multiview_layouts_save(
+    name: str = Form(""),
+    channels: str = Form(""),
+    focus: str = Form("0"),
+    featured: str = Form(""),
+    replace: str = Form(""),
+):
+    clean_name, err = _layout_name(name)
+    if err:
+        return err
+    vcns, err = _layout_channels(channels)
+    if err:
+        return err
+    focus_idx, err = _layout_tile_index(focus, len(vcns), True, "focused")
+    if err:
+        return err
+    feat_idx, err = _layout_tile_index(featured, len(vcns), False, "featured")
+    if err:
+        return err
+
+    overwrite = replace.strip().lower() in ("1", "true", "yes")
+    now = int(time.time())
+    encoded = json.dumps(vcns)
+    with db.tx() as c:
+        existing = c.execute(
+            "SELECT id, created_at FROM multiview_layouts WHERE name = ?",
+            (clean_name,),
+        ).fetchone()
+        if existing:
+            if not overwrite:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "exists": True,
+                        "error": f'A layout named "{clean_name}" exists.',
+                    },
+                    status_code=409,
+                )
+            c.execute(
+                "UPDATE multiview_layouts "
+                "SET name = ?, channels = ?, focus = ?, featured = ?, updated_at = ? "
+                "WHERE id = ?",
+                (clean_name, encoded, focus_idx, feat_idx, now, existing["id"]),
+            )
+            row_id = existing["id"]
+        else:
+            count = c.execute("SELECT COUNT(*) FROM multiview_layouts").fetchone()[0]
+            if count >= _MAX_LAYOUTS:
+                return JSONResponse(
+                    {"ok": False, "error": "Delete one first"},
+                    status_code=400,
+                )
+            row_id = c.execute(
+                "INSERT INTO multiview_layouts "
+                "(name, channels, focus, featured, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (clean_name, encoded, focus_idx, feat_idx, now, now),
+            ).lastrowid
+        row = c.execute("SELECT * FROM multiview_layouts WHERE id = ?", (row_id,)).fetchone()
+    return {"ok": True, "layout": _layout_json(row)}
+
+
+@router.post("/api/tv/multiview/layouts/{layout_id}/rename")
+def multiview_layouts_rename(layout_id: int, name: str = Form("")):
+    clean_name, err = _layout_name(name)
+    if err:
+        return err
+    now = int(time.time())
+    with db.tx() as c:
+        row = c.execute(
+            "SELECT * FROM multiview_layouts WHERE id = ?", (layout_id,)
+        ).fetchone()
+        if not row:
+            return JSONResponse(
+                {"ok": False, "error": "That layout is gone."},
+                status_code=404,
+            )
+        other = c.execute(
+            "SELECT id FROM multiview_layouts WHERE name = ? AND id != ?",
+            (clean_name, layout_id),
+        ).fetchone()
+        if other:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "exists": True,
+                    "error": f'A layout named "{clean_name}" exists.',
+                },
+                status_code=409,
+            )
+        c.execute(
+            "UPDATE multiview_layouts SET name = ?, updated_at = ? WHERE id = ?",
+            (clean_name, now, layout_id),
+        )
+        updated = c.execute(
+            "SELECT * FROM multiview_layouts WHERE id = ?", (layout_id,)
+        ).fetchone()
+    return {"ok": True, "layout": _layout_json(updated)}
+
+
+@router.post("/api/tv/multiview/layouts/{layout_id}/delete")
+def multiview_layouts_delete(layout_id: int):
+    with db.tx() as c:
+        cur = c.execute("DELETE FROM multiview_layouts WHERE id = ?", (layout_id,))
+        if cur.rowcount == 0:
+            return JSONResponse(
+                {"ok": False, "error": "That layout is gone."},
+                status_code=404,
+            )
+    return {"ok": True}
+
+
 @router.get("/api/tv/program")
 def tv_program(request: Request, airing_id: str):
     """One broadcast, for the panel a television opens on it."""

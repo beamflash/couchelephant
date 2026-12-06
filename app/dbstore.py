@@ -86,6 +86,12 @@ STORES = {
         "cols": ("vcn", "added_at"),
         "label": "Favorite channels",
     },
+    "multiview_layouts": {
+        # Named multiview sessions shared across the household.
+        "table": "multiview_layouts", "key": ("name",), "pk": ("name",), "db": "main",
+        "cols": ("name", "channels", "focus", "featured", "created_at", "updated_at"),
+        "label": "Multiview layouts",
+    },
     "destinations": {
         # `uid`, not `id` and not `name`. See rule 2. A person may well have two
         # destinations both called "Discord".

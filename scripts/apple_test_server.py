@@ -756,6 +756,9 @@ def main():
             if b["address"] == spare_url:
                 tunerbox.remove(b["id"])
         db.set_setting("live_copies_max", "0")
+        with db.tx() as c:
+            c.execute("DELETE FROM multiview_layouts")
+        web.app.state.old_server = False
         # The box frees a tuner when its reader hangs up; wait for all 4.
         for _ in range(50):
             if len(multi.live) == 0 and _free() == 4:
@@ -811,6 +814,7 @@ def main():
         for b in tunerbox.rows():
             tunerbox.set_enabled(b["id"], b["address"] != mv_url)
         db.set_setting("live_copies_max", "0")
+        web.app.state.old_server = False
         return {"ok": True}
 
     def _free():
@@ -869,6 +873,53 @@ def main():
         """Test only: the most live copies the server makes at once."""
         db.set_setting("live_copies_max", str(n))
         return {"ok": True}
+
+    from fastapi import Form
+    from starlette.responses import JSONResponse
+
+    @web.app.middleware("http")
+    async def _old_server_gate(request, call_next):
+        if getattr(web.app.state, "old_server", False):
+            path = request.scope.get("path", "")
+            if (
+                path == "/api/tv/multiview/layouts"
+                or path.startswith("/api/tv/multiview/layouts/")
+                or (path.startswith("/api/tv/live/") and path.endswith("/record"))
+            ):
+                return JSONResponse({"detail": "Not Found"}, status_code=404)
+        return await call_next(request)
+
+    @web.app.post("/test/oldserver")
+    def _old_server(on: int = 1):
+        """Test only: simulate an older server without layouts or live record."""
+        web.app.state.old_server = bool(on)
+        return {"ok": True, "on": web.app.state.old_server}
+
+    @web.app.post("/test/layouts")
+    def _seed_layout(
+        name: str = Form(...),
+        channels: str = Form(...),
+        focus: int = Form(0),
+        featured: str = Form(""),
+    ):
+        """Test only: seed a saved multiview layout directly."""
+        now = int(time.time())
+        feat = int(featured) if featured.strip() not in ("", "null", "none") else None
+        clean = name.strip()
+        with db.tx() as c:
+            c.execute(
+                "INSERT INTO multiview_layouts "
+                "(name, channels, focus, featured, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(name) DO UPDATE SET channels=excluded.channels, "
+                "focus=excluded.focus, featured=excluded.featured, "
+                "updated_at=excluded.updated_at",
+                (clean, channels, focus, feat, now, now),
+            )
+            row = c.execute(
+                "SELECT id FROM multiview_layouts WHERE name = ?", (clean,)
+            ).fetchone()
+        return {"ok": True, "id": row["id"]}
 
     threading.Thread(target=demo_world.ticking, daemon=True).start()
     if TEST_MODE1 and not NO_PLEX:

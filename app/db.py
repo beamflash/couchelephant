@@ -50,6 +50,17 @@ CREATE TABLE IF NOT EXISTS favorite_channels (
     added_at INTEGER
 );
 
+-- Named multiview layouts shared across the household.
+CREATE TABLE IF NOT EXISTS multiview_layouts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    channels    TEXT NOT NULL,
+    focus       INTEGER NOT NULL DEFAULT 0,
+    featured    INTEGER,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+
 -- One row per program. Sports games are episodes of a parent like
 -- "NFL Football", so grandparent_title is the league and title is the matchup.
 CREATE TABLE IF NOT EXISTS programs (
