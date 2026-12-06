@@ -78,3 +78,7 @@ Features:
   (never lower bytes on a live row that had media).
 - **Owner to check on the TV:** the multiview add-row strip makes 2x2 and 3x3
   tiles a little smaller; swipe speed on the real Siri Remote.
+- **Short guide notice.** Lux guide data ran out because Dispatcharr's Lux EPG
+  source had no refresh job (2026-12-06; job recreated). CouchElephant should
+  raise a notice when a guide source's data ends within 12 hours of now, so a
+  stalled upstream shows up before the guide goes blank.
