@@ -529,10 +529,11 @@ def test_live_start_early_off_waits_for_the_full_buffer_with_no_limit():
                                now=5000) is False
 
 
-def _fake_job(monkeypatch, rec, bytes_=0, error=None):
+def _fake_job(monkeypatch, rec, bytes_=0, error=None, started_at=1000, had_media=False):
     stopped = []
     cap = SimpleNamespace(bytes=bytes_, error=error, box_id=None)
     job = SimpleNamespace(source=None, capture=cap, capturing=True,
+                          started_at=started_at, had_media=had_media,
                           stop=lambda: stopped.append(rec["id"]))
     monkeypatch.setitem(recorder._jobs, rec["id"], job)
     return stopped
@@ -615,3 +616,45 @@ def test_the_recorder_form_saves_the_live_start_settings(client):
                                             "live_start_max_wait": "25"})
     assert db.get_setting("live_start_early") == "0"
     assert db.get_setting("live_start_max_wait") == "25"
+
+
+def test_after_a_restart_the_minute_counts_from_the_new_capture(monkeypatch, client):
+    rec = _live_row(30, started=1000)                  # an old row
+    stopped = _fake_job(monkeypatch, rec, 0, None, started_at=5000)   # a fresh capture
+    recorder._fail_silent_live(5059)
+    assert recorder.get(rec["id"])["state"] != "failed" and stopped == []
+    recorder._fail_silent_live(5060)
+    assert recorder.get(rec["id"])["state"] == "failed"
+
+
+def test_a_session_that_had_media_is_never_failed_after_a_restart(monkeypatch, client):
+    rec = _live_row(30)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET bytes = 123456 WHERE id = ?", (rec["id"],))
+    # A new Job reads that the session had media; the new capture has none yet.
+    job = recorder.Job(recorder.get(rec["id"]))
+    assert job.had_media is True
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET bytes = 0 WHERE id = ?", (rec["id"],))
+    job.capture = SimpleNamespace(bytes=0, error=None, box_id=None)
+    job.started_at = 1000
+    monkeypatch.setitem(recorder._jobs, rec["id"], job)
+    recorder._fail_silent_live(1000 + 3600)
+    assert recorder.get(rec["id"])["state"] != "failed"
+    recorder._jobs.pop(rec["id"], None)
+
+
+def test_a_new_session_with_no_media_for_a_minute_fails(monkeypatch, client):
+    rec = _live_row(30)
+    stopped = _fake_job(monkeypatch, rec, 0, "No signal", started_at=1000)
+    recorder._fail_silent_live(1060)
+    assert recorder.get(rec["id"])["state"] == "failed" and stopped == [rec["id"]]
+
+
+def test_a_failed_live_row_is_not_a_live_copy(client):
+    rec = _live_row(30)
+    assert recorder._live_copies() >= 1
+    before = recorder._live_copies()
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'failed' WHERE id = ?", (rec["id"],))
+    assert recorder._live_copies() == before - 1

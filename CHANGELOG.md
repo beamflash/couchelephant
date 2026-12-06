@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Live TV waits for the buffer.** Two new server settings: "Start playback
+  before the buffer is full" (on by default) and "Longest wait before starting
+  anyway" (10 seconds by default, 1 to 120). With the first off, live TV waits
+  for the whole buffer, however long. A source with a buffer under 8 seconds
+  used to start after that many seconds and now waits up to the longest wait
+  (10 by default). A channel that sends nothing for a minute now reports the
+  failure on every app instead of spinning.
+
 ## 1.5.59 - 2026-12-04
 
 ### Added

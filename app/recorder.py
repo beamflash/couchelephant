@@ -1367,6 +1367,10 @@ class Job:
         self.quick = True           # a quick start has not failed on it
         self.remux = True
         self.started = time.monotonic()
+        # When this capture began (not the row: after a restart the row is
+        # old), and whether the session has ever had media, before this Job.
+        self.started_at = time.time()
+        self.had_media = bool(rec["bytes"]) or view_info(rec["uid"])["segments"] > 0
 
     def start_capture(self, picker):
         self.capture = Capture(picker, broadcast_path(self.uid), self.id)
@@ -1674,7 +1678,7 @@ def live_feeds() -> int | None:
 
 def _live_copies() -> int:
     """Live sessions making a copy of their own now (a kept holder makes none)."""
-    rows = db.query("SELECT id FROM recordings WHERE kind = 'live'")
+    rows = db.query("SELECT id FROM recordings WHERE kind = 'live' AND state != 'failed'")
     return sum(1 for r in rows if r["id"] not in _kept)
 
 
@@ -2034,10 +2038,12 @@ def _fail_silent_live(now):
         if (not rec or rec["kind"] != "live" or rec["state"] == "failed"
                 or job.source is not None or not job.capture):
             continue
-        if now - (rec["created_at"] or now) < LIVE_START_FAIL_SECONDS:
-            continue
         if job.capture.bytes or (rec["bytes"] or 0) or view_info(rec["uid"])["segments"]:
-            continue                # media came: slow, not failed
+            job.had_media = True
+        if job.had_media:
+            continue                # media came, now or before a restart: slow, not failed
+        if now - job.started_at < LIVE_START_FAIL_SECONDS:
+            continue
         why = job.capture.error or "The channel sent nothing. Try again in a moment."
         for row in [rec, *_followers(rec_id)]:
             _set(row["id"], state="failed", ended_at=now, error=why)
