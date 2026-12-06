@@ -36,22 +36,7 @@ channels from N up.
 
 ## Apple TV test notes (owner, 2026-12-05)
 
-Bugs:
-
-- **Multiview options missing from the first player overlay.** On the first
-  channel, the overlay shows no multiview options. They show only after the
-  overlay times out and the owner presses up.
-- **Cursor does not show on "Add a channel".** In a layout where "Add a
-  channel" fills a tile (4 tiles: 3 streams + Add), moving right or down onto
-  it plays the click sound, but the focus ring stays on the old tile. Select
-  still works there, so focus moves but the ring does not draw.
-- **Guide hold-down loops from a program cell.** Holding down with focus on a
-  program loops over a few rows and stops near the start. Holding down from
-  the channel column scrolls far down as expected. Owner video IMG_6695.mov
-  (2026-12-05): this is the guide over the player (HBO Signature playing).
-  Focus starts on 4.1 (Arizona vs St. John's). The hold runs down to about
-  21.x, jumps back up to 9.x and 10.x, runs down again, and repeats for about
-  12 seconds. It stops on 21.1 (The Expendables).
+Bugs: fixed in 1.5.60.
 
 Features:
 
@@ -76,3 +61,20 @@ Features:
   follows the user's normal subtitle choice.
 - **Search Filters**: a search box in the Filters panel that narrows the
   filter list as the user types.
+
+## Found during 1.5.60 (2026-12-06)
+
+- **Test server cursor rows lose listings.** `scripts/apple_test_server.py`
+  `_cursor_rows` adds rows 50.1 to 53.1 only to whole-guide requests, so a
+  time-chunk trim drops their listings for good.
+- **Live sessions listed after leaving multiview.** Sessions stay in the list
+  5 to 10 s after leaving multiview (flaky MultiviewTVTests
+  `testLeavingWhileATileIsStillTuningLeavesNoSession`); suspect failed live
+  rows kept in the session list. Same on the pre-1.5.60 Apple build.
+- **iPad tests failing since 1.5.59:** 3 MultiviewTests long-press tests ("Add
+  to multiview" never appears) and `PhoneTests.testASearchThatFailsSaysSoAndTheNextOneWorks`.
+- **Calendar test crosses midnight UTC:** `testTheScheduleCalendarOpensARecordingWithTheRemote`.
+- **Second restart before reconnect** can fail a live session that had media
+  (never lower bytes on a live row that had media).
+- **Owner to check on the TV:** the multiview add-row strip makes 2x2 and 3x3
+  tiles a little smaller; swipe speed on the real Siri Remote.

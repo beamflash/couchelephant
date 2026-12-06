@@ -2,6 +2,22 @@
 
 ## 1.5.60 - 2026-12-05
 
+### Apple apps (TestFlight TV 43, iPhone/iPad 33)
+
+- **Apple TV guide hold fixed for good.** The guide now owns one cursor and
+  draws focus itself, so holding Down (or Up, Left, Right) from any program
+  moves one way only, in the main guide, the guide over live TV and the
+  multiview picker, at any guide size. Up from the first row leaves to the
+  bar above; jumps, Quick-Jump and the Day bar move the same cursor.
+- **Multiview on the first player bar.** The Apple TV player bar offers
+  Multiview from the first time it shows, on live TV and on recordings still
+  in progress.
+- **Multiview focus ring on Add a channel.** The ring now follows the remote
+  onto the Add tile and the add row; the add row has its own strip below the
+  tiles.
+- **Long live waits.** The apps keep waiting while the server fills the live
+  buffer and stop at once when the server reports a failed channel.
+
 ### Changed
 
 - **Live TV waits for the buffer.** Two new server settings: "Start playback
