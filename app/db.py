@@ -655,6 +655,10 @@ DEFAULTS = {
     # How long live TV may stay paused. The tuner is held that long for a player
     # that has gone quiet, and a player paused that long carries on playing.
     "live_pause_minutes": "30",
+    # Live TV starts playing when its buffer is saved, or, with the early start
+    # on, after this many seconds, whichever comes first. Off: only the buffer.
+    "live_start_early": "1",
+    "live_start_max_wait": "10",
     # The most live copies the server makes at once (0: no limit).
     "live_copies_max": "0",
     # Ad breaks found by comskip, for a Skip button in CouchElephant's own

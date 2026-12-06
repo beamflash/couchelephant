@@ -579,13 +579,28 @@
   }
 
   // A recording whose copy was tidied away is made again when it is asked
-  // for, and a channel takes a few seconds to tune. Both are waited for here.
+  // for, and a channel takes a few seconds to tune, or longer when the server
+  // is set to wait for the whole live buffer. The wait lasts as long as the
+  // server reports the session healthy: it ends when the video can play, when
+  // the session failed or is gone, or when the player is closed. The count is
+  // only a ceiling (10 minutes) for a server that never answers.
+  var WAIT_TRIES = 400;
   function whenPlayable(id, at, tries) {
+    if (el.hidden) return;                  // closed while waiting
+    function again() { setTimeout(function () { whenPlayable(id, at, tries - 1); }, 1500); }
     fetch('/api/tv/recordings/' + id).then(CE.readJson).then(function (d) {
+      if (el.hidden) return;
       if (!d.ok) { say(d.error); return; }
+      if (d.recording.state === 'failed') {
+        say(d.recording.error || 'The video did not start. Try again in a moment.');
+        return;
+      }
       if (d.recording.playable && d.recording.seconds > 0) { open(d.recording, at); return; }
       if (tries <= 0) { say('The video did not start. Try again in a moment.'); return; }
-      setTimeout(function () { whenPlayable(id, at, tries - 1); }, 1500);
+      again();
+    }, function () {
+      if (tries <= 0) { say('The video did not start. Try again in a moment.'); return; }
+      again();
     });
   }
 
@@ -594,7 +609,7 @@
     play: function (r, at) {
       if (r.seconds > 0) { open(r, at); return; }
       wait(r.title, 'Getting the video ready...');
-      whenPlayable(r.id, at, 40);
+      whenPlayable(r.id, at, WAIT_TRIES);
     },
     /* Watch a channel live. Live TV already playing gives its tuner back
        first, the way a television changes channel. */
@@ -607,7 +622,7 @@
         .then(CE.readJson).then(function (d) {
           if (!d.ok) { say(d.error); return; }
           now = d.recording;       // so Close gives the tuner back even now
-          whenPlayable(d.recording.id, 'live', 40);
+          whenPlayable(d.recording.id, 'live', WAIT_TRIES);
         });
     },
     isOpen: function () { return !!el && !el.hidden; },

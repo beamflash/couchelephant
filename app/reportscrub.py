@@ -21,7 +21,7 @@ SETTINGS_ALLOW = (
     "timezone", "preferred_language", "sync_minutes", "dry_run", "epg_provider",
     "sports_section", "shows_section", "movies_section",
     "recorder_default", "recorder_encoder", "recorder_lead_minutes",
-    "live_pause_minutes", "live_copies_max", "adskip_live", "adskip_final", "sports_overtime",
+    "live_pause_minutes", "live_start_early", "live_start_max_wait", "live_copies_max", "adskip_live", "adskip_final", "sports_overtime",
     "overtime_cap_minutes", "recorder_trail_minutes",
     "recorder_shows_folder", "recorder_shows_section",
     "recorder_movies_folder", "recorder_movies_section", "recorder_keep_days",

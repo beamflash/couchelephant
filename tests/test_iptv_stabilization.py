@@ -192,12 +192,13 @@ def test_live_buffer_seconds_and_live_ready(monkeypatch):
     assert recorder.live_ready(rec, {"segments": 0, "seconds": 0.0, "complete": False}, now=1020) is False
     assert recorder.live_ready(rec, {"segments": 1, "seconds": 2.0, "complete": True}, now=1003) is True
     assert recorder.live_ready(dvr, {"segments": 1, "seconds": 1.0, "complete": False}, now=1003) is True
-    # Buffer = 12, seconds = 4.0, elapsed = 5.0 (< min(12, 8)=8) -> not ready yet.
+    # Buffer = 12, seconds = 4.0, elapsed = 5.0 (under the 10 s longest wait) -> not ready yet.
     assert recorder.live_ready(rec, {"segments": 2, "seconds": 4.0, "complete": False}, now=1007) is False
     # Buffer reached via seconds >= 12.
     assert recorder.live_ready(rec, {"segments": 3, "seconds": 12.0, "complete": False}, now=1007) is True
-    # Safety cap reached: elapsed >= min(12, 8) = 8s.
-    assert recorder.live_ready(rec, {"segments": 1, "seconds": 1.0, "complete": False}, now=1010) is True
+    # Longest wait reached: elapsed >= 10 s, and 8 s is no longer enough.
+    assert recorder.live_ready(rec, {"segments": 1, "seconds": 1.0, "complete": False}, now=1010) is False
+    assert recorder.live_ready(rec, {"segments": 1, "seconds": 1.0, "complete": False}, now=1012) is True
 
 
 def test_tv_playlist_ext_x_start_and_playable(client, tuner):
@@ -472,3 +473,90 @@ def test_http_non_ts_falls_back_to_capture_ffmpeg(tmp_path, monkeypatch):
         assert cap.box_id == 2
     finally:
         srv.shutdown()
+
+
+# ---------- 2b. Live start waits for the buffer (1.5.60) ----------
+
+_rows_made = [0]
+
+
+def _live_row(buf, started=1000):
+    _rows_made[0] += 1
+    n = _rows_made[0]
+    b_id = tunerbox.add_typed(f"http://192.0.2.{100 + n}", live_buffer_seconds=buf)
+    with db.tx() as c:
+        rid = c.execute(
+            "INSERT INTO recordings (uid, kind, state, title, channel_vcn, tuner_box, "
+            "created_at, started_at) VALUES (?, 'live', 'recording', 'Live', '5.1', ?, ?, ?)",
+            (f"{n:02x}" * 16, str(b_id), started, started)).lastrowid
+    return recorder.get(rid)
+
+
+def _view(seconds):
+    return {"segments": 2, "seconds": seconds, "complete": False}
+
+
+def test_live_start_settings_default_on_with_ten_seconds():
+    assert db.get_setting("live_start_early") == "1"
+    assert db.get_setting("live_start_max_wait") == "10"
+
+
+def test_live_start_early_on_buffer_first_then_max_wait_then_zero_buffer():
+    rec = _live_row(20)
+    db.set_setting("live_start_max_wait", "15")
+    assert recorder.live_ready(rec, _view(20.0), now=1001) is True
+    # Not the old fixed 8 seconds any more.
+    assert recorder.live_ready(rec, _view(4.0), now=1009) is False
+    assert recorder.live_ready(rec, _view(4.0), now=1014) is False
+    assert recorder.live_ready(rec, _view(4.0), now=1015) is True
+    # The longest wait is not cut short by a small buffer.
+    small = _live_row(5)
+    assert recorder.live_ready(small, _view(1.0), now=1012) is False
+    zero = _live_row(0)
+    assert recorder.live_ready(zero, _view(1.0), now=1000) is True
+
+
+def test_live_start_early_off_waits_for_the_full_buffer_with_no_limit():
+    rec = _live_row(30)
+    db.set_setting("live_start_early", "0")
+    assert recorder.live_ready(rec, _view(8.0), now=1011) is False
+    assert recorder.live_ready(rec, _view(8.0), now=1000 + 61) is False
+    assert recorder.live_ready(rec, _view(29.0), now=1000 + 3600) is False
+    assert recorder.live_ready(rec, _view(30.0), now=1001) is True
+    # Nothing to wait for with no buffer, and no segment yet is never ready.
+    assert recorder.live_ready(_live_row(0), _view(1.0), now=1001) is True
+    assert recorder.live_ready(rec, {"segments": 0, "seconds": 0.0, "complete": False},
+                               now=5000) is False
+
+
+def test_live_start_early_off_a_failed_capture_ends_the_wait():
+    rec = _live_row(30)
+    db.set_setting("live_start_early", "0")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'failed', error = 'No signal' WHERE id = ?",
+                  (rec["id"],))
+    failed = recorder.get(rec["id"])
+    # The wait is over: the session reports failed with its error, and a
+    # capture that closed its copy is ready to play what there is.
+    assert failed["state"] == "failed" and failed["error"] == "No signal"
+    assert recorder.live_ready(failed, {"segments": 2, "seconds": 3.0, "complete": True},
+                               now=1002) is True
+
+
+def test_live_start_max_wait_stays_between_1_and_120(client):
+    from app.routes.settings import apply
+    for said, kept in (("0", "1"), ("10", "10"), ("500", "120")):
+        apply({"live_start_max_wait": said})
+        assert db.get_setting("live_start_max_wait") == kept
+    assert apply({"live_start_max_wait": "soon"}) == ["live_start_max_wait"]
+    apply({"live_start_early": "0"})
+    assert db.get_setting("live_start_early") == "0"
+    apply({"live_start_early": "1"})
+    assert db.get_setting("live_start_early") == "1"
+
+
+def test_the_recorder_form_saves_the_live_start_settings(client):
+    client.post("/settings/recorder", data={"live_start_early": "0",
+                                            "live_start_max_wait": "25"})
+    assert db.get_setting("live_start_early") == "0"
+    assert db.get_setting("live_start_max_wait") == "25"

@@ -143,8 +143,22 @@ def live_buffer_seconds(rec) -> int:
     return tunerbox.live_buffer_for(box_id, str(vcn))
 
 
+def live_start_wait() -> float | None:
+    """Seconds after which live TV starts without a full buffer, or None when
+    it waits for the buffer however long that takes (the early start is off)."""
+    if db.get_setting("live_start_early") == "0":
+        return None
+    try:
+        return float(max(1, min(120, int(db.get_setting("live_start_max_wait") or 10))))
+    except ValueError:
+        return 10.0
+
+
 def live_ready(rec, view: dict, now: float | None = None) -> bool:
-    """True when the viewing copy has enough cushion (or hit the safety cap)."""
+    """True when the viewing copy holds the whole live buffer, or, with the
+    early start on, once the longest wait has passed. With it off there is no
+    time limit; a capture that fails or ends is reported by the session's own
+    state, and a closed copy is ready at once."""
     if view["segments"] <= 0:
         return False
     if view["complete"] or not rec or rec["kind"] != "live":
@@ -152,6 +166,9 @@ def live_ready(rec, view: dict, now: float | None = None) -> bool:
     buf = live_buffer_seconds(rec)
     if buf <= 0 or view["seconds"] >= buf:
         return True
+    wait = live_start_wait()
+    if wait is None:
+        return False
     if now is None:
         now = time.time()
     keys = rec.keys()
@@ -159,7 +176,7 @@ def live_ready(rec, view: dict, now: float | None = None) -> bool:
         rec["created_at"] if "created_at" in keys else None)
     if not started:
         return False
-    return (now - float(started)) >= min(buf, 8)
+    return (now - float(started)) >= wait
 
 
 # ---------- the encoder ----------

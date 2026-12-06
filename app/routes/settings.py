@@ -113,6 +113,7 @@ NUMBERS = {
     "recorder_trail_minutes": (0, 240),
     "recorder_keep_days": (0, 240),
     "live_pause_minutes": (5, 240),
+    "live_start_max_wait": (1, 120),
     "live_copies_max": (0, 9),
     "overtime_cap_minutes": (0, 360),
     "oneoff_keep_days": (1, 365),
@@ -125,7 +126,7 @@ NUMBERS = {
 KEYS = ("plex_url", "plex_token", "timezone", "preferred_language", "dry_run",
         "recorder_shows_folder", "recorder_movies_folder",
         "recorder_shows_section", "recorder_movies_section",
-        "sportsdb_key", "adskip_live", "adskip_final", "sports_overtime", "recorder_paused", "announce",
+        "sportsdb_key", "live_start_early", "adskip_live", "adskip_final", "sports_overtime", "recorder_paused", "announce",
         "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex", "plexrec_scan_finished",
         *CHOICES, *NUMBERS)
 
@@ -157,7 +158,7 @@ def apply(values: dict) -> list[str]:
                 refused.append(key)
                 continue
         elif key in ("dry_run", "adskip_live", "adskip_final", "sports_overtime",
-                     "recorder_paused", "announce",
+                     "recorder_paused", "announce", "live_start_early",
                      "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex",
                      "plexrec_scan_finished"):
             value = "1" if value in ("1", "true", "on") else "0"
@@ -240,6 +241,8 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str = Form("a
                       recorder_movies_section: str | None = Form(None),
                       recorder_keep_days: str | None = Form(None),
                       live_pause_minutes: str = Form("30"),
+                      live_start_early: str | None = Form(None),
+                      live_start_max_wait: str | None = Form(None),
                       live_copies_max: str | None = Form(None),
                       adskip_live: str = Form("0"), adskip_final: str = Form("0"),
                       sports_overtime: str = Form("0"),
@@ -262,6 +265,8 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str = Form("a
                recorder_movies_section=recorder_movies_section,
                recorder_keep_days=recorder_keep_days,
                live_pause_minutes=live_pause_minutes,
+               live_start_early=live_start_early,
+               live_start_max_wait=live_start_max_wait,
                live_copies_max=live_copies_max,
                adskip_live=adskip_live, adskip_final=adskip_final,
                sports_overtime=sports_overtime,

@@ -644,6 +644,15 @@ window.wireSettings = function (root) {
       .then(function () { if (btn) { btn.disabled = false; btn.textContent = old; } });
   }
 
+  // The longest wait only means something while the early start is on.
+  (function () {
+    var on = root.querySelector('#livestartearly'), row = root.querySelector('#livestartwaitrow');
+    if (!on || !row) return;
+    function show() { row.style.display = on.checked ? '' : 'none'; }
+    on.addEventListener('change', show);
+    show();
+  })();
+
   root.querySelectorAll('form.setform').forEach(function (f) {
     f.addEventListener('submit', function (e) {
       e.preventDefault();

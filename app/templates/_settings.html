@@ -502,6 +502,23 @@
               playing. The tuner is held that long for a paused television, so you come
               back to where you stopped. A recording that needs the tuner still takes it.</span>
           </div>
+          <div class="field" id="livestartbox" data-find="live tv start early buffer wait seconds playback">
+            <label class="row">
+              <input type="hidden" name="live_start_early" value="0">
+              <input type="checkbox" id="livestartearly" name="live_start_early" value="1"
+                     {{ 'checked' if settings.live_start_early != '0' }}>
+              <span>Start playback before the buffer is full</span>
+            </label>
+            <label class="row" id="livestartwaitrow" for="livestartwait">
+              <span>Longest wait before starting anyway</span>
+              <input id="livestartwait" name="live_start_max_wait" type="number" min="1" max="120"
+                     value="{{ settings.live_start_max_wait or 10 }}" style="width:76px">
+              <span>seconds</span>
+            </label>
+            <span class="help">Live TV waits for the buffer set on each source. With this on, it
+              starts after the longest wait even if the buffer is not full yet, so a source that
+              sends in bursts may stall. With it off, it keeps waiting for the full buffer.</span>
+          </div>
           <div class="field" data-find="multiview live channels at once copies limit">
             <label for="reccopies">Most live channels at once (0 for no limit)</label>
             <label class="row">
