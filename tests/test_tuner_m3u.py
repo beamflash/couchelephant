@@ -189,15 +189,32 @@ def _pw_playlist(max_streams=1, vcn="2001"):
 
 def test_a_due_recording_takes_a_full_playlist_from_a_live_session(streams, monkeypatch):
     pid = _pw_playlist(max_streams=1)
+    with db.tx() as c:
+        c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, url, number, "
+                  "vcn, enabled) VALUES (?, 'k2', 'Game Two', ?, '2002', '2002', 1)",
+                  (pid, PW_URL))
+    monkeypatch.setattr(recorder.httpx, "stream", lambda *a, **k: _Stream(200))
+    live_id = recorder.start_live("2001")
+    _until(lambda: tuner._held_on(_box(pid)["id"]))
+    assert tuner.free() == 0
+    rec_id = recorder.book(_airing("a1", "g1", "2002", int(time.time()) - 60))
+    recorder.tick()
+    _until(lambda: recorder.get(live_id) is None)
+    assert recorder.get(rec_id)["error"] != "Every tuner is in use."
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+
+
+def test_a_due_recording_on_same_playlist_channel_shares_the_live_stream(streams, monkeypatch):
+    pid = _pw_playlist(max_streams=1)
     monkeypatch.setattr(recorder.httpx, "stream", lambda *a, **k: _Stream(200))
     live_id = recorder.start_live("2001")
     _until(lambda: tuner._held_on(_box(pid)["id"]))
     assert tuner.free() == 0
     rec_id = recorder.book(_airing("a1", "g1", "2001", int(time.time()) - 60))
     recorder.tick()
-    _until(lambda: recorder.get(live_id) is None)
-    assert recorder.get(rec_id)["error"] != "Every tuner is in use."
     _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    assert recorder.get(live_id) is not None
+    assert len(_Stream.opened) == 1
 
 
 def test_two_starts_on_one_stream_connect_once(streams, monkeypatch, tmp_path):
