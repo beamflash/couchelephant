@@ -880,6 +880,74 @@ def main():
         _iptv_groups_off()
         return {"ok": True}
 
+    def _ending_soon_off():
+        saved = getattr(web.app.state, "ending_soon_saved", None)
+        with db.tx() as c:
+            c.execute("DELETE FROM airings WHERE id = 'test-ending-soon'")
+            c.execute("DELETE FROM programs WHERE guid = 'test-ending-soon-prog'")
+            if saved:
+                for row_id, b, e in saved:
+                    c.execute(
+                        "UPDATE airings SET begins_at = ?, ends_at = ? WHERE id = ?",
+                        (b, e, row_id),
+                    )
+        web.app.state.ending_soon_saved = None
+
+    @web.app.post("/test/ending_soon")
+    def _ending_soon(vcn: str = "2.1", seconds: int = 30):
+        """Test only: seed a live airing on vcn that ends in `seconds` so tests
+        can wait past ends_at while it remains in the loaded guide window."""
+        _ending_soon_off()
+        now = int(time.time())
+        span = max(5, min(int(seconds), 120))
+        begins_at = now - 1800
+        ends_at = now + span
+        with db.tx() as c:
+            ch = c.execute(
+                "SELECT call_sign, title FROM channels WHERE vcn = ?",
+                (vcn,),
+            ).fetchone()
+            if not ch:
+                return JSONResponse({"ok": False, "error": f"Unknown channel {vcn}"}, status_code=404)
+            overlap = c.execute(
+                "SELECT id, begins_at, ends_at FROM airings "
+                "WHERE channel_vcn = ? AND ends_at > ? AND begins_at < ?",
+                (vcn, begins_at, ends_at),
+            ).fetchall()
+            saved = [(r["id"], r["begins_at"], r["ends_at"]) for r in overlap]
+            for r in overlap:
+                if r["ends_at"] > ends_at:
+                    c.execute(
+                        "UPDATE airings SET begins_at = ? WHERE id = ?",
+                        (ends_at, r["id"]),
+                    )
+                else:
+                    c.execute(
+                        "UPDATE airings SET begins_at = ?, ends_at = ? WHERE id = ?",
+                        (r["begins_at"] + 30 * 86400, r["ends_at"] + 30 * 86400, r["id"]),
+                    )
+            c.execute(
+                "INSERT OR REPLACE INTO programs (guid, title, type, updated_at) "
+                "VALUES ('test-ending-soon-prog', 'Ending Soon Show', 'episode', ?)",
+                (now,),
+            )
+            c.execute(
+                "INSERT INTO airings "
+                "(id, program_guid, channel_vcn, channel_call_sign, channel_title, "
+                "begins_at, ends_at, premiere, drm, genre_mask, updated_at) "
+                "VALUES ('test-ending-soon', 'test-ending-soon-prog', ?, ?, ?, ?, ?, 0, 0, 0, ?)",
+                (vcn, ch["call_sign"], ch["title"], begins_at, ends_at, now),
+            )
+        web.app.state.ending_soon_saved = saved
+        return {"ok": True, "airing_id": "test-ending-soon", "vcn": vcn,
+                "begins_at": begins_at, "ends_at": ends_at}
+
+    @web.app.post("/test/ending_soon/off")
+    def _ending_soon_off_route():
+        """Test only: remove the ending-soon airing and restore original airings."""
+        _ending_soon_off()
+        return {"ok": True}
+
     @web.app.post("/test/multiview/restore")
     def _mv_restore():
         """Test only: the house as it was for the other suites."""
@@ -890,6 +958,7 @@ def main():
         db.set_setting("live_copies_max", "0")
         web.app.state.old_server = False
         _iptv_groups_off()
+        _ending_soon_off()
         return {"ok": True}
 
     def _free():
