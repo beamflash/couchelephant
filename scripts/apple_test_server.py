@@ -725,6 +725,7 @@ def main():
     mv_url, _, multi = fake_tuner.start_box(device_id="FAKE0004", state=fake_tuner.State(),
                                             total=4, name="Multiview box")
     made_now: list[int] = []
+    startup_rec_ids: set[int] = set()
 
     def _mv_box():
         return next((b for b in tunerbox.rows() if b["address"] == mv_url), None)
@@ -740,6 +741,10 @@ def main():
         for rec_id in made_now:
             recorder.cancel(rec_id)
         made_now.clear()
+        for rec in db.query("SELECT id FROM recordings WHERE kind = 'recording' "
+                            "AND state IN ('scheduled', 'recording')"):
+            if rec["id"] not in startup_rec_ids:
+                recorder.cancel(rec["id"])
 
     @web.app.post("/test/multiview/reset")
     def _mv_reset():
@@ -760,6 +765,7 @@ def main():
             c.execute("DELETE FROM multiview_layouts")
         web.app.state.old_server = False
         _iptv_groups_off()
+        _no_guide_off()
         # The box frees a tuner when its reader hangs up; wait for all 4.
         for _ in range(50):
             if len(multi.live) == 0 and _free() == 4:
@@ -948,6 +954,43 @@ def main():
         _ending_soon_off()
         return {"ok": True}
 
+    def _no_guide_off():
+        saved = getattr(web.app.state, "no_guide_saved", None)
+        if saved:
+            with db.tx() as c:
+                for row_id, b, e in saved:
+                    c.execute(
+                        "UPDATE airings SET begins_at = ?, ends_at = ? WHERE id = ?",
+                        (b, e, row_id),
+                    )
+        web.app.state.no_guide_saved = None
+
+    @web.app.post("/test/no_guide")
+    def _no_guide(vcn: str = NO_GUIDE_VCN):
+        """Test only: temporarily move current airings on vcn out of now."""
+        _no_guide_off()
+        now = int(time.time())
+        with db.tx() as c:
+            rows = c.execute(
+                "SELECT id, begins_at, ends_at FROM airings "
+                "WHERE channel_vcn = ? AND begins_at <= ? AND ends_at > ?",
+                (vcn, now, now),
+            ).fetchall()
+            saved = [(r["id"], r["begins_at"], r["ends_at"]) for r in rows]
+            for r in rows:
+                c.execute(
+                    "UPDATE airings SET begins_at = ?, ends_at = ? WHERE id = ?",
+                    (r["begins_at"] + 30 * 86400, r["ends_at"] + 30 * 86400, r["id"]),
+                )
+        web.app.state.no_guide_saved = saved
+        return {"ok": True, "vcn": vcn, "moved": len(saved)}
+
+    @web.app.post("/test/no_guide/off")
+    def _no_guide_off_route():
+        """Test only: restore airings moved by /test/no_guide."""
+        _no_guide_off()
+        return {"ok": True}
+
     @web.app.post("/test/multiview/restore")
     def _mv_restore():
         """Test only: the house as it was for the other suites."""
@@ -959,6 +1002,7 @@ def main():
         web.app.state.old_server = False
         _iptv_groups_off()
         _ending_soon_off()
+        _no_guide_off()
         return {"ok": True}
 
     def _free():
@@ -1071,6 +1115,7 @@ def main():
     airing = None if (NO_PLEX or TEST_MODE1) else demo_world.longest_on_now()
     if airing:
         rec_id = recorder.book(airing, trail_minutes=0)
+        startup_rec_ids.add(rec_id)
         with db.tx() as c:
             c.execute("INSERT INTO ad_breaks (recording_id, start_s, end_s, final) "
                       "VALUES (?, ?, ?, 0)", (rec_id, *AD_BREAK))
