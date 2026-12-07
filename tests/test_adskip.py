@@ -161,3 +161,27 @@ def test_a_sports_intro_at_second_zero_is_not_offered_as_an_ad(tuner, comskip):
     _until(lambda: (adskip.tick() or recorder.get(rec["id"])["ads_final"] == 1))
     got = _client().get(f"/api/tv/recordings/{rec['id']}/breaks").json()
     assert got["breaks"] == [{"start": 720.72, "end": 961.06}]
+
+
+def _ini_values(text):
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+
+
+def test_the_detection_settings_are_the_benchmarked_ones():
+    """Scored against hand-checked breaks on a syndicated show (2-minute show
+    segments) and a network recording: fuzzy logic on (107 = 43 + 64), silence
+    off (+4 ended a break ten seconds into the show), min show segment kept at
+    250. Changing one means running that benchmark again."""
+    got = _ini_values(adskip._INI)
+    assert got["detect_method"] == "107"
+    assert got["min_show_segment_length"] == "250"
+    assert int(got["detect_method"]) & 64 and not int(got["detect_method"]) & 4
+    assert got["min_commercialbreak"] == "25" and got["max_commercialbreak"] == "600"
+    assert got["output_edl"] == "1"
+
+
+def test_the_live_settings_add_only_the_follow_the_file_keys():
+    live, final = _ini_values(adskip._LIVE_INI), _ini_values(adskip._INI)
+    assert live["live_tv"] == "1" and live["live_tv_retries"] == "45"
+    assert {k: v for k, v in live.items() if k not in ("live_tv", "live_tv_retries")} == final
+    assert adskip.LIVE_SETTLE_SECONDS == 60

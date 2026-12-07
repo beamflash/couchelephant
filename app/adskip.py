@@ -46,14 +46,20 @@ LIVE_RESTARTS = 5
 LIVE_START_BYTES = 2 * 1024 * 1024
 
 # The detection settings that matched Plex's own ad markers to a tenth of a
-# second on two recordings here (2026-11-17).
-_INI = """detect_method=43
+# second on two recordings here (2026-11-17). detect_method 107 is the old 43
+# plus fuzzy logic (+64): a syndicated show with 2-minute show segments lost
+# two of five breaks without it (2026-12-07). Silence (+4) was tried and left
+# out: it ended the first break ten seconds late, into the show. Scored
+# against hand-checked breaks; tests/test_adskip.py pins the result.
+DETECT_METHOD = 107
+MIN_SHOW_SEGMENT_LENGTH = 250
+_INI = f"""detect_method={DETECT_METHOD}
 verbose=0
 max_commercialbreak=600
 min_commercialbreak=25
 max_commercial_size=125
 min_commercial_size=4
-min_show_segment_length=250
+min_show_segment_length={MIN_SHOW_SEGMENT_LENGTH}
 disable_heuristics=4
 output_edl=1
 output_default=0
