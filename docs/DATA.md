@@ -201,6 +201,7 @@ only, too.
 | `sd_days` | Schedules Direct: the md5 of each station-day held, so an unchanged one is not fetched again |
 | `sd_programs` | Schedules Direct: the md5 of each program held, and `picture_due` |
 | `sd_images` | Schedules Direct: the picture files kept on this server |
+| `multiview_layouts` | Saved household multiview layouts: `name` (unique case-insensitively), `channels` (JSON array of channel numbers), `focus`, optional `featured`, `created_at`, `updated_at` |
 
 New columns on existing tables:
 

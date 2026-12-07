@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.5.61 - 2026-12-07
+
+### Added
+
+- **Schedules Direct guide support enabled.** Official Schedules Direct support
+  is now turned on in setup and **Settings, Guide, Sources** (disabled only in
+  public demo mode). Bring your own Schedules Direct account, add up to 4
+  lineups, pull 14 days of guide listings, and keep program artwork locally on
+  your server.
+- **Household-wide saved multiview layouts.** New server table
+  `multiview_layouts` and `/api/tv/multiview/layouts` routes store named
+  multiview layouts (channel list, focus ring, and Focus view featured tile)
+  for the whole house and include them in database backups and restores.
+- **Record from a live multiview tile.** New `POST /api/tv/live/{rec_id}/record`
+  route records the program currently airing on a live channel by taking over
+  its active tuner capture without interrupting playback, and returns capture
+  seamlessly when the recording ends or is canceled.
+
+### Apple apps (TestFlight TV 44, iPhone/iPad 34)
+
+- **One Multiview button on the player bar.** Opens a single menu offering
+  "Resume previous multiview session" (when one exists) and "Start new
+  multiview session", replacing the old second action row.
+- **Start multiview from live guide programs.** Long-pressing a live program in
+  the guide offers "Add to a new multiview session" (Apple TV and iPad). Both
+  "Watch live" and the new option now check the real clock so ended programs no
+  longer offer live actions.
+- **Multiview sessions button and auto-hiding controls.** A new circular
+  sessions button next to "Add a channel" saves, loads, renames, and deletes
+  named layouts. Both controls fade out after 5 seconds of idle time and wake
+  on any input.
+- **Record from the multiview tile menu.** Healthy tiles offer **Record** after
+  "Change channel" and show a red recording dot (`tileRec`) and disabled
+  "Recording" entry once active.
+- **Focus view.** Choose **Focus view** on any tile (2 to 9 tiles) to enlarge
+  it top-left with remaining tiles along the right side and bottom, or
+  **Return to regular view** on the featured tile. Focus view saves and loads
+  with named layouts and the last layout.
+- **Subtitles on other tiles.** New **Subtitles on other tiles** setting
+  (**Always**, **Never**, or **Only when I have subtitles on**, default
+  **Always**) on Apple TV and iPad controls captions on non-focused multiview
+  tiles.
+- **Search Filters.** One pinned **Search Filters** box at the top of the Apple
+  TV, iPad, and iPhone Filters sheet narrows genres, IPTV groups (including
+  server-side search for large lineups), and airing filters live as you type.
+
 ## 1.5.60 - 2026-12-05
 
 ### Apple apps (TestFlight TV 43, iPhone/iPad 33)
