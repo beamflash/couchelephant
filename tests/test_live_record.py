@@ -402,3 +402,40 @@ def test_canceling_the_recording_keeps_the_live_tile_playing(client, six):
     assert not recorder.view_info(live_uid)["complete"]
 
 
+def test_restarted_live_converter_survives_recording_finish(client, six):
+    now = int(time.time())
+    _airing("a-restart", "g-restart", "5.1", now - 60, length=3600,
+            title="Restart Show", show=None)
+    live_id = client.post("/api/tv/live/5.1", data={"height": "360"}).json()["recording"]["id"]
+    live_uid = recorder.get(live_id)["uid"]
+    live_bpath = recorder.broadcast_path(live_uid)
+    _until(lambda: _segments(live_id) > 0)
+
+    r = client.post(f"/api/tv/live/{live_id}/record")
+    assert r.status_code == 200, r.text
+    rec_id = _recording_rows("5.1")[0]["id"]
+    _until(lambda: (recorder.tick() or recorder.get(rec_id)["state"] == "recording"))
+    _until(lambda: _segments(rec_id) > 0)
+
+    # Restart the live job's converter while the recording owns the capture.
+    live_job = recorder._jobs[live_id]
+    live_job.converter.stop()
+    live_job.start_converter(from_end=True)
+    restarted = live_job.converter
+    _until(lambda: restarted.alive())
+
+    # Finish the recording so capture returns to the live job.
+    recorder._set(rec_id, stops_at=int(time.time()) - 1)
+    recorder.tick()
+    _until(lambda: (recorder.tick() or not recorder.busy(rec_id)))
+    assert recorder.get(rec_id)["state"] == "finished"
+
+    # The restarted live converter must hop back to P_L and keep growing (not EOF).
+    _until(lambda: restarted.src == live_bpath and restarted.hop_index == 2)
+    segs_after = _segments(live_id)
+    _until(lambda: _segments(live_id) > segs_after + 2)
+    assert restarted.alive()
+    assert not recorder.view_info(live_uid)["complete"]
+
+
+

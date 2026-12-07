@@ -1535,7 +1535,7 @@ class Job:
         if self.source:
             source = self.source
             self.converter = Converter(broadcast_path(source.uid), view_dir(self.uid),
-                                       lambda: source.is_growing(),
+                                       lambda: self.is_growing(),
                                        enc="software" if self.software else None,
                                        quick=self.quick, height=self.height, from_end=True,
                                        remux=self.remux, hops=self.hops, hop_lock=self.hop_lock)
@@ -2204,7 +2204,7 @@ def _watch_running(now):
         conv = job.converter
         if conv and conv.failed() and job.convert_starts <= CONVERT_RETRIES:
             job.start_converter(from_end=bool(job.source))
-        if not job.capturing and conv and not conv.alive():
+        if not job.is_growing() and conv and not conv.alive():
             # Capture ended earlier and the copy has now caught up and closed.
             _jobs.pop(rec_id, None)
 

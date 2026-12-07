@@ -765,6 +765,7 @@ def main():
             c.execute("DELETE FROM multiview_layouts")
         web.app.state.old_server = False
         _iptv_groups_off()
+        _ending_soon_off()
         _no_guide_off()
         # The box frees a tuner when its reader hangs up; wait for all 4.
         for _ in range(50):
