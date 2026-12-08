@@ -811,3 +811,26 @@ def test_a_test_message_reaches_the_webhook(chat):
     dest = _webhook(chat, [health.EPG_STALE])
     assert notify.test(dest).startswith("OK")
     assert fake_chat.webhook_sent()[0]["severity"] == "ok"
+
+
+def test_a_short_guide_source_is_pushed_once_then_cleared(chat):
+    from app import guides
+    from tests.test_health import _short_house
+    _discord(chat, [health.SOURCE_SHORT])
+    sid, now = _short_house(ends_in=3 * HOUR)
+    guides.check_coverage(now)
+    assert notify.dispatch(now=now) == 1
+    assert notify.dispatch(now=now + 60) == 0          # not every pass
+    sent = fake_chat.discord_sent()
+    assert "Home IPTV" in str(sent[0]) and "3 hours" in str(sent[0])
+
+    with db.tx() as c:
+        c.execute("UPDATE airings SET ends_at = ?", (now + 2 * DAY,))
+    guides.check_coverage(now + 120)
+    assert notify.dispatch(now=now + 120) == 1
+    assert "Cleared" in str(fake_chat.discord_sent()[1])
+
+
+def test_the_source_short_fault_is_in_the_catalog():
+    assert health.SOURCE_SHORT in notify.FAULT_CODES
+    assert health.SOURCE_SHORT in {c for c, _ in notify.faults_for(False)}

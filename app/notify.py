@@ -102,6 +102,8 @@ FAULTS = [
     (health.EXPECTATION_MISSED, "The guide passed a date without the series"),
     (health.FOLDER_BLOCKED, "A Plex library folder blocks a recording"),
     (health.RECORDING_ART, "A recording could not be given its details"),
+    # One catalog entry for every source: the notice code carries the source id.
+    (health.SOURCE_SHORT, "A guide source is about to run out"),
 ]
 
 # Faults that only a Plex house can have, so a house with no Plex is not offered them.
@@ -247,7 +249,7 @@ def add_art_event() -> None:
     heard every other fault hears this one too."""
     if db.get_setting("mig_art_event"):
         return
-    others = {c for c, _ in FAULTS} - {health.RECORDING_ART}
+    others = {c for c, _ in FAULTS} - {health.RECORDING_ART, health.SOURCE_SHORT}
     for d in db.query("SELECT id, events FROM destinations"):
         have = set(split_events(d["events"]))
         if others <= have and health.RECORDING_ART not in have:
@@ -258,6 +260,22 @@ def add_art_event() -> None:
     db.set_setting("mig_art_event", "1")
 
 
+def add_source_short_event() -> None:
+    """Once: a destination set to hear every other fault also hears a guide
+    source running out. One that left a fault unticked chose a narrower list."""
+    if db.get_setting("mig_source_short_event"):
+        return
+    others = {c for c, _ in FAULTS} - {health.SOURCE_SHORT}
+    for d in db.query("SELECT id, events FROM destinations"):
+        have = set(split_events(d["events"]))
+        if others <= have and health.SOURCE_SHORT not in have:
+            with db.tx() as c:
+                c.execute("UPDATE destinations SET events = ? WHERE id = ?",
+                          (",".join(split_events(d["events"]) + [health.SOURCE_SHORT]),
+                           d["id"]))
+    db.set_setting("mig_source_short_event", "1")
+
+
 def add_folder_event() -> None:
     """Once: a destination that was set to hear every fault is set to hear the
     folder one too. Destinations store their events as a list, so a fault
@@ -265,7 +283,8 @@ def add_folder_event() -> None:
     unticked chose a narrower list and is left as it is."""
     if db.get_setting("mig_folder_event"):
         return
-    others = {c for c, _ in FAULTS} - {health.FOLDER_BLOCKED, health.RECORDING_ART}
+    others = ({c for c, _ in FAULTS}
+              - {health.FOLDER_BLOCKED, health.RECORDING_ART, health.SOURCE_SHORT})
     for d in db.query("SELECT id, events FROM destinations"):
         have = set(split_events(d["events"]))
         if others <= have and health.FOLDER_BLOCKED not in have:
@@ -689,8 +708,12 @@ def _faults(dest, wanted, now) -> int:
     if not codes:
         return 0
     marks = ",".join("?" * len(codes))
-    for n in db.query(f"SELECT * FROM notices WHERE code IN ({marks})",
-                      tuple(sorted(codes))):
+    # The per-source notices carry the source id in their code, so that one
+    # catalog entry is matched by prefix.
+    for n in db.query(f"SELECT * FROM notices WHERE code IN ({marks}) OR "
+                      f"(? AND code LIKE ?)",
+                      (*sorted(codes), health.SOURCE_SHORT in codes,
+                       health.SOURCE_SHORT_PREFIX + "%")):
         # Checked again here and not only at the catalog: a severity can change
         # under a code, and a tip must never send whatever it is asked.
         if n["severity"] == health.TIP:
