@@ -11,6 +11,7 @@
   --bg:#040c15; --bg-rgb:4,12,21;
   --panel:#0b1621; --panel2:#12202d; --line:#1d2c3a;
   --text:#f2ede6; --dim:#7a838c;
+  --scrub-held:#5b9bf5;  /* the part of a live program the copy holds */
   --accent:#f3a30b;          /* brand fill: buttons, the now line, active tabs */
   --accent-ink:#f3a30b;      /* the same amber as text, adjusted per theme */
   --on-accent:#1a1a1a;       /* text drawn on top of an accent fill */
@@ -42,6 +43,7 @@
   --bg:#f4f1ec; --bg-rgb:244,241,236;
   --panel:#fffdfa; --panel2:#eae6de; --line:#d7d1c6;
   --text:#16222e; --dim:#5c6773;
+  --scrub-held:#2563eb;
   --accent:#e0940a;
   --accent-ink:#96620a;       /* amber text needs to darken or it vanishes on paper */
   --on-accent:#1a1a1a;
@@ -1300,9 +1302,9 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
 .tvscrubt{color:var(--dim);font-size:.85em;min-width:4.5em;text-align:center}
 .tvscrubtrack{position:relative;flex:1 1 auto;height:12px;border-radius:6px;
   background:var(--tile);border:1px solid var(--line);cursor:pointer}
-.tvscrubheld{position:absolute;top:0;bottom:0;background:#3b82f6;border-radius:6px}
+.tvscrubheld{position:absolute;top:0;bottom:0;background:var(--scrub-held);border-radius:6px}
 .tvscrubhead{position:absolute;top:-4px;bottom:-4px;width:4px;margin-left:-2px;
-  border-radius:2px;background:var(--text,#fff);box-shadow:0 0 0 1px var(--bg)}
+  border-radius:2px;background:var(--text);box-shadow:0 0 0 1px var(--bg)}
 .tvpskip{position:absolute;right:24px;bottom:84px;z-index:2;font-size:1.05em;
   padding:10px 18px;background:var(--panel);border-color:var(--accent-bd);color:var(--accent-ink)}
 .tvpskip[hidden]{display:none}

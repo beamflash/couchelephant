@@ -6,7 +6,7 @@
    channel, all through the three calls at the bottom. */
 (function () {
   var el = null, video = null, msg = null, banner = null, hls = null, now = null, beat = null;
-  var onNow = null, beat_n = 0, pausedAt = null, scrub = null, scrubAsked = 0;
+  var onNow = null, beat_n = 0, pausedAt = null, scrub = null, scrubAsked = 0, liveTune = false;
   var breaks = [], breaksTimer = null, playingCut = false;
   var guideBox = null, guideLoadedAt = 0;
   var pendingSwitch = null, recoveredEpoch = -1, bannerShownEpoch = -1, pendingSeek = null;
@@ -468,7 +468,7 @@
     if (!now || !now.id) return;
     var asked = now.id;
     scrubAsked = Date.now();
-    fetch('/api/tv/recordings/' + asked + '/now?seconds=' + (video.currentTime || 0))
+    fetch('/api/tv/recordings/' + asked + '/now?seconds=' + (video.currentTime || 0) + (liveTune ? '&live=1' : ''))
       .then(CE.readJson).then(function (d) {
         if (!d.ok || !now || now.id !== asked) return;
         scrub = d.scrub || null;
@@ -490,17 +490,27 @@
     s = Math.max(0, Math.round(s));
     return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
   }
-  function programPosition() {
-    return (video.currentTime || 0) + (scrub ? scrub.player_offset : 0);
+  // Player time to program time, by the unbroken run it falls in (a hole
+  // the tuner left is not in player time, so one offset is not enough).
+  function programPosition(t) {
+    if (t == null) t = video.currentTime || 0;
+    if (!scrub) return t;
+    var pc = scrub.player_captured || [], best = -1, dist = Infinity;
+    for (var i = 0; i < pc.length; i++) {
+      var d = t < pc[i][0] ? pc[i][0] - t : t > pc[i][1] ? t - pc[i][1] : 0;
+      if (d < dist) { dist = d; best = i; }
+    }
+    if (best < 0) return t + scrub.player_offset;
+    return scrub.captured[best][0] + (t - pc[best][0]);
   }
   function drawScrub() {
     var bar = el.querySelector('#tvscrub');
-    var on = !!scrub && !!now && now.kind === 'live' && scrub.duration > 0;
+    var on = !!scrub && !!now && liveTune && scrub.duration > 0;
     bar.hidden = !on;
     if (!on) return;
     var pos = programPosition();
     // Past the program's end the next one is asked for, once.
-    if (pos > scrub.duration + 2 && Date.now() - scrubAsked > 3000) whatIsOn();
+    if ((pos > scrub.duration + 2 || pos < -2) && Date.now() - scrubAsked > 3000) whatIsOn();
     var track = el.querySelector('#tvscrubtrack');
     var pct = function (x) { return Math.max(0, Math.min(100, 100 * x / scrub.duration)); };
     var html = '';
@@ -522,13 +532,17 @@
   // nearest captured edge.
   function seekProgram(p) {
     if (!scrub || !scrub.captured.length) return;
-    var best = null, dist = Infinity;
-    scrub.captured.forEach(function (r) {
+    var best = null, dist = Infinity, pc = scrub.player_captured || [];
+    scrub.captured.forEach(function (r, i) {
       var d = p < r[0] ? r[0] - p : p > r[1] ? p - r[1] : 0;
-      if (d < dist) { dist = d; best = Math.max(r[0], Math.min(r[1], p)); }
+      if (d < dist) {
+        dist = d;
+        var at = Math.max(r[0], Math.min(r[1], p));
+        best = pc[i] ? pc[i][0] + (at - r[0]) : at - scrub.player_offset;
+      }
     });
     pendingSeek = null;
-    video.currentTime = Math.max(0, best - scrub.player_offset);
+    video.currentTime = Math.max(0, best);
     drawScrub();
   }
   function scrubSeek(e) {
@@ -591,6 +605,8 @@
   function open(r, at) {
     build();
     now = r;
+    liveTune = r.kind === 'live' || (at === 'live' && !r.complete);
+    scrub = null;
     playingCut = at === 'cut' && !!r.cut_playlist;
     var src = sameOriginHttps(playingCut ? r.cut_playlist : r.playlist);
     header(r.channel, r.title);
@@ -622,7 +638,7 @@
         video.play().catch(function () {});
       }
       // Once a minute, and every beat on live TV so the blue keeps growing.
-      if (!(beat_n = (beat_n + 1) % 6) || (now && now.kind === 'live')) whatIsOn();
+      if (!(beat_n = (beat_n + 1) % 6) || liveTune) whatIsOn();
     }, 10000);
   }
 
@@ -643,7 +659,7 @@
     el.querySelector('#tvpskip').hidden = true;
     if (hls) { hls.destroy(); hls = null; }
     video.pause(); video.removeAttribute('src'); video.load();
-    now = null; playingCut = false; scrub = null;
+    now = null; playingCut = false; scrub = null; liveTune = false;
     el.querySelector('#tvscrub').hidden = true;
   }
 

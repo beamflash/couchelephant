@@ -128,6 +128,72 @@ def view_info(uid: str) -> dict:
     return {"seconds": seconds, "complete": complete, "segments": segments}
 
 
+# A stall shorter than this between two segments is jitter, not a hole.
+WALL_SLACK_SECONDS = 2.5
+
+
+def copy_wall_map(uid: str) -> list[dict]:
+    """Where the viewing copy's pictures were on the wall clock, from the
+    copy itself: each segment's own write time. The copy can start from the
+    broadcast's end after a restart, and ffmpeg closes a long hole in the
+    input up, so neither the session's start time nor its noted gaps say
+    where player time lies. Walking back from the newest segment keeps a
+    catch-up burst (written fast, shot long ago) contiguous, and a real
+    stall shows as a break. One entry per unbroken run, oldest first:
+    {"player": [start, end], "wall": [start, end]}, seconds and epoch."""
+    segs: list[tuple[str, float]] = []
+    try:
+        with open(playlist_path(uid), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    dur = None
+    for line in lines:
+        if line.startswith("#EXTINF:"):
+            try:
+                dur = float(line[8:].split(",")[0])
+            except ValueError:
+                dur = None
+        elif line and not line.startswith("#") and dur is not None:
+            segs.append((line.split("?")[0], dur))
+            dur = None
+    if not segs:
+        return []
+    marks, t = [], 0.0
+    for name, d in segs:
+        marks.append((t, t + d))
+        t += d
+    ends: list[float | None] = []
+    for name, _d in segs:
+        try:
+            ends.append(os.path.getmtime(os.path.join(view_dir(uid), os.path.basename(name))))
+        except OSError:
+            ends.append(None)
+    # Wall span of each segment, newest first.
+    spans: list[tuple[float, float]] = [(0.0, 0.0)] * len(segs)
+    nxt = None
+    for i in range(len(segs) - 1, -1, -1):
+        d = segs[i][1]
+        end = ends[i]
+        if nxt is not None and (end is None or end > nxt):
+            end = nxt
+        if end is None:
+            end = time.time()
+        spans[i] = (end - d, end)
+        nxt = end - d
+    runs: list[dict] = []
+    for i, (w0, w1) in enumerate(spans):
+        p0, p1 = marks[i]
+        if runs and w0 - runs[-1]["wall"][1] <= WALL_SLACK_SECONDS:
+            # Contiguous: the run carries on in player time, and its wall
+            # end follows the newest segment.
+            runs[-1]["player"][1] = p1
+            runs[-1]["wall"][1] = max(runs[-1]["wall"][1], w1)
+        else:
+            runs.append({"player": [p0, p1], "wall": [w0, w1]})
+    return runs
+
+
 def live_buffer_seconds(rec) -> int:
     """How many seconds of live buffer this session's source wants."""
     if not rec or rec["kind"] != "live":

@@ -846,7 +846,7 @@ def recording_breaks(rec_id: int):
 
 
 @router.get("/api/tv/recordings/{rec_id}/now")
-def recording_now(request: Request, rec_id: int, seconds: float = 0):
+def recording_now(request: Request, rec_id: int, seconds: float = 0, live: int = 0):
     """What is on the screen at this point of a recording or a live channel:
     the guide's program on that channel at that moment. A live channel moves
     on to the next program while it plays, so the player asks each time."""
@@ -856,6 +856,14 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0):
                             status_code=404)
     start = rec["started_at"] or rec["starts_at"] or rec["begins_at"] or int(time.time())
     at = int(start + max(0.0, seconds))
+    # Live TV, tuned by the viewer: the copy's own clock says what is on
+    # screen. A recording a live tune joined (live=1) counts too.
+    runs = None
+    if rec["kind"] == "live" or (live and rec["kind"] == "recording"
+                                 and rec["state"] == "recording"):
+        runs = recorder.copy_wall_map(rec["uid"])
+        if runs:
+            at = int(_wall_at(runs, max(0.0, seconds)))
     # A game in overtime is still the game, whatever the guide put next.
     game = db.one(
         "SELECT * FROM recordings WHERE kind = 'recording' AND channel_vcn = ? "
@@ -892,52 +900,62 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0):
                 "rating": rec["content_rating"] or (p["content_rating"] if p else "") or ""}
     prog["channel"] = _channel(request, rec["channel_vcn"], rec["channel_title"])
     out = {"ok": True, "program": prog}
-    if rec["kind"] == "live":
-        out["scrub"] = _live_scrub(rec, start, seconds, prog["title"], a, game)
+    if runs is not None:
+        out["scrub"] = _live_scrub(runs, max(0.0, seconds), prog["title"], a, game)
     return out
 
 
-def _live_scrub(rec, start: int, seconds: float, title: str, airing, game) -> dict:
+def _wall_at(runs: list[dict], seconds: float) -> float:
+    """The wall clock at a player position, by the copy's own runs; a position
+    in a hole or past the ends takes the nearest run's line."""
+    best, dist = runs[-1], float("inf")
+    for r in runs:
+        lo, hi = r["player"]
+        d = 0.0 if lo <= seconds <= hi else min(abs(seconds - lo), abs(seconds - hi))
+        if d < dist:
+            best, dist = r, d
+    return best["wall"][0] + (seconds - best["player"][0])
+
+
+def _live_scrub(runs: list[dict], seconds: float, title: str, airing, game) -> dict:
     """The bottom bar of live TV: the program's own window, where the player
     is inside it, and which slices the live copy really holds. Every number
-    but the epoch ones is seconds from the program's start. `start` is the
-    wall clock at player time 0, so the bar maps a player position to a
-    program position with `player_offset`."""
-    held = recorder.view_info(rec["uid"])["seconds"]
-    at = start + max(0.0, seconds)
+    but the epoch ones is seconds from the program's start. Player time maps
+    to the program by `player_offset` (the newest unbroken run), or exactly by
+    `player_captured`, which pairs with `captured` one to one."""
+    at = _wall_at(runs, seconds) if runs else time.time()
     if airing:
         begins, ends, fallback = int(airing["begins_at"]), int(airing["ends_at"]), False
     elif game:
         # A game running past the guide stays one program until it ends.
-        begins, ends, fallback = int(game["begins_at"]), max(int(game["ends_at"]), int(at)), False
-    else:
+        begins, ends, fallback = int(game["begins_at"]), max(int(game["ends_at"]), int(runs[-1]["wall"][1] + 0.999) if runs else int(at)), False
+    elif runs:
         # No guide data: the window is the time spent on the channel.
-        begins, ends, fallback = int(start), int(start + max(held, seconds, 1)), True
-    # What the copy holds, in player seconds, minus the holes a tuner left.
-    ranges, pos = [], 0.0
-    for g in sorted(_gaps(rec), key=lambda g: g["at"]):
-        lo, hi = float(g["at"]), float(g["at"]) + float(g["seconds"])
-        if lo > pos:
-            ranges.append([pos, min(lo, held)])
-        pos = max(pos, hi)
-    if pos < held:
-        ranges.append([pos, held])
-    offset = start - begins
+        begins, ends, fallback = int(runs[0]["wall"][0]), int(runs[-1]["wall"][1] + 0.999), True
+    else:
+        begins, ends, fallback = int(at), int(at) + 1, True
     length = ends - begins
-    captured = []
-    for lo, hi in ranges:
-        lo, hi = max(0.0, lo + offset), min(float(length), hi + offset)
+    captured, player = [], []
+    for r in runs:
+        w0, w1 = r["wall"]
+        p0 = r["player"][0]
+        lo, hi = max(0.0, w0 - begins), min(float(length), w1 - begins)
         if hi - lo >= 0.05:
             captured.append([round(lo, 1), round(hi, 1)])
+            player.append([round(p0 + (lo - (w0 - begins)), 1),
+                           round(p0 + (hi - (w0 - begins)), 1)])
+    zero = (runs[-1]["wall"][0] - runs[-1]["player"][0]) if runs else at
     return {
         "fallback": fallback,
         "title": title,
         "begins_at": begins, "ends_at": ends, "duration": length,
         "position": round(min(max(0.0, at - begins), float(length)), 1),
-        "player_offset": round(offset, 1),
-        "started_at": int(start),
+        "player_offset": round(zero - begins, 1),
+        "started_at": int(zero),
         "captured": captured,
-        "live_edge": round(min(max(0.0, held + offset), float(length)), 1),
+        "player_captured": player,
+        "live_edge": round(min(max(0.0, (runs[-1]["wall"][1] if runs else at) - begins),
+                               float(length)), 1),
     }
 
 

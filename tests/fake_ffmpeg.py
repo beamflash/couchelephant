@@ -7,6 +7,7 @@ playlist when stdin closes.
 """
 import os
 import sys
+import time
 
 args = sys.argv[1:]
 if "lavfi" in args:                 # the hardware encoder probe
@@ -30,7 +31,12 @@ with open(playlist, "w") as pl:
         name = f"seg{n:05d}.ts"
         with open(os.path.join(out, name), "wb") as seg:
             seg.write(chunk)
-        pl.write(f"#EXTINF:4.000000,\n{name}\n")
+        # Real time on request: a one-second segment per second, so a test can
+        # tell where the copy lies on the clock.
+        pace = float(os.environ.get("FAKE_FFMPEG_REALTIME", "0") or 0)
+        pl.write(f"#EXTINF:{pace or 4:.6f},\n{name}\n")
         pl.flush()
         n += 1
+        if pace:
+            time.sleep(pace)
     pl.write("#EXT-X-ENDLIST\n")
