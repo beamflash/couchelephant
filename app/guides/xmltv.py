@@ -225,7 +225,7 @@ def _parse(stream, source_id, offset_hours, now, rebuild_index: bool = True):
                 "number_hint, logo_url) VALUES (?,?,?,?,?,?) "
                 "ON CONFLICT(source_id, ext_id) DO UPDATE SET name=excluded.name, "
                 "callsign=excluded.callsign, number_hint=excluded.number_hint, "
-                "logo_url=excluded.logo_url", chans)
+                "logo_url=excluded.logo_url, stale=0", chans)
         chans.clear()
 
     def flush():
@@ -329,6 +329,8 @@ def _prune_channels(source_id: int, ids: set) -> None:
                       (gid,))
             c.execute("DELETE FROM guide_channels WHERE id = ? AND NOT EXISTS "
                       "(SELECT 1 FROM channels WHERE guide_channel_id = ?)", (gid, gid))
+            # Kept for a hand-set link: no rule may pick it again.
+            c.execute("UPDATE guide_channels SET stale = 1 WHERE id = ?", (gid,))
 
 
 def tidy(source_id: int, stamp: int | None = None, now: int | None = None) -> dict:

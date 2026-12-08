@@ -939,6 +939,8 @@ MIGRATIONS = [
     ("playlist_channels", "user_number", "TEXT"),
     # The Schedules Direct lineup a guide channel came from.
     ("guide_channels", "lineup_id", "TEXT"),
+    # An XMLTV channel its file stopped listing but a hand-set link still uses.
+    ("guide_channels", "stale", "INTEGER NOT NULL DEFAULT 0"),
     ("sd_programs", "picture_due", "INTEGER DEFAULT 1"),
     # Materialized guide browse, filter, and genre bitmask columns.
     ("channels", "source_kind", "TEXT NOT NULL DEFAULT 'antenna'"),

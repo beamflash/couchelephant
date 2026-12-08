@@ -402,11 +402,6 @@ def test_gzip_helper_reads_a_bytesio():
     assert xmltv.parse(io.BytesIO(data), sid, now=NOW)["channels"] == 1
 
 
-def _file(tmp_path, name, *chans):
-    body = "".join(fx.channel(i, n) for i, n in chans)
-    return fx.write(tmp_path / name, body)
-
-
 def _link_of(vcn):
     return db.one("SELECT guide_channel_id g, guide_link_by b FROM channels WHERE vcn = ?",
                   (vcn,))
@@ -474,3 +469,30 @@ def test_an_empty_feed_does_not_wipe_channels_or_links(tmp_path):
     fx.write(f, "")
     _run(sid)
     assert _link_of("5.1")["g"] is not None
+    assert db.one("SELECT 1 FROM guide_channels WHERE ext_id = 'east'")
+
+
+def test_a_row_kept_for_a_hand_link_is_never_a_rule_target(tmp_path):
+    f = tmp_path / "g.xml"
+    fx.write(f, fx.channel("east", "KCTV 5") + fx.channel("other", "Other"))
+    _tuner("5.1", title="Nothing Alike")
+    _tuner("5.2", tvg_id="east", title="KCTV 5")
+    sid = _source(str(f))
+    assert _run(sid)[0]
+    east = db.one("SELECT id FROM guide_channels WHERE ext_id = 'east'")["id"]
+    linking.set_link("5.1", east)
+    assert _link_of("5.2")["g"] == east
+    fx.write(f, fx.channel("west", "KCTV 5") + fx.channel("other", "Other"))
+    assert _run(sid)[0]
+    west = db.one("SELECT id FROM guide_channels WHERE ext_id = 'west'")["id"]
+    assert tuple(_link_of("5.1")) == (east, "user")
+    assert tuple(_link_of("5.2")) == (west, "name")
+    # With no live match the auto channel goes to No guide, not the dead row.
+    fx.write(f, fx.channel("other", "Other"))
+    assert _run(sid)[0]
+    assert tuple(_link_of("5.2")) == (None, None)
+    # The row comes back in the feed: it is a candidate again.
+    fx.write(f, fx.channel("east", "KCTV 5") + fx.channel("other", "Other"))
+    assert _run(sid)[0]
+    assert db.one("SELECT stale FROM guide_channels WHERE id = ?", (east,))["stale"] == 0
+    assert _link_of("5.2")["g"] == east

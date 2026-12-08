@@ -195,7 +195,7 @@ only, too.
 | Table | What it holds |
 | --- | --- |
 | `guide_sources` | Where a guide comes from. `kind` is `plex`, `xmltv` or `sd`; `settings` is that kind's own JSON (an XMLTV `location`, `hours` and `offset_hours`; an SD login and lineups); `enabled`, `last_ok_at`, `last_error`, `next_run_at`. A Plex house has one `plex` row. The location and the SD login are secrets |
-| `guide_channels` | The channels a source lists: `source_id`, `ext_id`, `name`, `callsign`, `number_hint`, `logo_url`, and `lineup_id` (SD). A tuner channel links to at most one |
+| `guide_channels` | The channels a source lists: `source_id`, `ext_id`, `name`, `callsign`, `number_hint`, `logo_url`, and `lineup_id` (SD), and `stale` (XMLTV: the file dropped it, only a hand-set link keeps the row; rules never link to it). A tuner channel links to at most one |
 | `playlists` | An M3U playlist, which is a tuner: `location` (a secret), `hours`, `max_streams`, `user_agent`, `headers` (JSON, a secret), `number_start`, `number_from_name`, `ignore_tvg_chno`, `numbers_applied` (the mode the numbers were last handed out in, so a change renumbers once), `enabled`, `last_ok_at`, `last_error` |
 | `playlist_channels` | One entry of a playlist: `ext_key`, `name`, `tvg_id`, `tvg_name`, `group_title`, `logo_url`, `url` (a secret), `number`, the given `vcn`, `user_number` (your own), `number_clash`, `position` (its place in the playlist file, which "ignore numbers" counts in), `enabled`. A playlist of more than 500 entries starts with `enabled = 0` |
 | `sd_days` | Schedules Direct: the md5 of each station-day held, so an unchanged one is not fetched again |
