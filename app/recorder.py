@@ -1678,7 +1678,14 @@ def describe_session(job_id: int) -> dict | None:
     rec = get(job_id)
     if not rec:
         return None
-    return {"session": str(rec["id"]), "vcn": str(rec["channel_vcn"]), "kind": rec["kind"]}
+    sid = rec["id"]
+    if sid in _kept:
+        # Its viewer left: the tuner is held for a follower, so it is that
+        # viewer's session, not a stray one.
+        follower = next(iter(_followers(sid)), None)
+        if follower:
+            sid = follower["id"]
+    return {"session": str(sid), "vcn": str(rec["channel_vcn"]), "kind": rec["kind"]}
 
 
 tuner.describe_session = describe_session
@@ -1970,10 +1977,16 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
                          "ORDER BY id LIMIT 1", (vcn, height))
             if rec and rec["id"] in _kept:
                 # A kept holder wanted at its own size again: its copy restarts.
+                # Its viewer left, so this start owns it alone.
                 _kept.discard(rec["id"])
+                _joined.discard(rec["id"])
                 job = _jobs.get(rec["id"])
                 if job:
                     job.start_converter(from_end=True)
+                if made is not None:
+                    made.append(rec["id"])
+            elif rec and rec["kind"] == "live":
+                _joined.add(rec["id"])    # a canceled start never ends it now
         if rec:
             _set(rec["id"], watched_at=now)
             return rec["id"]
@@ -2388,6 +2401,59 @@ def stop_live(rec_id: int) -> None:
             _end_live(rec)
 
 
+# A player names each live start with a token of its own, so it can take the
+# start back when it leaves before the answer comes (POST /api/tv/live/cancel).
+# token -> (row the start made, when); token -> when it was canceled first.
+_start_rows: dict[str, tuple[int, float]] = {}
+_start_canceled: dict[str, float] = {}
+START_TOKEN_SECONDS = 120
+START_TOKENS_MAX = 1000
+# Live rows a second start joined: a cancel by the first never ends them.
+_joined: set[int] = set()
+
+
+def _prune_start_tokens() -> None:
+    old = time.monotonic() - START_TOKEN_SECONDS
+    for d in (_start_rows, _start_canceled):
+        for k in [k for k, v in d.items() if (v[1] if isinstance(v, tuple) else v) < old]:
+            d.pop(k, None)
+        while len(d) > START_TOKENS_MAX:    # oldest first: dicts keep insert order
+            d.pop(next(iter(d)))
+
+
+def _end_own_start(rec_id: int) -> None:
+    """End a row a canceled start made, unless another player joined it."""
+    rec = get(rec_id)
+    if rec and rec["kind"] == "live" and rec_id not in _joined:
+        _end_live(rec)
+
+
+def live_start_landed(token: str, made: list[int]) -> bool:
+    """A start named `token` has its answer. True when its player already
+    canceled it: the row it made is gone (a joined one stays)."""
+    with _lock:
+        if _start_canceled.pop(token, None) is not None:
+            if made:
+                _end_own_start(made[0])
+            return True
+        if made:
+            _start_rows[token] = (made[0], time.monotonic())
+        _prune_start_tokens()
+        return False
+
+
+def cancel_live_start(token: str) -> None:
+    """The player left before its start named `token` played. A row that
+    start made goes now; a start still under way is ended when it lands."""
+    with _lock:
+        got = _start_rows.pop(token, None)
+        if got:
+            _end_own_start(got[0])
+        else:
+            _start_canceled[token] = time.monotonic()
+        _prune_start_tokens()
+
+
 # Live sessions nobody watches whose capture is kept for their followers
 # (second sizes of the channel). Each ends when its last follower does.
 _kept: set[int] = set()
@@ -2443,6 +2509,7 @@ def _end_live(rec, why: str | None = None, force: bool = False):
             _ended_why[rec["id"]] = (why, now)
         return
     _kept.discard(rec["id"])         # first, so its followers do not end it again
+    _joined.discard(rec["id"])
     for f in followers:
         _end_live(f, why, force=True)
     _live_paused.pop(rec["id"], None)
@@ -2569,5 +2636,8 @@ def shutdown() -> None:
             job.stop()
         _jobs.clear()
         _kept.clear()
+        _joined.clear()
+        _start_rows.clear()
+        _start_canceled.clear()
         _refused_live.clear()
         _ended_why.clear()

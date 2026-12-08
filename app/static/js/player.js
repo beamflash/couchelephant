@@ -715,10 +715,14 @@
       if (el) { closeGuide(); stop(); }
       wait('Channel ' + vcn, 'Tuning...');
       var tok = waitToken;
-      fetch('/api/tv/live/' + encodeURIComponent(vcn), {method: 'POST'})
+      // Names this start, so a close takes back only a session it made,
+      // never one another viewer joined.
+      var start = new FormData();
+      start.append('token', Date.now() + '-' + Math.random().toString(36).slice(2));
+      fetch('/api/tv/live/' + encodeURIComponent(vcn), {method: 'POST', body: start})
         .then(CE.readJson).then(function (d) {
           if (tok !== waitToken) {            // another channel or a close came first
-            if (d.ok && d.recording) fetch('/api/tv/live/' + d.recording.id + '/stop', {method: 'POST'});
+            if (d.ok && d.recording) fetch('/api/tv/live/cancel', {method: 'POST', body: start});
             return;
           }
           if (!d.ok) { say(d.error); return; }

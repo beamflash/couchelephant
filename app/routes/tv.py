@@ -22,7 +22,6 @@ from datetime import datetime
 import anyio
 import segno
 from fastapi import APIRouter, Form, Request
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -2237,16 +2236,27 @@ def tv_recording_retry(rec_id: int):
 
 # ---------- live ----------
 
+# Before /api/tv/live/{vcn}, which would take "cancel" for a channel.
+@router.post("/api/tv/live/cancel")
+def live_cancel(token: str = Form("")):
+    """The player left before the start it named `token` played. The session
+    that start made ends now, or as soon as the start lands; one another
+    player joined is never ended."""
+    if token:
+        recorder.cancel_live_start(token[:100])
+    return {"ok": True}
+
+
 @router.post("/api/tv/live/{vcn}")
-async def live_start(request: Request, vcn: str, height: str = Form("")):
+def live_start(request: Request, vcn: str, height: str = Form(""), token: str = Form("")):
     """Watch a channel. `height` (240 to 1080) asks for a smaller copy, which
-    rounds up to 360, 540 or 720; absent or above 720 is full size."""
+    rounds up to 360, 540 or 720; absent or above 720 is full size. `token`
+    names this start, so the player can take it back with /api/tv/live/cancel."""
     made: list[int] = []
-    out = await run_in_threadpool(_live_start_now, request, vcn, height, made)
-    # The player left while the tune was under way (it drops the request):
-    # a session this call made has no one to close it, so it goes now.
-    if made and await request.is_disconnected():
-        await run_in_threadpool(recorder.stop_live, made[0])
+    out = _live_start_now(request, vcn, height, made)
+    if token and recorder.live_start_landed(token[:100], made):
+        return JSONResponse({"ok": False, "error": "That start was canceled."},
+                            status_code=410)
     return out
 
 
@@ -2297,7 +2307,8 @@ def live_keepalive(rec_id: int, paused: str = Form("")):
     plays. An app that sends neither is held as before."""
     rec = recorder.get(rec_id)
     why = recorder.ended_why(rec_id)
-    if not rec or (why and rec_id in recorder._kept):
+    if not rec or rec_id in recorder._kept:
+        # Kept only for other sizes: its own viewer is done with it.
         # The server's reason when it ended the session, else the old words.
         return JSONResponse({"ok": False, "error": why or "That session has ended."},
                             status_code=404)

@@ -803,25 +803,149 @@ def test_start_live_does_not_join_in_progress_plex_recording(client, six):
         recorder.stop_live(live_id)
 
 
-def _player_gone(monkeypatch):
-    from starlette.requests import Request
+# ---------- a start the player takes back ----------
 
-    async def gone(self):
-        return True
-    monkeypatch.setattr(Request, "is_disconnected", gone)
+def _held_start(monkeypatch):
+    """The next start makes its row and tune, then waits to answer until the
+    returned event is set: a start still under way when the player left."""
+    import threading
+    made, go = threading.Event(), threading.Event()
+    real = recorder.start_live
+
+    def start_live(*a, **k):
+        rec_id = real(*a, **k)
+        if not made.is_set():
+            made.set()
+            assert go.wait(30)
+        return rec_id
+    monkeypatch.setattr(recorder, "start_live", start_live)
+    return made, go
 
 
-def test_a_start_whose_player_left_before_it_landed_leaves_no_session(
-        client, six, monkeypatch):
-    six.silent = True               # a tune that never gets media
-    _player_gone(monkeypatch)
-    assert client.post("/api/tv/live/5.1").status_code == 200
+def _start_in_background(client, vcn, token, headers=None):
+    import threading
+    out = {}
+
+    def run():
+        out["r"] = client.post(f"/api/tv/live/{vcn}", data={"token": token},
+                               headers=headers or {})
+    t = threading.Thread(target=run)
+    t.start()
+    return t, out
+
+
+def _paired(client):
+    from tests.test_tv_api import _pair
+    return {**_pair(client), "X-Forwarded-Proto": "https"}
+
+
+def test_a_start_canceled_while_it_tunes_leaves_no_session(client, six, monkeypatch):
+    six.silent = True                       # a tune that never gets media
+    tv = _paired(client)
+    made, go = _held_start(monkeypatch)
+    t, out = _start_in_background(client, "5.1", "tile-1", tv)
+    assert made.wait(10)
+    assert _live_rows() == 1                # the row is made; no answer yet
+    r = client.post("/api/tv/live/cancel", data={"token": "tile-1"}, headers=tv)
+    assert r.status_code == 200 and r.json() == {"ok": True}
+    go.set()
+    t.join(30)
+    assert out["r"].status_code == 410
     assert _live_rows() == 0
     assert not recorder._jobs
 
 
-def test_a_start_that_only_joined_is_kept_when_its_player_left(client, six, monkeypatch):
-    first = client.post("/api/tv/live/5.1").json()["recording"]["id"]
-    _player_gone(monkeypatch)
-    again = client.post("/api/tv/live/5.1").json()["recording"]["id"]
-    assert again == first and _live_rows() == 1
+def test_a_cancel_before_the_row_is_made_still_ends_it(client, six, monkeypatch):
+    import threading
+
+    from app import tuner as tuner_mod
+    six.silent = True
+    tv = _paired(client)
+    asked, go = threading.Event(), threading.Event()
+    real = tuner_mod.check
+
+    def check(vcn, *a, **k):
+        asked.set()
+        assert go.wait(30)
+        return real(vcn, *a, **k)
+    monkeypatch.setattr(tuner_mod, "check", check)
+    t, out = _start_in_background(client, "5.1", "tile-2", tv)
+    assert asked.wait(10)
+    assert _live_rows() == 0
+    client.post("/api/tv/live/cancel", data={"token": "tile-2"}, headers=tv)
+    go.set()
+    t.join(30)
+    assert out["r"].status_code == 410
+    assert _live_rows() == 0 and not recorder._jobs
+
+
+def test_a_cancel_after_the_start_landed_ends_it_at_once(client, six):
+    tv = _paired(client)
+    r = client.post("/api/tv/live/5.1", data={"token": "tile-3"}, headers=tv)
+    assert r.status_code == 200
+    _until(lambda: six.live == ["5.1"])
+    client.post("/api/tv/live/cancel", data={"token": "tile-3"}, headers=tv)
+    assert _live_rows() == 0 and not recorder._jobs
+    _until(lambda: not six.live)
+
+
+def test_a_cancel_never_ends_a_session_another_player_joined(client, six, monkeypatch):
+    tv = _paired(client)
+    made, go = _held_start(monkeypatch)
+    t, out = _start_in_background(client, "5.1", "first", tv)
+    assert made.wait(10)
+    go.set()
+    # The second player joins in the gap, before the first one leaves.
+    other = client.post("/api/tv/live/5.1", data={"token": "second"}, headers=tv)
+    t.join(30)
+    first = out["r"].json()["recording"]["id"]
+    assert other.json()["recording"]["id"] == first
+    client.post("/api/tv/live/cancel", data={"token": "first"}, headers=tv)
+    assert _live_rows() == 1 and recorder.get(int(first)) is not None
+    # The joiner's own cancel made nothing, so it ends nothing either.
+    client.post("/api/tv/live/cancel", data={"token": "second"}, headers=tv)
+    assert _live_rows() == 1
+
+
+def test_a_canceled_join_ends_nothing(client, six):
+    tv = _paired(client)
+    first = client.post("/api/tv/live/5.1", data={"token": "a"}, headers=tv).json()
+    client.post("/api/tv/live/cancel", data={"token": "b"}, headers=tv)
+    r = client.post("/api/tv/live/5.1", data={"token": "b"}, headers=tv)
+    assert r.status_code == 410
+    assert recorder.get(int(first["recording"]["id"])) is not None
+
+
+def test_start_tokens_are_bounded(monkeypatch):
+    monkeypatch.setattr(recorder, "START_TOKENS_MAX", 5)
+    for i in range(20):
+        recorder.cancel_live_start(f"t{i}")
+    assert list(recorder._start_canceled) == [f"t{i}" for i in range(15, 20)]
+    # Two minutes on, a cancel is forgotten.
+    recorder._start_canceled["t15"] = time.monotonic() - recorder.START_TOKEN_SECONDS - 1
+    recorder.cancel_live_start("last")
+    assert "t15" not in recorder._start_canceled and "last" in recorder._start_canceled
+
+
+def test_an_old_app_without_a_token_starts_as_before(client, six):
+    r = client.post("/api/tv/live/5.1")
+    assert r.status_code == 200 and _live_rows() == 1
+    assert client.post("/api/tv/live/cancel").json() == {"ok": True}
+    assert _live_rows() == 1
+
+
+def test_a_stopped_holder_kept_for_a_follower_is_the_followers_tuner(client, six):
+    holder = recorder.start_live("5.1")
+    _until(lambda: six.live == ["5.1"])
+    follower = recorder.start_live("5.1", height=360)
+    _until(lambda: _segments(follower) > 0)
+    client.post(f"/api/tv/live/{holder}/stop")
+    assert holder in recorder._kept
+    # Its viewer is gone: the tuner shows the follower's session, and the
+    # stopped one is over for its own player.
+    lines = [t for b in client.get("/api/tv/tuners").json()["boxes"]
+             for t in b["tuners"] if t["state"] == "ours"]
+    assert [t["session"] for t in lines] == [str(follower)]
+    assert client.post(f"/api/tv/live/{holder}/keepalive").status_code == 404
+    assert _segments(follower) > 0
+    assert client.post(f"/api/tv/live/{follower}/keepalive").status_code == 200
