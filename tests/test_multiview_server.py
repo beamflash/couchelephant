@@ -55,12 +55,13 @@ def test_a_fifth_session_is_refused_at_once(client, six):
 
 
 def test_four_at_once_before_any_stream_connects_still_refuses_the_fifth(
-        client, six, monkeypatch):
+        client, six):
     """The box says nothing is busy until a stream connects, so a start that
     is still connecting counts as busy."""
-    # The 15 s "still connecting" window is wall time; a loaded host can
-    # spend longer than that on the four posts.
-    monkeypatch.setattr(recorder, "CONNECTING_SECONDS", 3600)
+    # Silent streams connect and send nothing, so they stay "connecting" for as
+    # long as the test needs. With data flowing, a stream is "connected" within
+    # milliseconds and a loaded host could drop one before the fifth post.
+    six.silent = True
     for vcn in ("5.1", "9.1", "41.1", "62.1"):
         assert client.post(f"/api/tv/live/{vcn}").status_code == 200
     assert client.post("/api/tv/live/19.1").status_code == 409
@@ -800,3 +801,27 @@ def test_start_live_does_not_join_in_progress_plex_recording(client, six):
         assert rec["recorded_by"] == "couchelephant"
     finally:
         recorder.stop_live(live_id)
+
+
+def _player_gone(monkeypatch):
+    from starlette.requests import Request
+
+    async def gone(self):
+        return True
+    monkeypatch.setattr(Request, "is_disconnected", gone)
+
+
+def test_a_start_whose_player_left_before_it_landed_leaves_no_session(
+        client, six, monkeypatch):
+    six.silent = True               # a tune that never gets media
+    _player_gone(monkeypatch)
+    assert client.post("/api/tv/live/5.1").status_code == 200
+    assert _live_rows() == 0
+    assert not recorder._jobs
+
+
+def test_a_start_that_only_joined_is_kept_when_its_player_left(client, six, monkeypatch):
+    first = client.post("/api/tv/live/5.1").json()["recording"]["id"]
+    _player_gone(monkeypatch)
+    again = client.post("/api/tv/live/5.1").json()["recording"]["id"]
+    assert again == first and _live_rows() == 1

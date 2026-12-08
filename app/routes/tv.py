@@ -22,6 +22,7 @@ from datetime import datetime
 import anyio
 import segno
 from fastapi import APIRouter, Form, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -2237,9 +2238,19 @@ def tv_recording_retry(rec_id: int):
 # ---------- live ----------
 
 @router.post("/api/tv/live/{vcn}")
-def live_start(request: Request, vcn: str, height: str = Form("")):
+async def live_start(request: Request, vcn: str, height: str = Form("")):
     """Watch a channel. `height` (240 to 1080) asks for a smaller copy, which
     rounds up to 360, 540 or 720; absent or above 720 is full size."""
+    made: list[int] = []
+    out = await run_in_threadpool(_live_start_now, request, vcn, height, made)
+    # The player left while the tune was under way (it drops the request):
+    # a session this call made has no one to close it, so it goes now.
+    if made and await request.is_disconnected():
+        await run_in_threadpool(recorder.stop_live, made[0])
+    return out
+
+
+def _live_start_now(request: Request, vcn: str, height: str, made: list[int]):
     note = recorder.why_unavailable()
     if note:
         return JSONResponse({"ok": False, "error": note}, status_code=400)
@@ -2262,7 +2273,7 @@ def live_start(request: Request, vcn: str, height: str = Form("")):
              if on else f"Channel {vcn}")
     try:
         rec_id = recorder.start_live(vcn, title, on["channel_title"] if on else None,
-                                     height=size)
+                                     height=size, made=made)
     except recorder.NoTunerForLive as e:
         return JSONResponse({"ok": False, "no_tuner": True, "error": str(e)},
                             status_code=409)

@@ -223,9 +223,13 @@ def test_flush_loop_survives_a_db_error(fs, monkeypatch):
     # Only reportsend sees the fake: patching time.sleep itself would hand it
     # to every other thread in the process, which eat the two free sleeps.
     import time as real_time
-    monkeypatch.setattr(reportsend, "time", types.SimpleNamespace(
-        sleep=fake_sleep, time=real_time.time, strftime=real_time.strftime,
-        gmtime=real_time.gmtime))
+
+    class FakeTime:
+        sleep = staticmethod(fake_sleep)
+
+        def __getattr__(self, name):
+            return getattr(real_time, name)
+    monkeypatch.setattr(reportsend, "time", FakeTime())
     monkeypatch.setattr(reportsend, "queue_size", size)
     monkeypatch.setattr(reportsend, "flush_queue", lambda: 0)
     monkeypatch.setattr(reportsend, "_flusher", object())

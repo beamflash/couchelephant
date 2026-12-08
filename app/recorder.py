@@ -41,6 +41,8 @@ SEGMENT_SECONDS = 4
 # app the system put to sleep comes back to its channel. A player that is
 # closed says so and ends the session at once.
 LIVE_IDLE_SECONDS = 60
+# Safety net only: a session the player stops goes at once (stop_live, or a
+# dropped start request). This catches a failed row nobody ever stops.
 FAILED_LIVE_SECONDS = 12
 # A live session whose capture has saved no media this long after the tune
 # has failed to start. One that has media and is still filling a long buffer
@@ -1951,7 +1953,7 @@ def _no_room_for_live(vcn: str) -> bool:
 
 
 def start_live(vcn: str, title: str | None = None, channel_title: str | None = None,
-               height: int | None = None) -> int:
+               height: int | None = None, made: list[int] | None = None) -> int:
     """Watch a channel now, at `height` lines (None: full size). Joins, in
     order: a recording of the channel (at its own size), a live session of it
     at this size, else a live session of it at another size by following its
@@ -1993,6 +1995,8 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
                  now + LIVE_MAX_SECONDS, now, now + LIVE_MAX_SECONDS, now, now, now,
                  height, holder["id"] if holder else None))
             rec_id = cur.lastrowid
+    if made is not None:
+        made.append(rec_id)      # a session of its own, not a join
     tick()
     with _lock:
         if rec_id in _refused_live and rec_id not in _jobs:

@@ -673,7 +673,6 @@ def test_two_quick_restarts_never_lower_bytes_or_fail_a_session_that_had_media(
         monkeypatch.setitem(recorder._jobs, rec["id"], job)
         recorder._watch_running(1000)
         assert recorder.get(rec["id"])["bytes"] == 123456
-        job.had_media = bool(recorder.get(rec["id"])["bytes"])
         recorder._fail_silent_live(1000 + 3600)
         assert recorder.get(rec["id"])["state"] != "failed"
     recorder._jobs.pop(rec["id"], None)
