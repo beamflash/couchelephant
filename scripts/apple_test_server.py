@@ -141,16 +141,25 @@ def _cursor_rows():
             along.
 
     They go between 41.1 and 62.1, so the first and last rows stay as they
-    were. Nothing can be watched or opened on them."""
+    were. Nothing can be watched or opened on them.
+
+    The app fills a row's later hours with a `vcns=` request when the grid
+    scrolls in time, and drops what falls out of its window. So that request
+    gets these rows too (just the ones it names, cut to its window), timed
+    from the same first page as before: without them the rows' listings
+    vanish after the first scroll."""
     from starlette.responses import JSONResponse
 
-    def row(vcn, programs):
+    def row(vcn, programs, lo=None, hi=None):
+        # Ids count from the whole list, so a cut window keeps each one's id.
+        programs = [(i, b, e) for i, (b, e) in enumerate(programs)
+                    if (lo is None or e > lo) and (hi is None or b < hi)]
         return {"channel": {"number": vcn, "name": f"Cursor test {vcn}", "logo": ""},
                 "watchable": False, "no_guide": False, "favorite": False,
                 "programs": [{"id": f"cursor-{vcn}-{i}", "title": f"Cursor {vcn}",
                               "subtitle": f"Part {i + 1}", "begins_at": b, "ends_at": e,
                               "live": False, "sport": False, "recording": None,
-                              "recordable": False} for i, (b, e) in enumerate(programs)]}
+                              "recordable": False} for i, b, e in programs]}
 
     # While POST /test/bigguide has the long lineup in (web.app.state.big_guide),
     # the four rows would sit in the middle of it out of order, so they stay off.
@@ -161,6 +170,7 @@ def _cursor_rows():
         qp = request.query_params
         source = (qp.get("source") or "all").strip().lower()
         category = (qp.get("category") or "all").strip().lower()
+        vcns = [v.strip() for v in (qp.get("vcns") or "").split(",") if v.strip()]
         if (
             getattr(web.app.state, "big_guide", False)
             or request.url.path != "/api/tv/guide"
@@ -168,7 +178,7 @@ def _cursor_rows():
             or qp.get("tab")
             or qp.get("cursor")
             or qp.get("anchor")
-            or qp.get("vcns")
+            or (qp.get("vcns") and not set(vcns) & {"50.1", "51.1", "52.1", "53.1"})
             or qp.get("favorites") in ("1", "true", "yes")
             or source != "all"
             or category != "all"
@@ -176,15 +186,25 @@ def _cursor_rows():
             return response
         body = b"".join([part async for part in response.body_iterator])
         guide = json.loads(body)
-        now, m = guide["start"], 60
-        extra = [row("50.1", [(now - 90 * m, now - 5 * m)]),
-                 row("51.1", [(now - 30 * m, now + 60 * m), (now + 60 * m, now + 180 * m)]),
-                 row("52.1", [(now - 30 * m, now + 20 * m), (now + 120 * m, now + 240 * m)]),
+        # Times hang off the first page's start; a later window only cuts them.
+        if not vcns or not hasattr(web.app.state, "cursor_now"):
+            web.app.state.cursor_now = guide["start"]
+        now, m = web.app.state.cursor_now, 60
+        lo, hi = (guide["start"], guide["end"]) if vcns else (None, None)
+        extra = [row("50.1", [(now - 90 * m, now - 5 * m)], lo, hi),
+                 row("51.1", [(now - 30 * m, now + 60 * m), (now + 60 * m, now + 180 * m)], lo, hi),
+                 row("52.1", [(now - 30 * m, now + 20 * m), (now + 120 * m, now + 240 * m)], lo, hi),
                  row("53.1", [(now - 30 * m, now + 30 * m), (now + 30 * m, now + 100 * m),
-                              (now + 100 * m, now + 200 * m)])]
-        rows = guide["channels"]
-        at = next((i for i, r in enumerate(rows) if r["channel"]["number"] == "62.1"), len(rows))
-        guide["channels"] = rows[:at] + extra + rows[at:]
+                              (now + 100 * m, now + 200 * m)], lo, hi)]
+        if vcns:
+            have = {r["channel"]["number"] for r in guide["channels"]}
+            extra = [r for r in extra if r["channel"]["number"] in vcns
+                     and r["channel"]["number"] not in have]
+            guide["channels"] = guide["channels"] + extra
+        else:
+            rows = guide["channels"]
+            at = next((i for i, r in enumerate(rows) if r["channel"]["number"] == "62.1"), len(rows))
+            guide["channels"] = rows[:at] + extra + rows[at:]
         headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
         return JSONResponse(guide, status_code=response.status_code, headers=headers)
 

@@ -580,6 +580,7 @@ def test_apple_test_server_cursor_rows_skips_paged_and_filtered_requests(client)
             {"limit": 10, "cursor": "4:1:4.1", "start": now},
             {"limit": 10, "direction": "around", "anchor": "1001", "start": now},
             {"vcns": "4.1,1001", "start": now},
+            {"vcns": "4.1", "start": now + 3600},
             {"favorites": 1, "start": now},
             {"source": "m3u:1", "start": now},
             {"category": "Sports", "category_kind": "genre", "start": now},
@@ -588,6 +589,18 @@ def test_apple_test_server_cursor_rows_skips_paged_and_filtered_requests(client)
             res = client.get("/api/tv/guide", params=params).json()
             got_nums = {c["channel"]["number"] for c in res["channels"]}
             assert not got_nums & {"50.1", "51.1", "52.1", "53.1"}, f"injected on {params}"
+
+        # A time-chunk fetch (vcns + a later start) must carry the named rows,
+        # cut to its window, or the app trims their listings and loses them.
+        # 51.1 runs to now+180m: a window from now+120m for 2 h holds its tail.
+        later = client.get("/api/tv/guide", params={
+            "paged": 1, "vcns": "51.1,52.1,4.1", "start": now + 7200, "hours": 2}).json()
+        rows = {c["channel"]["number"]: c for c in later["channels"]}
+        assert [p["id"] for p in rows["51.1"]["programs"]] == ["cursor-51.1-1"]
+        assert [p["id"] for p in rows["52.1"]["programs"]] == ["cursor-52.1-1"]
+        assert "53.1" not in rows and "50.1" not in rows
+        # Times stay those of the first page, not re-derived from the new start.
+        assert rows["51.1"]["programs"][0]["begins_at"] == now + 3600
     finally:
         web.app.user_middleware = orig_middleware
         web.app.middleware_stack = web.app.build_middleware_stack()
