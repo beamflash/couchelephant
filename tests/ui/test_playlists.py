@@ -103,14 +103,7 @@ def test_ignore_playlist_numbers_is_set_when_adding_and_edited_after(page, tmp_p
     assert row.locator("input.pignore").is_checked()
     row.locator("input.pignore").uncheck()
     row.locator('button[data-act="pl-save"]').click()
-    page.wait_for_function(
-        "() => !document.querySelector('#plstlist .pignore') "
-        "|| !document.querySelector('#plstlist .pignore').checked")
-    page.wait_for_function(
-        "() => document.querySelector('#plstlist .tbox') !== null")
-    for _ in range(50):
-        if nums() == {"One": "9", "Two": "8"}:
-            break
-        page.wait_for_timeout(100)
+    # The list is drawn again once the save is through, with the card closed.
+    page.wait_for_selector("#plstlist details.gsedit[open]", state="detached")
     assert nums() == {"One": "9", "Two": "8"}
     assert page.csp_violations == []

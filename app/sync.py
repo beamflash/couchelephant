@@ -1256,21 +1256,7 @@ def _free_playlist_number(c, vcn, plex_vcns) -> set:
         while str(n) in used:
             n += 1
     new = str(n)
-    major, minor = guide_index.parse_vcn(new)
-    c.execute("UPDATE channels SET vcn = ? WHERE vcn = ?", (new, vcn))
-    c.execute("UPDATE airings SET channel_vcn = ? WHERE channel_vcn = ? "
-              "AND program_guid NOT LIKE 'plex://%'", (new, vcn))
-    c.execute("UPDATE OR REPLACE channel_genres SET channel_vcn = ?, "
-              "vcn_major = ?, vcn_minor = ? WHERE channel_vcn = ?",
-              (new, major, minor, vcn))
-    c.execute("UPDATE recordings SET channel_vcn = ? WHERE channel_vcn = ?", (new, vcn))
-    c.execute("UPDATE favorite_channels SET vcn = ? WHERE vcn = ?", (new, vcn))
-    c.execute("UPDATE playlist_channels SET vcn = ?, number_clash = 1 WHERE vcn = ?", (new, vcn))
-    for r in c.execute("SELECT id, channels FROM passes WHERE channels IS NOT NULL "
-                       "AND instr(channels, ?) > 0", (vcn,)).fetchall():
-        listed = db.unjs(r["channels"], []) or []
-        c.execute("UPDATE passes SET channels = ? WHERE id = ?",
-                  (db.js([new if v == vcn else v for v in listed]), r["id"]))
+    playlist.rekey(c, vcn, new, clash=1)
     _tell_number_taken(c, vcn, new)
     return {r["playlist_id"] for r in entries}
 

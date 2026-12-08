@@ -803,6 +803,21 @@ def _headers_json(text: str) -> str:
     return json.dumps(got)
 
 
+def _fill_positions(pid: int) -> None:
+    """Counting from N goes in file order, which a playlist that was never
+    read since this was added does not know yet: read it once first. If it
+    cannot be read, the order it was first read in stands."""
+    if not db.one("SELECT 1 FROM playlist_channels WHERE playlist_id = ? AND enabled = 1 "
+                  "AND position IS NULL LIMIT 1", (pid,)):
+        return
+    if not guides.RUN_LOCK.acquire(blocking=False):
+        return
+    try:
+        playlist.refresh(pid)
+    finally:
+        guides.RUN_LOCK.release()
+
+
 def _after_numbers(pid: int) -> None:
     """Numbers and the channel rows follow what is switched on."""
     playlist.assign_numbers(pid)
@@ -952,6 +967,8 @@ def playlist_edit(request: Request, pid: int, name: str | None = Form(None),
             c.execute("UPDATE playlists SET " + ", ".join(f"{k} = ?" for k in sets)
                       + " WHERE id = ?", (*sets.values(), pid))
     playlist._sync_box(pid)
+    if sets.get("ignore_tvg_chno") or ("number_start" in sets and row["ignore_tvg_chno"]):
+        _fill_positions(pid)
     if {"enabled", "number_start", "number_from_name", "ignore_tvg_chno"} & set(sets) or new_loc:
         _after_numbers(pid)
     elif "name" in sets:

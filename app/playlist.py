@@ -178,6 +178,59 @@ def _customised(r) -> bool:
                 or r["language_override"] or r["prefer"])
 
 
+def _swap_in_list(c, table, col, old, new):
+    """Rewrite a JSON list of channel numbers in place."""
+    for r in c.execute(f"SELECT id, {col} FROM {table} WHERE {col} IS NOT NULL "
+                       f"AND instr({col}, ?) > 0", (old,)).fetchall():
+        listed = db.unjs(r[col], None)
+        if isinstance(listed, list) and any(str(v) == old for v in listed):
+            c.execute(f"UPDATE {table} SET {col} = ? WHERE id = ?",
+                      (db.js([new if str(v) == old else v for v in listed]), r["id"]))
+
+
+def rekey(c, old, new, entry_id=None, clash=None) -> None:
+    """Move one playlist channel from number `old` to `new`, with everything
+    that leans on it, inside the caller's transaction: the channel row (and so
+    its hidden flag, guide link, logo, language and preferred tuner), guide
+    rows, recordings, bookings, stars, passes and multiview layouts. One
+    entry only when `entry_id` is given, else every entry on `old`."""
+    from .guides import index as guide_index
+    major, minor = guide_index.parse_vcn(new)
+    c.execute("UPDATE channels SET vcn = ? WHERE vcn = ?", (new, old))
+    c.execute("UPDATE airings SET channel_vcn = ? WHERE channel_vcn = ? "
+              "AND program_guid NOT LIKE 'plex://%'", (new, old))
+    c.execute("UPDATE OR REPLACE channel_genres SET channel_vcn = ?, "
+              "vcn_major = ?, vcn_minor = ? WHERE channel_vcn = ?", (new, major, minor, old))
+    for t in ("recordings", "our_grabs", "plex_grabs", "pass_actions"):
+        c.execute(f"UPDATE {t} SET channel_vcn = ? WHERE channel_vcn = ?", (new, old))
+    c.execute("UPDATE OR REPLACE favorite_channels SET vcn = ? WHERE vcn = ?", (new, old))
+    sets, args = "vcn = ?", [new]
+    if clash is not None:
+        sets += ", number_clash = ?"
+        args.append(clash)
+    if entry_id is None:
+        c.execute(f"UPDATE playlist_channels SET {sets} WHERE vcn = ?", (*args, old))
+    else:
+        c.execute(f"UPDATE playlist_channels SET {sets} WHERE id = ?", (*args, entry_id))
+    _swap_in_list(c, "passes", "channels", old, new)
+    _swap_in_list(c, "multiview_layouts", "channels", old, new)
+
+
+def rekey_many(c, moves) -> None:
+    """Several moves at once, [(entry_id, old, new)]. Two steps through a
+    holding name, so numbers that swap or shift by one do not collide."""
+    moves = [m for m in moves if m[1] != m[2]]
+    for eid, old, _new in moves:
+        rekey(c, old, f"__mv__{old}", entry_id=eid)
+    sources = {m[1] for m in moves}
+    for eid, old, new in moves:
+        if new not in sources:
+            # A leftover row nobody leans on may sit on the number.
+            c.execute("DELETE FROM channels WHERE vcn = ? AND made_by = 'm3u' "
+                      "AND vcn NOT IN (SELECT vcn FROM favorite_channels)", (new,))
+        rekey(c, f"__mv__{old}", new, entry_id=eid)
+
+
 def assign_numbers(playlist_id: int) -> dict:
     """Give every entry its channel number, by the rules in order. HDHomeRun
     numbers (and any other channel not from a playlist) are taken before the
@@ -203,10 +256,15 @@ def assign_numbers(playlist_id: int) -> dict:
         "AND vcn IS NOT NULL", (playlist_id,))}
     # A switched-off entry whose channel the person set up keeps its number
     # for itself: no other entry is handed that channel and its settings.
+    # A number someone leaned on (a star, a booking, a pass) is held the same
+    # way, so a removed channel's history never lands on a different channel.
     held = {}
-    for r in db.query("SELECT e.id, e.vcn, c.* FROM playlist_channels e JOIN channels c "
-                      "ON c.vcn = e.vcn WHERE e.enabled = 0 AND c.made_by = 'm3u'"):
-        if _customised(r):
+    off = db.query("SELECT e.id, e.vcn, c.* FROM playlist_channels e JOIN channels c "
+                   "ON c.vcn = e.vcn WHERE e.enabled = 0 AND c.made_by = 'm3u'")
+    with db.tx() as c:
+        leaned = _in_use_vcns(c, [r["vcn"] for r in off])
+    for r in off:
+        if _customised(r) or r["vcn"] in leaned:
             held[_norm(r["vcn"])] = r["id"]
     ignore = bool(pl["ignore_tvg_chno"])
     # Playlist order when numbering from N; the number each channel already has
@@ -236,6 +294,15 @@ def assign_numbers(playlist_id: int) -> dict:
             taken.add(old)
             result[e["id"]] = (old, 1 if wants[e["id"]] else 0)
     nxt = _range_start(pl)
+    if ignore and not reset:
+        # No gap refill: new channels go after the highest number this
+        # playlist holds, so a removed channel's number is never handed on.
+        mine = db.query("SELECT vcn FROM playlist_channels WHERE playlist_id = ? "
+                        "AND vcn IS NOT NULL AND (user_number IS NULL OR user_number = '')",
+                        (playlist_id,))
+        top = max([int(r["vcn"]) for r in mine if str(r["vcn"]).isdigit()]
+                  + [int(v) for v, _c in result.values() if v.isdigit()] + [nxt - 1])
+        nxt = top + 1
     for e in entries:
         if e["id"] in result:
             continue
@@ -245,6 +312,11 @@ def assign_numbers(playlist_id: int) -> dict:
         result[e["id"]] = (str(nxt), 1 if wants[e["id"]] else 0)
     clashes = sum(1 for _, c in result.values() if c)
     with db.tx() as c:
+        # The channel moves with its number, so a change of mode keeps the
+        # person's settings on it. Fresh entries have nothing to move.
+        rekey_many(c, [(e["id"], _norm(e["vcn"]), result[e["id"]][0])
+                       for e in entries if e["vcn"] and e["id"] in result
+                       and _norm(e["vcn"]) != result[e["id"]][0] and _was_channel(c, e["vcn"])])
         for eid, (n, clash) in result.items():
             c.execute("UPDATE playlist_channels SET vcn = ?, number_clash = ? WHERE id = ?",
                       (n, clash, eid))
@@ -252,6 +324,11 @@ def assign_numbers(playlist_id: int) -> dict:
                   "WHERE playlist_id = ? AND enabled = 0", (playlist_id,))
         c.execute("UPDATE playlists SET numbers_applied = ? WHERE id = ?", (sig, playlist_id))
     return {"clashes": clashes, "assigned": len(result)}
+
+
+def _was_channel(c, vcn) -> bool:
+    return c.execute("SELECT 1 FROM channels WHERE vcn = ? AND made_by = 'm3u'",
+                     (vcn,)).fetchone() is not None
 
 
 _MAX_REDIRECTS = 5

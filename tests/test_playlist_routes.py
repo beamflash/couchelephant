@@ -391,10 +391,10 @@ def test_ignore_numbers_count_up_from_n_in_file_order_and_stay_stable(client, no
     assert p["ignore_tvg_chno"] is True and p["number_start"] == 300
     assert _nums() == {"Alpha": "300", "Beta": "301", "Gamma": "302"}
     # Beta leaves and Delta arrives at the top of the file: Alpha and Gamma keep
-    # their numbers, Delta takes the next free one (Beta's freed 301).
+    # their numbers, Delta goes after the highest held, never into Beta's 301.
     _write(f, ["Delta", "Alpha", "Gamma"])
     assert client.post(f"/api/playlists/{p['id']}/refresh").json()["ok"]
-    assert _nums() == {"Alpha": "300", "Gamma": "302", "Delta": "301"}
+    assert _nums() == {"Alpha": "300", "Gamma": "302", "Delta": "303"}
 
 
 def test_ignore_needs_a_start_number(client, no_plex, tmp_path):
@@ -452,3 +452,82 @@ def test_ignore_skips_numbers_other_sources_hold(client, no_plex, tmp_path):
         "name": "P", "location": str(f), "ignore_tvg_chno": "1", "number_start": "100"})
     assert _nums() == {"Alpha": "100", "Beta": "102", "Gamma": "103"}
     assert db.one("SELECT COALESCE(SUM(number_clash), 0) AS n FROM playlist_channels")["n"] == 0
+
+
+def _lean_on(vcn):
+    """A star, a pass, a booking and a recording on one number."""
+    with db.tx() as c:
+        c.execute("INSERT INTO favorite_channels (vcn, added_at) VALUES (?, 1)", (vcn,))
+        c.execute("INSERT INTO our_grabs (airing_id, channel_vcn) VALUES ('a1', ?)", (vcn,))
+
+
+def test_a_removed_channels_number_is_not_reused_ignore_and_auto(client, no_plex, tmp_path):
+    _https(client)
+    for extra in ({"ignore_tvg_chno": "1", "number_start": "300"}, {}):
+        with db.tx() as c:
+            for t in ("playlists", "playlist_channels", "channels", "favorite_channels",
+                      "our_grabs"):
+                c.execute(f"DELETE FROM {t}")
+        f = tmp_path / "l.m3u"
+        _write(f, ["Alpha", "Beta", "Gamma"], chno=False)
+        pid = client.post("/api/playlists", data={"name": "P", "location": str(f), **extra}
+                          ).json()["playlist"]["id"]
+        beta = _nums()["Beta"]
+        _lean_on(beta)
+        _write(f, ["Alpha", "Gamma", "Delta"], chno=False)
+        assert client.post(f"/api/playlists/{pid}/refresh").json()["ok"]
+        got = _nums()
+        assert got["Delta"] != beta and beta not in got.values()
+        assert db.one("SELECT 1 FROM favorite_channels WHERE vcn = ?", (beta,))
+        assert db.one("SELECT 1 FROM our_grabs WHERE channel_vcn = ?", (beta,))
+
+
+def test_a_mode_change_carries_every_setting_with_the_channel(client, no_plex, tmp_path):
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta", "Gamma", "Delta"])   # asks for 50, 51, 52, 53
+    pid = client.post("/api/playlists", data={"name": "P", "location": str(f)}
+                      ).json()["playlist"]["id"]
+    n = _nums()
+    star, hide, passed, booked = n["Alpha"], n["Beta"], n["Gamma"], n["Delta"]
+    with db.tx() as c:
+        c.execute("INSERT INTO favorite_channels (vcn, added_at) VALUES (?, 1)", (star,))
+        c.execute("UPDATE channels SET hidden = 1, prefer = 'm3u', custom_logo = 'x' "
+                  "WHERE vcn = ?", (hide,))
+        c.execute("INSERT INTO passes (kind, channels) VALUES ('team', ?)", (db.js([passed]),))
+        c.execute("INSERT INTO our_grabs (airing_id, channel_vcn) VALUES ('a1', ?)", (booked,))
+        c.execute("INSERT INTO multiview_layouts (name, channels, created_at, updated_at) "
+                  "VALUES ('L', ?, 1, 1)", (db.js([star, booked]),))
+
+    def check(want):
+        n = _nums()
+        a, b, g, d = (n[k] for k in ("Alpha", "Beta", "Gamma", "Delta"))
+        assert [a, b, g, d] == want
+        assert db.one("SELECT 1 FROM favorite_channels WHERE vcn = ?", (a,))
+        assert db.one("SELECT COUNT(*) AS n FROM favorite_channels")["n"] == 1
+        h = db.one("SELECT * FROM channels WHERE vcn = ?", (b,))
+        assert (h["hidden"], h["prefer"], h["custom_logo"]) == (1, "m3u", "x")
+        assert db.query("SELECT 1 FROM channels WHERE hidden = 1 AND vcn != ?", (b,)) == []
+        assert db.unjs(db.one("SELECT channels FROM passes")["channels"], []) == [g]
+        assert db.one("SELECT channel_vcn FROM our_grabs")["channel_vcn"] == d
+        assert db.unjs(db.one("SELECT channels FROM multiview_layouts")["channels"], []) == [a, d]
+
+    check(["50", "51", "52", "53"])
+    assert client.post(f"/api/playlists/{pid}", data={
+        "ignore_tvg_chno": "1", "number_start": "700"}).status_code == 200
+    check(["700", "701", "702", "703"])
+    client.post(f"/api/playlists/{pid}", data={"ignore_tvg_chno": "0"})
+    check(["50", "51", "52", "53"])
+
+
+def test_turning_ignore_on_reads_the_file_order_first(client, no_plex, tmp_path):
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta"])
+    pid = client.post("/api/playlists", data={"name": "P", "location": str(f)}
+                      ).json()["playlist"]["id"]
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET position = NULL")
+    _write(f, ["Beta", "Alpha"])
+    client.post(f"/api/playlists/{pid}", data={"ignore_tvg_chno": "1", "number_start": "10"})
+    assert _nums() == {"Beta": "10", "Alpha": "11"}
