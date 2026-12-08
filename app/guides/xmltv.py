@@ -296,6 +296,7 @@ def _parse(stream, source_id, offset_hours, now, rebuild_index: bool = True):
     flush_channels()
     counts["airings"] += len(airs)
     flush()
+    _prune_channels(source_id, ids)
     with db.tx() as c:
         counts["programs"] = c.execute(
             "SELECT COUNT(*) FROM programs WHERE source_id = ? AND updated_at = ?",
@@ -308,6 +309,26 @@ def _parse(stream, source_id, offset_hours, now, rebuild_index: bool = True):
     if rebuild_index:
         guide_index.bump_meta_version()
     return counts, stamp
+
+
+def _prune_channels(source_id: int, ids: set) -> None:
+    """A channel the new file no longer lists is gone upstream (hidden or
+    removed). Its automatic links are cleared so the next link pass can find a
+    live match by id or name, or leave the channel on No guide. A link the
+    person set stays, and so does the row it points at. An empty file prunes
+    nothing: that is a bad feed, not a lineup with no channels."""
+    if not ids:
+        return
+    with db.tx() as c:
+        dead = [r["id"] for r in c.execute(
+            "SELECT id, ext_id FROM guide_channels WHERE source_id = ?",
+            (source_id,)).fetchall() if r["ext_id"] not in ids]
+        for gid in dead:
+            c.execute("UPDATE channels SET guide_channel_id = NULL, guide_link_by = NULL "
+                      "WHERE guide_channel_id = ? AND COALESCE(guide_link_by, '') != 'user'",
+                      (gid,))
+            c.execute("DELETE FROM guide_channels WHERE id = ? AND NOT EXISTS "
+                      "(SELECT 1 FROM channels WHERE guide_channel_id = ?)", (gid, gid))
 
 
 def tidy(source_id: int, stamp: int | None = None, now: int | None = None) -> dict:
