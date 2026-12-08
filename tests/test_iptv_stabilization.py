@@ -658,3 +658,33 @@ def test_a_failed_live_row_is_not_a_live_copy(client):
     with db.tx() as c:
         c.execute("UPDATE recordings SET state = 'failed' WHERE id = ?", (rec["id"],))
     assert recorder._live_copies() == before - 1
+
+
+def test_two_quick_restarts_never_lower_bytes_or_fail_a_session_that_had_media(
+        monkeypatch, client):
+    rec = _live_row(30)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET bytes = 123456 WHERE id = ?", (rec["id"],))
+    for _ in range(2):          # each restart is a new capture counting from zero
+        cap = SimpleNamespace(bytes=0, error=None, box_id=None, gaps=[], connected_at=None)
+        job = SimpleNamespace(source=None, capture=cap, capturing=True, converter=None,
+                              started_at=1000, had_media=False,
+                              is_growing=lambda: True, stop=lambda: None)
+        monkeypatch.setitem(recorder._jobs, rec["id"], job)
+        recorder._watch_running(1000)
+        assert recorder.get(rec["id"])["bytes"] == 123456
+        job.had_media = bool(recorder.get(rec["id"])["bytes"])
+        recorder._fail_silent_live(1000 + 3600)
+        assert recorder.get(rec["id"])["state"] != "failed"
+    recorder._jobs.pop(rec["id"], None)
+
+
+def test_a_failed_live_row_nobody_closes_is_removed_in_seconds(client):
+    rec = _live_row(30)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'failed', ended_at = 5000, "
+                  "watched_at = 4990 WHERE id = ?", (rec["id"],))
+    recorder._close_idle_live(5000 + recorder.FAILED_LIVE_SECONDS - 1)
+    assert recorder.get(rec["id"]) is not None, "its player still has time to read it"
+    recorder._close_idle_live(5000 + recorder.FAILED_LIVE_SECONDS + 1)
+    assert recorder.get(rec["id"]) is None

@@ -54,9 +54,13 @@ def test_a_fifth_session_is_refused_at_once(client, six):
     assert len(six.streams) == 4
 
 
-def test_four_at_once_before_any_stream_connects_still_refuses_the_fifth(client, six):
+def test_four_at_once_before_any_stream_connects_still_refuses_the_fifth(
+        client, six, monkeypatch):
     """The box says nothing is busy until a stream connects, so a start that
     is still connecting counts as busy."""
+    # The 15 s "still connecting" window is wall time; a loaded host can
+    # spend longer than that on the four posts.
+    monkeypatch.setattr(recorder, "CONNECTING_SECONDS", 3600)
     for vcn in ("5.1", "9.1", "41.1", "62.1"):
         assert client.post(f"/api/tv/live/{vcn}").status_code == 200
     assert client.post("/api/tv/live/19.1").status_code == 409

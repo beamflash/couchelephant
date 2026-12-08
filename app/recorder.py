@@ -41,6 +41,7 @@ SEGMENT_SECONDS = 4
 # app the system put to sleep comes back to its channel. A player that is
 # closed says so and ends the session at once.
 LIVE_IDLE_SECONDS = 60
+FAILED_LIVE_SECONDS = 12
 # A live session whose capture has saved no media this long after the tune
 # has failed to start. One that has media and is still filling a long buffer
 # has not: it keeps its retries.
@@ -2279,7 +2280,9 @@ def _watch_running(now):
             continue
         cap = job.capture
         if cap and job.capturing:
-            cols = {"bytes": cap.bytes, "error": cap.error,
+            # Never lower it: a restarted capture counts from zero, and a row
+            # that had media must keep saying so until the new one has some.
+            cols = {"bytes": max(cap.bytes, rec["bytes"] or 0), "error": cap.error,
                     "gaps": json.dumps(cap.gaps)}
             if cap.box_id is not None:
                 cols["tuner_box"] = str(cap.box_id)
@@ -2364,7 +2367,12 @@ def _close_idle_live(now):
         if rec["id"] in _kept:
             continue                # its followers keep it; it ends with them
         idle = held if _live_paused.get(rec["id"], True) else LIVE_IDLE_SECONDS
-        if (rec["watched_at"] or 0) < now - idle:
+        last = rec["watched_at"] or 0
+        if rec["state"] == "failed":
+            # Its player read the words and left; a late start that landed
+            # after the player went has no one to close it.
+            idle, last = FAILED_LIVE_SECONDS, max(last, rec["ended_at"] or 0)
+        if last < now - idle:
             _end_live(rec, WHY_IDLE)
 
 
