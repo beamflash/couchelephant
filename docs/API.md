@@ -36,7 +36,8 @@ export/import. See [AUTH.md](AUTH.md).
 channel with no guide. Form fields `vcn`, `starts_at`, `stops_at` (moments) and
 `title`. It refuses while preview mode is on, for a start more than 30 days
 ahead, for a span over 12 hours, for a time already gone, and for a channel
-Plex guides. `409` when the same booking exists.
+Plex guides. `409` when the same booking exists. `POST /api/tv/record/manual`
+takes the same fields for a paired app.
 
 
 When CouchElephant records one broadcast itself (`POST /api/record` with

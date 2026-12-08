@@ -860,3 +860,16 @@ def test_the_same_manual_booking_twice_is_refused(client, no_plex, tuner):
     assert again.status_code == 409 and again.json()["ok"] is False
     assert db.one("SELECT COUNT(*) c FROM recordings")["c"] == 1
     assert _manual(client, start=NOW + 3 * H).status_code == 200
+
+
+def test_a_paired_app_records_by_time_through_its_own_route(client, no_plex, tuner):
+    from tests.test_tv_api import _pair
+    _bare_channel()
+    tv = _pair(client)
+    r = client.post("/api/tv/record/manual", headers=tv, data={
+        "vcn": "5.1", "starts_at": str(NOW + H), "stops_at": str(NOW + 2 * H), "title": "Late show"})
+    assert r.status_code == 200 and r.json()["ok"] is True, r.text
+    assert db.one("SELECT title FROM recordings WHERE kind = 'recording'")["title"] == "Late show"
+    bad = client.post("/api/tv/record/manual", headers=tv, data={
+        "vcn": "5.1", "starts_at": str(NOW + 2 * H), "stops_at": str(NOW + H)})
+    assert bad.status_code == 400

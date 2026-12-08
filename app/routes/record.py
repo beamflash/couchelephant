@@ -550,6 +550,14 @@ async def api_record_manual(vcn: str = Form(...), starts_at: str = Form(...),
     return JSONResponse(out)
 
 
+@router.post("/api/tv/record/manual")
+async def api_tv_record_manual(vcn: str = Form(...), starts_at: str = Form(...),
+                               stops_at: str = Form(...), title: str = Form("")):
+    """The same booking for a paired television or phone: a device key only
+    reaches /api/tv/, so the apps cannot use the Web's route."""
+    return await api_record_manual(vcn, starts_at, stops_at, title)
+
+
 @router.post("/api/record/cancel")
 async def api_record_cancel(airing_id: str = Form(...)):
     """Undo a recording this app scheduled."""
