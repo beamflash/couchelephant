@@ -855,7 +855,8 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0, live: int =
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
     start = rec["started_at"] or rec["starts_at"] or rec["begins_at"] or int(time.time())
-    at = int(start + max(0.0, seconds))
+    at_wall = start + max(0.0, seconds)
+    at = int(at_wall)
     # Live TV, tuned by the viewer: the copy's own clock says what is on
     # screen. A recording a live tune joined (live=1) counts too.
     runs = None
@@ -863,7 +864,8 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0, live: int =
                                  and rec["state"] == "recording"):
         runs = recorder.copy_wall_map(rec["uid"])
         if runs:
-            at = int(_wall_at(runs, max(0.0, seconds)))
+            at_wall = _wall_at(runs, max(0.0, seconds))
+            at = int(at_wall)
     # A game in overtime is still the game, whatever the guide put next.
     game = db.one(
         "SELECT * FROM recordings WHERE kind = 'recording' AND channel_vcn = ? "
@@ -901,7 +903,7 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0, live: int =
     prog["channel"] = _channel(request, rec["channel_vcn"], rec["channel_title"])
     out = {"ok": True, "program": prog}
     if runs is not None:
-        out["scrub"] = _live_scrub(runs, max(0.0, seconds), prog["title"], a, game)
+        out["scrub"] = _live_scrub(runs, at_wall, prog["title"], a, game)
     return out
 
 
@@ -917,13 +919,12 @@ def _wall_at(runs: list[dict], seconds: float) -> float:
     return best["wall"][0] + (seconds - best["player"][0])
 
 
-def _live_scrub(runs: list[dict], seconds: float, title: str, airing, game) -> dict:
+def _live_scrub(runs: list[dict], at: float, title: str, airing, game) -> dict:
     """The bottom bar of live TV: the program's own window, where the player
     is inside it, and which slices the live copy really holds. Every number
     but the epoch ones is seconds from the program's start. Player time maps
     to the program by `player_offset` (the newest unbroken run), or exactly by
     `player_captured`, which pairs with `captured` one to one."""
-    at = _wall_at(runs, seconds) if runs else time.time()
     if airing:
         begins, ends, fallback = int(airing["begins_at"]), int(airing["ends_at"]), False
     elif game:

@@ -235,6 +235,5 @@ def test_a_playhead_before_the_program_started_asks_for_the_program_again(page):
     n = len(asked)
     page.wait_for_timeout(3300)          # the re-ask is spaced 3 seconds apart
     page.evaluate("document.getElementById('tvvideo').dispatchEvent(new Event('timeupdate'))")
-    page.wait_for_function("n => window.__x || true", arg=n)
     page.wait_for_timeout(500)
     assert len(asked) > n

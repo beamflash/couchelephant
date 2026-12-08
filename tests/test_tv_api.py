@@ -1,7 +1,6 @@
 """The choice of recorder in the web app's own API, and what a television
 client reads: the lists, the video, and how it is let in."""
 import hmac
-import json
 import os
 import time
 
@@ -1246,3 +1245,32 @@ def test_the_live_scrub_answers_a_paired_tv_behind_an_https_proxy(client, tuner)
     assert client.get(f"/api/tv/recordings/{rec_id}/now").status_code == 401
     d = client.get(f"/api/tv/recordings/{rec_id}/now", headers=tv).json()
     assert _near(d["scrub"]["captured"][0], [480, 600])
+
+
+def test_the_copy_clock_reads_each_segment_once_and_starts_over_after_a_restart(client, tuner,
+                                                                              monkeypatch):
+    now = int(time.time())
+    uid = "8" * 32
+    _live_session(now, 120, uid=uid)
+    run = os.path.join(recorder.view_dir(uid), "run")
+    with open(run, "w") as f:
+        f.write("one")
+    reads = []
+    real = os.path.getmtime
+    monkeypatch.setattr(os.path, "getmtime", lambda p: (reads.append(p), real(p))[1])
+    first = recorder.copy_wall_map(uid)
+    assert len(reads) == 20
+    again = recorder.copy_wall_map(uid)
+    assert again == first and len(reads) == 20, "old segments were read again"
+    # A new segment costs one read.
+    with open(recorder.playlist_path(uid), "a", encoding="utf-8") as f:
+        f.write("#EXTINF:6.0,\nseg00020.ts\n")
+    with open(os.path.join(recorder.view_dir(uid), "seg00020.ts"), "wb") as f:
+        f.write(b"x")
+    recorder.copy_wall_map(uid)
+    assert len(reads) == 21
+    # The converter wiped the folder and started again: read everything anew.
+    with open(run, "w") as f:
+        f.write("two")
+    recorder.copy_wall_map(uid)
+    assert len(reads) == 21 + 21

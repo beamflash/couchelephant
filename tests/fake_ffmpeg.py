@@ -29,14 +29,15 @@ with open(playlist, "w") as pl:
         if not chunk:
             break
         name = f"seg{n:05d}.ts"
+        # Real time on request: a one-second segment per second, so a test can
+        # tell where the copy lies on the clock. Like the real encoder, the
+        # segment is closed (written) at its END.
+        pace = float(os.environ.get("FAKE_FFMPEG_REALTIME", "0") or 0)
+        if pace:
+            time.sleep(pace)
         with open(os.path.join(out, name), "wb") as seg:
             seg.write(chunk)
-        # Real time on request: a one-second segment per second, so a test can
-        # tell where the copy lies on the clock.
-        pace = float(os.environ.get("FAKE_FFMPEG_REALTIME", "0") or 0)
         pl.write(f"#EXTINF:{pace or 4:.6f},\n{name}\n")
         pl.flush()
         n += 1
-        if pace:
-            time.sleep(pace)
     pl.write("#EXT-X-ENDLIST\n")

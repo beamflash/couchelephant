@@ -132,6 +132,10 @@ def view_info(uid: str) -> dict:
 WALL_SLACK_SECONDS = 2.5
 
 
+_wall_times: dict[str, tuple[str, dict[str, float]]] = {}
+_wall_lock = threading.Lock()
+
+
 def copy_wall_map(uid: str) -> list[dict]:
     """Where the viewing copy's pictures were on the wall clock, from the
     copy itself: each segment's own write time. The copy can start from the
@@ -160,15 +164,33 @@ def copy_wall_map(uid: str) -> list[dict]:
     if not segs:
         return []
     marks, t = [], 0.0
-    for name, d in segs:
+    for _name, d in segs:
         marks.append((t, t + d))
         t += d
+    # A segment's write time never changes, so each is read once per start of
+    # the copy (its "run" token changes when the converter wipes the folder).
+    try:
+        with open(os.path.join(view_dir(uid), "run"), encoding="utf-8") as f:
+            token = f.read().strip()
+    except OSError:
+        token = ""
+    with _wall_lock:
+        known = _wall_times.get(uid)
+        if known is None or known[0] != token:
+            known = _wall_times[uid] = (token, {})
+            while len(_wall_times) > 64:
+                _wall_times.pop(next(iter(_wall_times)))
+        times = known[1]
     ends: list[float | None] = []
     for name, _d in segs:
-        try:
-            ends.append(os.path.getmtime(os.path.join(view_dir(uid), os.path.basename(name))))
-        except OSError:
-            ends.append(None)
+        base = os.path.basename(name)
+        got = times.get(base)
+        if got is None:
+            try:
+                got = times[base] = os.path.getmtime(os.path.join(view_dir(uid), base))
+            except OSError:
+                pass
+        ends.append(got)
     # Wall span of each segment, newest first.
     spans: list[tuple[float, float]] = [(0.0, 0.0)] * len(segs)
     nxt = None
