@@ -132,3 +132,60 @@ def test_overlay_filter_bar_is_compact_and_ephemeral(live):
 
     grid.locator("body").press("Escape")
     assert not live.locator("#tvpguidebox").is_visible()
+
+
+def _scrub_page(page, scrub, program="News at Ten"):
+    # As served behind an HTTPS reverse proxy.
+    page.set_extra_http_headers({"X-Forwarded-Proto": "https"})
+    page.route("**/api/tv/live/**", lambda r: r.fulfill(json={"ok": True}))
+    page.route("**/api/tv/recordings/77/now**", lambda r: r.fulfill(json={
+        "ok": True, "scrub": scrub,
+        "program": {"title": program, "subtitle": "", "summary": "",
+                    "channel": {"number": "4.1", "name": "KQBB", "logo": ""}}}))
+    page.goto("/home")
+    page.wait_for_function("window.CE && CE.Player")
+    page.evaluate(f"CE.Player.play({json.dumps(LIVE)}, 'live')")
+    page.wait_for_selector(".tvplayer:not([hidden])")
+
+
+GUIDE_SCRUB = {"fallback": False, "title": "News at Ten", "begins_at": 1800000000,
+               "ends_at": 1800001800, "duration": 1800, "position": 540,
+               "player_offset": 480, "started_at": 1799999520,
+               "captured": [[480, 520], [540, 600]], "live_edge": 600}
+
+
+def test_the_live_bar_spans_the_program_and_only_captured_time_is_blue(page):
+    _scrub_page(page, GUIDE_SCRUB)
+    page.wait_for_selector("#tvscrub:not([hidden])")
+    held = page.locator("#tvscrubtrack .tvscrubheld")
+    assert held.count() == 2
+    box = page.locator("#tvscrubtrack").bounding_box()
+    first = held.nth(0).bounding_box()
+    assert abs((first["x"] - box["x"]) / box["width"] - 480 / 1800) < 0.02
+    assert abs(first["width"] / box["width"] - 40 / 1800) < 0.02
+    # The player sits at 0, which is 480 seconds into the program.
+    head = page.locator("#tvscrubtrack .tvscrubhead").bounding_box()
+    assert abs((head["x"] + head["width"] / 2 - box["x"]) / box["width"] - 480 / 1800) < 0.02
+    assert page.locator("#tvscrubl").inner_text() != ""
+    assert page.locator("#tvscrub").get_attribute("data-fallback") == "0"
+    # The video's own controls stay.
+    assert page.evaluate("document.getElementById('tvvideo').controls") is True
+
+
+def test_a_click_outside_the_captured_time_goes_to_its_nearest_edge(page):
+    _scrub_page(page, GUIDE_SCRUB)
+    page.wait_for_selector("#tvscrub:not([hidden])")
+    box = page.locator("#tvscrubtrack").bounding_box()
+    page.mouse.click(box["x"] + box["width"] * 0.9, box["y"] + box["height"] / 2)
+    # 90% of the program is past what was captured: the end of the last slice.
+    assert page.evaluate("document.getElementById('tvvideo').currentTime") == 120
+
+
+def test_the_live_bar_with_no_guide_data_counts_the_time_on_the_channel(page):
+    fb = dict(GUIDE_SCRUB, fallback=True, begins_at=1799999520, ends_at=1799999640,
+              duration=120, player_offset=0, captured=[[0, 120]], live_edge=120)
+    _scrub_page(page, fb)
+    page.wait_for_selector("#tvscrub:not([hidden])")
+    assert page.locator("#tvscrub").get_attribute("data-fallback") == "1"
+    assert page.locator("#tvscrubl").inner_text() == "0:00"
+    assert page.locator("#tvscrubr").inner_text() == "2:00"

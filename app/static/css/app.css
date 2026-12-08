@@ -1294,6 +1294,15 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
 .tvpabout{padding:10px 14px;border-bottom:1px solid var(--line);max-height:30vh;overflow:auto}
 .tvpabout p{margin:4px 0 0;line-height:1.45;max-width:70ch}
 .tvplayer video{flex:1 1 auto;min-height:0;width:100%;background:var(--bg)}
+.tvscrub{display:flex;align-items:center;gap:10px;padding:8px 14px;
+  border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.tvscrub[hidden]{display:none}
+.tvscrubt{color:var(--dim);font-size:.85em;min-width:4.5em;text-align:center}
+.tvscrubtrack{position:relative;flex:1 1 auto;height:12px;border-radius:6px;
+  background:var(--tile);border:1px solid var(--line);cursor:pointer}
+.tvscrubheld{position:absolute;top:0;bottom:0;background:#3b82f6;border-radius:6px}
+.tvscrubhead{position:absolute;top:-4px;bottom:-4px;width:4px;margin-left:-2px;
+  border-radius:2px;background:var(--text,#fff);box-shadow:0 0 0 1px var(--bg)}
 .tvpskip{position:absolute;right:24px;bottom:84px;z-index:2;font-size:1.05em;
   padding:10px 18px;background:var(--panel);border-color:var(--accent-bd);color:var(--accent-ink)}
 .tvpskip[hidden]{display:none}

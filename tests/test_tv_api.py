@@ -1,6 +1,7 @@
 """The choice of recorder in the web app's own API, and what a television
 client reads: the lists, the video, and how it is let in."""
 import hmac
+import json
 import os
 import time
 
@@ -1097,3 +1098,103 @@ def test_tv_endpoints_upgrade_urls_behind_https_reverse_proxy(client, tuner):
     cross = client.get("/api/tv/home", headers={"Referer": "https://other.example/home"}).json()
     assert cross["recent"][0]["art"].startswith("http://testserver/")
     assert cross["recent"][0]["playlist"].startswith("http://testserver/")
+
+
+# ---------- the live scrub bar: the program's own window ----------
+
+def _live_session(started_at, held, vcn="7.1", uid="c" * 32):
+    """A live session whose viewing copy holds `held` seconds, by 6-second segments."""
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO recordings (uid, kind, state, channel_vcn, "
+                        "channel_title, started_at) VALUES (?, 'live', 'recording', "
+                        "?, 'KTKA', ?)", (uid, vcn, started_at))
+        rec_id = cur.lastrowid
+    os.makedirs(recorder.view_dir(uid), exist_ok=True)
+    lines = ["#EXTM3U", "#EXT-X-TARGETDURATION:6"]
+    for i in range(held // 6):
+        lines += ["#EXTINF:6.0,", f"seg{i}.ts"]
+    with open(recorder.playlist_path(uid), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return rec_id
+
+
+def _guide(vcn, guid, begins, ends):
+    with db.tx() as c:
+        c.execute("INSERT INTO programs (guid, title, type) VALUES (?, ?, 'episode')",
+                  (guid, "Show " + guid))
+        c.execute("INSERT INTO airings (id, program_guid, channel_vcn, channel_title, "
+                  "begins_at, ends_at) VALUES (?, ?, ?, 'KTKA', ?, ?)",
+                  ("air-" + guid, guid, vcn, begins, ends))
+
+
+def test_the_live_scrub_spans_the_program_and_marks_only_what_was_captured(client, tuner):
+    now = int(time.time())
+    # A 30-minute show that began 10 minutes ago; tuned in 2 minutes ago.
+    _guide("7.1", "s1", now - 600, now + 1200)
+    rec_id = _live_session(now - 120, 120)
+    s = client.get(f"/api/tv/recordings/{rec_id}/now", params={"seconds": 60}).json()["scrub"]
+    assert s["fallback"] is False
+    assert (s["begins_at"], s["ends_at"], s["duration"]) == (now - 600, now + 1200, 1800)
+    assert s["player_offset"] == 480
+    assert s["position"] == 540
+    assert s["captured"] == [[480.0, 600.0]]
+    assert s["live_edge"] == 600
+    assert s["started_at"] == now - 120
+    assert s["title"] == "Show s1"
+
+
+def test_the_live_scrub_leaves_holes_where_the_tuner_stopped(client, tuner):
+    now = int(time.time())
+    _guide("7.1", "s2", now - 600, now + 1200)
+    rec_id = _live_session(now - 120, 120, uid="d" * 32)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET gaps = ? WHERE id = ?",
+                  (json.dumps([{"at": 40, "seconds": 20}]), rec_id))
+    s = client.get(f"/api/tv/recordings/{rec_id}/now").json()["scrub"]
+    assert s["captured"] == [[480.0, 520.0], [540.0, 600.0]]
+
+
+def test_the_live_scrub_with_no_guide_data_is_the_time_on_the_channel(client, tuner):
+    now = int(time.time())
+    rec_id = _live_session(now - 60, 60, vcn="99.9", uid="e" * 32)
+    s = client.get(f"/api/tv/recordings/{rec_id}/now", params={"seconds": 30}).json()["scrub"]
+    assert s["fallback"] is True
+    assert (s["begins_at"], s["ends_at"]) == (now - 60, now)
+    assert s["player_offset"] == 0 and s["position"] == 30
+    assert s["captured"] == [[0.0, 60.0]]
+
+
+def test_the_live_scrub_moves_to_the_next_program_and_clips_what_was_captured(client, tuner):
+    now = int(time.time())
+    # First show ends 60 seconds into the copy; the next one starts there.
+    _guide("7.1", "s3", now - 900, now - 60)
+    _guide("7.1", "s4", now - 60, now + 1740)
+    rec_id = _live_session(now - 120, 120, uid="f" * 32)
+    first = client.get(f"/api/tv/recordings/{rec_id}/now", params={"seconds": 30}).json()
+    assert first["program"]["title"] == "Show s3"
+    assert first["scrub"]["captured"] == [[780.0, 840.0]]
+    assert first["scrub"]["duration"] == 840
+    later = client.get(f"/api/tv/recordings/{rec_id}/now", params={"seconds": 90}).json()
+    assert later["program"]["title"] == "Show s4"
+    assert later["scrub"]["begins_at"] == now - 60
+    assert later["scrub"]["player_offset"] == -60
+    assert later["scrub"]["captured"] == [[0.0, 60.0]]
+    assert later["scrub"]["position"] == 30
+
+
+def test_a_recording_has_no_live_scrub(client, tuner):
+    rec = _record()
+    assert "scrub" not in client.get(f"/api/tv/recordings/{rec['id']}/now").json()
+
+
+def test_the_live_scrub_answers_a_paired_tv_behind_an_https_proxy(client, tuner):
+    now = int(time.time())
+    _guide("7.1", "s5", now - 600, now + 1200)
+    rec_id = _live_session(now - 120, 120, uid="9" * 32)
+    db.set_setting("auth_mode", "local")
+    admin = auth.create_user("owner", "a-good-password")
+    tv = {**_pair_signed_in(client, admin), "X-Forwarded-Proto": "https"}
+    client.cookies.clear()
+    assert client.get(f"/api/tv/recordings/{rec_id}/now").status_code == 401
+    d = client.get(f"/api/tv/recordings/{rec_id}/now", headers=tv).json()
+    assert d["scrub"]["captured"] == [[480.0, 600.0]]

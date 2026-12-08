@@ -891,7 +891,54 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0):
                 "season": rec["season"], "episode": rec["episode"], "year": rec["year"],
                 "rating": rec["content_rating"] or (p["content_rating"] if p else "") or ""}
     prog["channel"] = _channel(request, rec["channel_vcn"], rec["channel_title"])
-    return {"ok": True, "program": prog}
+    out = {"ok": True, "program": prog}
+    if rec["kind"] == "live":
+        out["scrub"] = _live_scrub(rec, start, seconds, prog["title"], a, game)
+    return out
+
+
+def _live_scrub(rec, start: int, seconds: float, title: str, airing, game) -> dict:
+    """The bottom bar of live TV: the program's own window, where the player
+    is inside it, and which slices the live copy really holds. Every number
+    but the epoch ones is seconds from the program's start. `start` is the
+    wall clock at player time 0, so the bar maps a player position to a
+    program position with `player_offset`."""
+    held = recorder.view_info(rec["uid"])["seconds"]
+    at = start + max(0.0, seconds)
+    if airing:
+        begins, ends, fallback = int(airing["begins_at"]), int(airing["ends_at"]), False
+    elif game:
+        # A game running past the guide stays one program until it ends.
+        begins, ends, fallback = int(game["begins_at"]), max(int(game["ends_at"]), int(at)), False
+    else:
+        # No guide data: the window is the time spent on the channel.
+        begins, ends, fallback = int(start), int(start + max(held, seconds, 1)), True
+    # What the copy holds, in player seconds, minus the holes a tuner left.
+    ranges, pos = [], 0.0
+    for g in sorted(_gaps(rec), key=lambda g: g["at"]):
+        lo, hi = float(g["at"]), float(g["at"]) + float(g["seconds"])
+        if lo > pos:
+            ranges.append([pos, min(lo, held)])
+        pos = max(pos, hi)
+    if pos < held:
+        ranges.append([pos, held])
+    offset = start - begins
+    length = ends - begins
+    captured = []
+    for lo, hi in ranges:
+        lo, hi = max(0.0, lo + offset), min(float(length), hi + offset)
+        if hi - lo >= 0.05:
+            captured.append([round(lo, 1), round(hi, 1)])
+    return {
+        "fallback": fallback,
+        "title": title,
+        "begins_at": begins, "ends_at": ends, "duration": length,
+        "position": round(min(max(0.0, at - begins), float(length)), 1),
+        "player_offset": round(offset, 1),
+        "started_at": int(start),
+        "captured": captured,
+        "live_edge": round(min(max(0.0, held + offset), float(length)), 1),
+    }
 
 
 @router.post("/api/tv/recordings/{rec_id}/position")
