@@ -965,6 +965,55 @@ def main():
                         (b, e, row_id),
                     )
         web.app.state.no_guide_saved = None
+        _bare_off()
+
+    BARE_VCN = "77.1"
+
+    # The demo box carries no playlist channel, and a playlist box would take
+    # every other channel off the lineup. A booking later only asks that some
+    # tuner could carry it, so that one answer is given here.
+    from app import tuner as _tuner
+    _real_check = _tuner.check
+
+    def _check(vcn, later=False):
+        if str(vcn) == BARE_VCN and later:
+            return None
+        return _real_check(vcn, later)
+
+    _tuner.check = _check
+
+    def _bare_off():
+        from app.guides import index as guide_index
+        with db.tx() as c:
+            c.execute("DELETE FROM channels WHERE vcn = ?", (BARE_VCN,))
+            c.execute("DELETE FROM playlist_channels WHERE playlist_id = 98")
+            c.execute("DELETE FROM playlists WHERE id = 98")
+            c.execute("DELETE FROM recordings WHERE channel_vcn = ?", (BARE_VCN,))
+            guide_index.rebuild_channels_fts(c)
+        guide_index.bump_meta_version()
+
+    @web.app.post("/test/bare_channel")
+    def _bare_on():
+        """Test only: a playlist channel with no guide at all, so the server
+        really calls it No guide (the channel on the Plex house is Plex's)
+        and Record by time is offered. /test/no_guide/off removes it."""
+        from app.guides import index as guide_index
+        _bare_off()
+        now = int(time.time())
+        with db.tx() as c:
+            c.execute("INSERT INTO playlists (id, name, location, enabled) VALUES "
+                      "(98, 'Test bare', 'http://127.0.0.1:9/bare.m3u', 1)")
+            c.execute("INSERT INTO channels (vcn, call_sign, title, made_by, source_kind, playlist_id, "
+                      "group_title, active, shown, is_favorite, vcn_major, vcn_minor, updated_at) "
+                      "VALUES (?, 'BARE', 'No guide test', 'm3u', 'm3u', 98, 'Bare', 1, 1, 0, 77, 1, ?)",
+                      (BARE_VCN, now))
+            c.execute("INSERT INTO playlist_channels (playlist_id, ext_key, name, group_title, url, vcn, enabled) "
+                      "VALUES (98, 'bare-1', 'No guide test', 'Bare', 'http://127.0.0.1:9/s/bare', ?, 1)",
+                      (BARE_VCN,))
+            guide_index.sync_channel_metadata(c, [BARE_VCN])
+            guide_index.rebuild_channels_fts(c)
+        guide_index.bump_meta_version()
+        return {"ok": True, "vcn": BARE_VCN}
 
     @web.app.post("/test/no_guide")
     def _no_guide(vcn: str = NO_GUIDE_VCN):
