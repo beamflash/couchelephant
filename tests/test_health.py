@@ -460,3 +460,83 @@ def test_the_tip_says_that_series_already_work_without_a_key():
     raised = health.keys_tip(has_tmdb=False, has_sportsdb=False,
                              film_passes=0, team_passes=1)
     assert "TVmaze" in raised[0]["detail"]
+
+
+# ---- a guide source running short (12 hours) ----
+
+HOUR = 3600
+
+
+def _short_house(*, ends_in, last_ok=True, shown=1, linked=True, enabled=1):
+    """One xmltv source with one channel and one airing ending `ends_in` s out."""
+    now = int(time.time())
+    with db.tx() as c:
+        for t in ("airings", "programs", "channels", "guide_channels",
+                  "guide_sources", "notices"):
+            c.execute(f"DELETE FROM {t}")
+        sid = c.execute(
+            "INSERT INTO guide_sources (kind, name, enabled, last_ok_at) "
+            "VALUES ('xmltv', 'Home IPTV', ?, ?)",
+            (enabled, now if last_ok else None)).lastrowid
+        gid = c.execute("INSERT INTO guide_channels (source_id, ext_id) "
+                        "VALUES (?, 'x')", (sid,)).lastrowid
+        c.execute("INSERT INTO channels (vcn, shown, guide_channel_id) "
+                  "VALUES ('9.1', ?, ?)", (shown, gid if linked else None))
+        c.execute("INSERT INTO programs (guid, source_id) VALUES ('g1', ?)", (sid,))
+        c.execute("INSERT INTO airings (id, program_guid, channel_vcn, begins_at, "
+                  "ends_at) VALUES ('a1', 'g1', '9.1', ?, ?)",
+                  (now - HOUR, now + ends_in))
+    return sid, now
+
+
+def _raised():
+    return [n for n in health.open_notices()
+            if n["code"].startswith(health.SOURCE_SHORT_PREFIX)]
+
+
+def test_a_source_ending_inside_twelve_hours_raises_then_clears():
+    from app import guides
+    sid, now = _short_house(ends_in=4 * HOUR)
+    guides.check_coverage(now)
+    n, = _raised()
+    assert n["code"] == f"{health.SOURCE_SHORT_PREFIX}{sid}"
+    assert "Home IPTV" in n["detail"] and "4 hours" in n["detail"]
+    assert n["severity"] == "warn"
+    with db.tx() as c:
+        c.execute("UPDATE airings SET ends_at = ?", (now + 12 * HOUR,))
+    guides.check_coverage(now)
+    assert _raised() == []
+
+
+def test_an_empty_guide_is_bad_and_a_removed_source_clears():
+    from app import guides
+    sid, now = _short_house(ends_in=-HOUR)
+    guides.check_coverage(now)
+    assert _raised()[0]["severity"] == "bad"
+    with db.tx() as c:
+        c.execute("UPDATE guide_sources SET enabled = 0")
+    guides.check_coverage(now)
+    assert _raised() == []
+
+
+@pytest.mark.parametrize("kw", [{"shown": 0}, {"linked": False},
+                                {"last_ok": False}, {"enabled": 0}])
+def test_what_does_not_count_does_not_warn(kw):
+    from app import guides
+    _, now = _short_house(ends_in=HOUR, **kw)
+    guides.check_coverage(now)
+    assert _raised() == []
+
+
+def test_the_notice_shows_in_the_api_behind_https_and_clears(client):
+    from app import guides
+    _, now = _short_house(ends_in=2 * HOUR)
+    guides.check_coverage(now)
+    h = {"X-Forwarded-Proto": "https"}
+    codes = [n["code"] for n in client.get("/api/notices", headers=h).json()["notices"]]
+    assert any(c.startswith(health.SOURCE_SHORT_PREFIX) for c in codes)
+    with db.tx() as c:
+        c.execute("UPDATE airings SET ends_at = ?", (now + 3 * DAY,))
+    guides.check_coverage(now)
+    codes = [n["code"] for n in client.get("/api/notices", headers=h).json()["notices"]]
+    assert not any(c.startswith(health.SOURCE_SHORT_PREFIX) for c in codes)

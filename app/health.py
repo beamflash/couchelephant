@@ -33,6 +33,8 @@ FOLDER_BLOCKED = "folder_blocked"
 RECORDING_ART = "recording_art"
 PASS_NO_MATCH = "pass_no_match_after_source_change"
 PLEX_DVR_RULES = "plex_dvr_rules"
+# One per guide source that is running short, keyed by the source's id.
+SOURCE_SHORT_PREFIX = "guide_source_short_"
 PLEXREC_PREFIX = "plexrec_"
 PLEXREC_NO_FILE = "plexrec_no_file_"
 PLEXREC_FOLDER = "plexrec_folder_"
@@ -70,6 +72,11 @@ STALE_GRACE = 2
 # is the consequence rather than the cause, and it is the one that costs you a
 # recording, so it is worth its own notice.
 SHORT_GUIDE_DAYS = 3
+
+# A source reaching less than this far ahead is about to leave the guide blank.
+# Deliberately tighter than SHORT_GUIDE_DAYS: it is for sources that normally
+# reach days ahead, so half a day is a refresh that has plainly stopped.
+SOURCE_SHORT_HOURS = 12
 
 DAY = 86400
 
@@ -145,6 +152,42 @@ def check(*, tasks: list[dict], refreshed_at: int | None,
                         "Plex, under Live TV & DVR.",
             })
     return out
+
+
+def _reach(seconds: int) -> str:
+    h = seconds // 3600
+    if seconds < 3600:
+        return "less than an hour"
+    return "1 hour" if h == 1 else f"{h} hours"
+
+
+def source_short(name: str, source_id: int, ends_at: int | None,
+                 now: int) -> dict | None:
+    """The notice for one guide source whose listings end within 12 hours.
+
+    `ends_at` is the latest end among the source's shown channels, or None when
+    the source holds nothing at all for them. The caller decides which sources
+    are in scope; this only judges the number.
+    """
+    left = (ends_at or 0) - now
+    if left >= SOURCE_SHORT_HOURS * 3600:
+        return None
+    if left <= 0:
+        detail = (f"The {name} guide has run out: it has nothing listed from "
+                  f"now on, so the channels it covers show no schedule.")
+    else:
+        detail = (f"The {name} guide reaches only {_reach(left)} ahead. When it "
+                  f"runs out, its channels show no schedule and nothing on "
+                  f"them can be found or recorded.")
+    return {
+        "code": f"{SOURCE_SHORT_PREFIX}{source_id}",
+        "severity": "bad" if left <= 0 else "warn",
+        "title": f"The {name} guide is running out",
+        "detail": detail,
+        "hint": "The service behind it has probably stopped refreshing. Press "
+                "Refresh now on this source in Settings, then Sources, and "
+                "check its address or login if it fails.",
+    }
 
 
 def unreachable(detail: str) -> list[dict]:

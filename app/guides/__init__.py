@@ -156,6 +156,46 @@ def _run_row(row, now: int, wait: int):
     return bool(ok), detail
 
 
+def check_coverage(now: int | None = None) -> int:
+    """Raise or clear the "guide is running out" notice of each enabled source.
+
+    Plex is left to its own, wider check in health.check. A source counts only
+    once it has refreshed successfully (a new one is still loading), and only
+    through the channels that are shown and linked to it: a hidden or off
+    channel, or one set to No guide, is not a reason to warn. Never raises.
+    """
+    from .. import health
+    now = int(time.time()) if now is None else now
+    try:
+        raised = []
+        for row in sources(enabled_only=True):
+            if row["kind"] == "plex" or not row["last_ok_at"]:
+                continue
+            link = ("FROM channels c JOIN guide_channels g ON g.id = c.guide_channel_id "
+                    "WHERE g.source_id = ? AND c.shown = 1")
+            if not db.one("SELECT 1 " + link, (row["id"],)):
+                continue
+            end = db.one(
+                "SELECT MAX(a.ends_at) m FROM airings a JOIN programs p "
+                "ON p.guid = a.program_guid WHERE p.source_id = ? AND "
+                "a.channel_vcn IN (SELECT c.vcn " + link + ")",
+                (row["id"], row["id"]))["m"]
+            n = health.source_short(row["name"], row["id"], end, now)
+            if n:
+                raised.append(n)
+        # Also owns the code of any source since removed or turned off, so its
+        # notice does not outlive it.
+        owns = {n["code"] for n in raised} | {
+            r["code"] for r in db.query(
+                "SELECT code FROM notices WHERE resolved_at IS NULL AND code LIKE ?",
+                (health.SOURCE_SHORT_PREFIX + "%",))}
+        health.record(raised, now, owns=owns)
+        return len(raised)
+    except Exception:
+        log.exception("could not check how far the guide sources reach")
+        return 0
+
+
 def refresh(source_id: int) -> tuple[bool, str]:
     """Run one source now, due or not. Raises Busy when another run is going."""
     if not RUN_LOCK.acquire(blocking=False):
@@ -165,7 +205,9 @@ def refresh(source_id: int) -> tuple[bool, str]:
         cls = KINDS.get(row["kind"]) if row else None
         if cls is None:
             return False, "no such guide source"
-        return _run_row(row, int(time.time()), cls().interval_seconds(row))
+        out = _run_row(row, int(time.time()), cls().interval_seconds(row))
+        check_coverage()
+        return out
     finally:
         RUN_LOCK.release()
 
@@ -183,6 +225,7 @@ def refresh_all() -> list[tuple[int, bool, str]]:
                 continue
             ok, detail = _run_row(row, int(time.time()), cls().interval_seconds(row))
             out.append((row["id"], ok, detail))
+        check_coverage()
         return out
     finally:
         RUN_LOCK.release()
@@ -198,6 +241,9 @@ def run_due(now: int | None = None) -> list[tuple[int, bool, str]]:
             done = done + playlist.run_due(now)
         except Exception:
             log.exception("the playlist refresh pass failed")
+        # Every tick, not only after a run: a source that keeps failing still
+        # has to be judged by the clock.
+        check_coverage(now)
         return done
 
 
