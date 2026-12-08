@@ -862,14 +862,46 @@ def test_the_same_manual_booking_twice_is_refused(client, no_plex, tuner):
     assert _manual(client, start=NOW + 3 * H).status_code == 200
 
 
+HTTPS = {"X-Forwarded-Proto": "https"}
+
+
+def _signed_in_house(client):
+    """Sign-in on, one owner, and a television paired with its own key."""
+    from app import auth
+    db.set_setting("auth_mode", "local")
+    admin = auth.create_user("owner", "a-good-password")
+    asked = client.post("/api/tv/pair", data={"name": "Den"}, headers=HTTPS).json()
+    client.cookies.set(auth.SESSION_COOKIE, auth.create_session(admin))
+    client.post("/api/tv/devices/approve", data={"code": asked["code"]}, headers=HTTPS)
+    client.cookies.clear()
+    key = client.post("/api/tv/pair/poll", data={"secret": asked["secret"]},
+                      headers=HTTPS).json()["key"]
+    return {"Authorization": f"Bearer {key}", **HTTPS}
+
+
+def _by_time_form():
+    return {"vcn": "5.1", "starts_at": str(NOW + H), "stops_at": str(NOW + 2 * H),
+            "title": "Late show"}
+
+
 def test_a_paired_app_records_by_time_through_its_own_route(client, no_plex, tuner):
-    from tests.test_tv_api import _pair
     _bare_channel()
-    tv = _pair(client)
-    r = client.post("/api/tv/record/manual", headers=tv, data={
-        "vcn": "5.1", "starts_at": str(NOW + H), "stops_at": str(NOW + 2 * H), "title": "Late show"})
+    tv = _signed_in_house(client)
+    r = client.post("/api/tv/record/manual", headers=tv, data=_by_time_form())
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
     assert db.one("SELECT title FROM recordings WHERE kind = 'recording'")["title"] == "Late show"
     bad = client.post("/api/tv/record/manual", headers=tv, data={
-        "vcn": "5.1", "starts_at": str(NOW + 2 * H), "stops_at": str(NOW + H)})
+        **_by_time_form(), "starts_at": str(NOW + 2 * H), "stops_at": str(NOW + H)})
     assert bad.status_code == 400
+
+
+def test_by_time_booking_needs_a_key_and_a_device_key_stays_on_its_own_route(client, no_plex, tuner):
+    _bare_channel()
+    tv = _signed_in_house(client)
+    for headers in (HTTPS, {**HTTPS, "Authorization": "Bearer not-a-real-key"}):
+        r = client.post("/api/tv/record/manual", headers=headers, data=_by_time_form())
+        assert r.status_code in (401, 403), r.text
+    # A television's key opens /api/tv/ and nothing else.
+    r = client.post("/api/record/manual", headers=tv, data=_by_time_form())
+    assert r.status_code in (401, 403), r.text
+    assert db.one("SELECT COUNT(*) c FROM recordings")["c"] == 0
