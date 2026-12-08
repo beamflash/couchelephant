@@ -921,13 +921,18 @@ def main():
         web.app.state.ending_soon_saved = None
 
     @web.app.post("/test/ending_soon")
-    def _ending_soon(vcn: str = "2.1", seconds: int = 30):
+    def _ending_soon(vcn: str = "2.1", seconds: int = 30, minutes: int = 0):
         """Test only: seed a live airing on vcn that ends in `seconds` so tests
         can wait past ends_at while it remains in the loaded guide window."""
         _ending_soon_off()
         now = int(time.time())
         span = max(5, min(int(seconds), 120))
         begins_at = now - 1800
+        if minutes > 0:
+            # A long airing that began five minutes ago: the live scrub bar's
+            # window has room both sides of where a fresh tune starts.
+            span = minutes * 60
+            begins_at = now - 300
         ends_at = now + span
         with db.tx() as c:
             ch = c.execute(
