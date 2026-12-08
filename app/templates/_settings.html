@@ -362,6 +362,11 @@
               </select>
               <button type="button" class="primary" id="plstadd">Add</button>
             </div>
+            <div class="row">
+              <label><input type="checkbox" id="plstignore"> Ignore playlist numbers, start at</label>
+              <input id="plstfirst" type="number" min="1" max="99999" value="1" style="width:100px"
+                     aria-label="First channel number">
+            </div>
             <span class="help">Streams at once (most providers allow one or two), refresh hours, and live buffer.
               A long playlist starts with every channel off. Pick the groups you want after it is added.</span>
           </div>

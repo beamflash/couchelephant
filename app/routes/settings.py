@@ -781,6 +781,7 @@ def _playlist_out(r) -> dict:
             "hours": r["hours"] or 24, "max_streams": r["max_streams"] or 1,
             "user_agent": r["user_agent"] or "", "header_names": _header_names(r),
             "number_start": r["number_start"], "number_from_name": bool(r["number_from_name"]),
+            "ignore_tvg_chno": bool(r["ignore_tvg_chno"]),
             "last_ok_at": r["last_ok_at"], "last_error": r["last_error"],
             "channels": n["on_"], "total": n["total"],
             "live_buffer_seconds": (10 if r["live_buffer_seconds"] is None
@@ -829,6 +830,7 @@ def playlist_add(request: Request, name: str = Form(""), location: str = Form(""
                  hours: str = Form(""), max_streams: str = Form(""),
                  user_agent: str = Form(""), headers: str = Form(""),
                  number_start: str = Form(""), number_from_name: str = Form("0"),
+                 ignore_tvg_chno: str = Form("0"),
                  live_buffer_seconds: str = Form("10")):
     if (no := _admin_only(request)):
         return no
@@ -842,14 +844,17 @@ def playlist_add(request: Request, name: str = Form(""), location: str = Form(""
         buf = _int_in(live_buffer_seconds, 0, 30, "Live buffer", 10)
     except ValueError as e:
         return _no(str(e))
+    if _bool(ignore_tvg_chno) and start is None:
+        return _no("Say which number to start at.")
     name = name.strip()[:80] or "Playlist"
     with db.tx() as c:
         pid = c.execute(
             "INSERT INTO playlists (name, location, hours, max_streams, user_agent, headers, "
-            "number_start, number_from_name, live_buffer_seconds, added_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "number_start, number_from_name, ignore_tvg_chno, live_buffer_seconds, "
+            "added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (name, location.strip(), hrs, streams, user_agent.strip()[:200] or None, hdrs,
-             start, 1 if _bool(number_from_name) else 0, buf, int(time.time()))).lastrowid
+             start, 1 if _bool(number_from_name) else 0,
+             1 if _bool(ignore_tvg_chno) else 0, buf, int(time.time()))).lastrowid
     if not guides.RUN_LOCK.acquire(blocking=False):
         _drop_playlist(pid)
         return _no("A guide refresh is already running", 409)
@@ -880,6 +885,7 @@ def playlist_edit(request: Request, pid: int, name: str | None = Form(None),
                   headers: str | None = Form(None), clear_headers: str | None = Form(None),
                   number_start: str | None = Form(None),
                   number_from_name: str | None = Form(None),
+                  ignore_tvg_chno: str | None = Form(None),
                   location: str | None = Form(None),
                   live_buffer_seconds: str | None = Form(None)):
     if (no := _admin_only(request)):
@@ -911,10 +917,15 @@ def playlist_edit(request: Request, pid: int, name: str | None = Form(None),
                                     if number_start.strip() else None)
         if number_from_name is not None:
             sets["number_from_name"] = 1 if _bool(number_from_name) else 0
+        if ignore_tvg_chno is not None:
+            sets["ignore_tvg_chno"] = 1 if _bool(ignore_tvg_chno) else 0
         if live_buffer_seconds is not None:
             sets["live_buffer_seconds"] = _int_in(live_buffer_seconds, 0, 30, "Live buffer")
     except ValueError as e:
         return _no(str(e))
+    if sets.get("ignore_tvg_chno", row["ignore_tvg_chno"]) \
+            and not sets.get("number_start", row["number_start"]):
+        return _no("Say which number to start at.")
     new_loc = location.strip() if location is not None else ""
     if not (sets or new_loc):
         return JSONResponse({"ok": True, "playlist": _playlist_out(row)})
@@ -941,7 +952,7 @@ def playlist_edit(request: Request, pid: int, name: str | None = Form(None),
             c.execute("UPDATE playlists SET " + ", ".join(f"{k} = ?" for k in sets)
                       + " WHERE id = ?", (*sets.values(), pid))
     playlist._sync_box(pid)
-    if {"enabled", "number_start", "number_from_name"} & set(sets) or new_loc:
+    if {"enabled", "number_start", "number_from_name", "ignore_tvg_chno"} & set(sets) or new_loc:
         _after_numbers(pid)
     elif "name" in sets:
         guide_index.bump_meta_version()

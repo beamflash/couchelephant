@@ -953,6 +953,13 @@ MIGRATIONS = [
     ("airings", "genre_mask", "INTEGER NOT NULL DEFAULT 0"),
     ("tuner_boxes", "live_buffer_seconds", "INTEGER"),
     ("playlists", "live_buffer_seconds", "INTEGER"),
+    # Ignore tvg-chno and number the playlist from number_start. numbers_applied
+    # remembers which mode the entries were last numbered in, so a change of
+    # mode renumbers once and an ordinary refresh does not.
+    ("playlists", "ignore_tvg_chno", "INTEGER DEFAULT 0"),
+    ("playlists", "numbers_applied", "TEXT"),
+    # Where the entry sits in the playlist file, for numbering in file order.
+    ("playlist_channels", "position", "INTEGER"),
 ]
 
 

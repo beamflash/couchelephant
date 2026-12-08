@@ -67,6 +67,8 @@
           '. Empty keeps them' : '') + '"></textarea></label> ' +
         '<label>First number <input class="pstart" type="number" min="1" max="99999" value="' +
         (p.number_start || '') + '" placeholder="automatic" style="width:100px"></label> ' +
+        '<label><input type="checkbox" class="pignore"' + (p.ignore_tvg_chno ? ' checked' : '') +
+        '> Ignore playlist numbers, start at the first number</label> ' +
         '<label><input type="checkbox" class="pname-num"' + (p.number_from_name ? ' checked' : '') +
         '> Take a number from the channel name</label> ' +
         '<button type="button" class="tiny primary" data-act="pl-save">Save</button></details></div>';
@@ -178,6 +180,7 @@
           headers: box.querySelector('.phead').value, location: box.querySelector('.ploc').value,
           number_start: box.querySelector('.pstart').value,
           number_from_name: box.querySelector('.pname-num').checked ? '1' : '0',
+          ignore_tvg_chno: box.querySelector('.pignore').checked ? '1' : '0',
           live_buffer_seconds: box.querySelector('.pbuf').value};
         btn.disabled = true;
         send('POST', '/api/playlists/' + id, o).then(fail).then(function (d) {
@@ -202,9 +205,12 @@
       if (!loc.value.trim() || add.disabled) return;
       add.disabled = true; add.textContent = 'Reading...'; say.textContent = '';
       var bufEl = root.querySelector('#plstbuf');
+      var ignEl = root.querySelector('#plstignore');
       send('POST', '/api/playlists', {name: root.querySelector('#plstname').value,
         location: loc.value, max_streams: root.querySelector('#plststreams').value,
         hours: root.querySelector('#plsthours').value,
+        ignore_tvg_chno: ignEl && ignEl.checked ? '1' : '0',
+        number_start: ignEl && ignEl.checked ? root.querySelector('#plstfirst').value : '',
         live_buffer_seconds: bufEl ? bufEl.value : '10'}).then(fail).then(function (d) {
         add.disabled = false; add.textContent = 'Add';
         if (d.ok) {

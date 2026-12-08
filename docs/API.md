@@ -86,8 +86,8 @@ All of these need an administrator. A failure is `{ok: false, error}`.
 | `POST /api/channels/{vcn}` | `number` (like 7 or 7.1), `hidden`, `favorite`, `prefer` (`hdhr`, `iptv` or empty), `guide_channel_id` (an id, `none` for No guide, blank for automatic) |
 | `POST /api/prefer-kind` | `kind`: which tuner kind goes first when two carry a channel |
 | `GET /api/playlists` | Every playlist. Never a stream link |
-| `POST /api/playlists` | Add one: `name`, `location`, `hours` (1 to 168, 24), `max_streams` (1 to 16, 1), `user_agent`, `headers`, `number_start`, `number_from_name`. It is read first; answers `entries` and `big` (more than 500 entries: every channel starts off) |
-| `POST /api/playlists/{id}` | Change any of those, and `enabled`. A new `location` is tried first, and nothing is saved if it fails. `clear_headers` drops the headers |
+| `POST /api/playlists` | Add one: `name`, `location`, `hours` (1 to 168, 24), `max_streams` (1 to 16, 1), `user_agent`, `headers`, `number_start`, `number_from_name`, `ignore_tvg_chno` (`1` ignores the playlist's own numbers and counts up from `number_start`, which is then required). It is read first; answers `entries` and `big` (more than 500 entries: every channel starts off) |
+| `POST /api/playlists/{id}` | Change any of those, and `enabled`. A new `location` is tried first, and nothing is saved if it fails. `clear_headers` drops the headers. With `ignore_tvg_chno` on, `tvg-chno`, `channel-number` and numbers in names are ignored: the enabled channels count up from `number_start` in playlist order, skipping numbers other sources hold. A channel keeps its number on later refreshes; a new one takes the lowest free number from `number_start`; your own number for a channel always wins. Turning it on or off, or changing `number_start` while on, renumbers once |
 | `POST /api/playlists/{id}/refresh` | Read it now |
 | `GET /api/playlists/{id}/groups` | The groups with their counts. With `group` (blank for none) and `q`, the channels in one, up to 200 |
 | `POST /api/playlists/{id}/groups` | Turn a `group`, or one `entry`, on or off with `enabled`. Numbers are given again |

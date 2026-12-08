@@ -130,12 +130,14 @@ def _num(text):
     return _norm(t) if _NUMBER.match(t) and float(t) > 0 else None
 
 
-def _wanted(entry, from_name):
+def _wanted(entry, from_name, ignore=False):
     """(rule rank, number) the entry asks for, or None. Rank 1 is the user's
     own number, 3 the playlist's: tvg-chno, channel-number, a number in the
-    name."""
+    name. With the playlist's numbers ignored only the user's own is left."""
     if _num(entry["user_number"]):
         return 1, _num(entry["user_number"])
+    if ignore:
+        return None
     if _num(entry["number"]):
         return 3, _num(entry["number"])
     if from_name:
@@ -206,9 +208,16 @@ def assign_numbers(playlist_id: int) -> dict:
                       "ON c.vcn = e.vcn WHERE e.enabled = 0 AND c.made_by = 'm3u'"):
         if _customised(r):
             held[_norm(r["vcn"])] = r["id"]
-    entries = db.query("SELECT * FROM playlist_channels WHERE playlist_id = ? "
-                       "AND enabled = 1 ORDER BY id", (playlist_id,))
-    wants = {e["id"]: _wanted(e, pl["number_from_name"]) for e in entries}
+    ignore = bool(pl["ignore_tvg_chno"])
+    # Playlist order when numbering from N; the number each channel already has
+    # is kept on later runs, so only a change of mode (or of N) renumbers.
+    entries = db.query(
+        "SELECT * FROM playlist_channels WHERE playlist_id = ? AND enabled = 1 "
+        + ("ORDER BY position IS NULL, position, id" if ignore else "ORDER BY id"),
+        (playlist_id,))
+    sig = f"1:{pl['number_start'] or ''}" if ignore else "0"
+    reset = (pl["numbers_applied"] or "0") != sig
+    wants = {e["id"]: _wanted(e, pl["number_from_name"], ignore) for e in entries}
     result: dict[int, tuple[str, int]] = {}
     asked = sorted((e for e in entries if wants[e["id"]]),
                    key=lambda e: (wants[e["id"]][0], e["id"]))
@@ -221,7 +230,7 @@ def assign_numbers(playlist_id: int) -> dict:
     # nothing drifts from one run to the next; only then do new ones take
     # the next free number in the range.
     for e in entries:
-        old = _norm(e["vcn"]) if e["vcn"] else None
+        old = _norm(e["vcn"]) if e["vcn"] and not reset else None
         if e["id"] not in result and old and old not in taken \
                 and held.get(old, e["id"]) == e["id"]:
             taken.add(old)
@@ -241,6 +250,7 @@ def assign_numbers(playlist_id: int) -> dict:
                       (n, clash, eid))
         c.execute("UPDATE playlist_channels SET number_clash = 0 "
                   "WHERE playlist_id = ? AND enabled = 0", (playlist_id,))
+        c.execute("UPDATE playlists SET numbers_applied = ? WHERE id = ?", (sig, playlist_id))
     return {"clashes": clashes, "assigned": len(result)}
 
 
@@ -494,6 +504,9 @@ def refresh(playlist_id: int) -> dict:
                 "INSERT INTO playlist_channels (playlist_id, ext_key, name, tvg_id, "
                 "tvg_name, group_title, logo_url, url, number, enabled) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", inserts)
+        c.executemany(
+            "UPDATE playlist_channels SET position = ? WHERE playlist_id = ? AND ext_key = ?",
+            [(i, playlist_id, e["ext_key"]) for i, e in enumerate(entries)])
         # Gone from the list: turned off, not forgotten, so a recording that
         # points at the number still finds its channel.
         gone = [(r["id"],) for r in existing if r["id"] not in matched_ids]

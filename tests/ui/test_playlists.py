@@ -75,3 +75,42 @@ def test_add_a_playlist_pick_a_group_see_the_clash_and_remove_it(page, tmp_path)
         assert page.csp_violations == []
     finally:
         stop()
+
+
+def test_ignore_playlist_numbers_is_set_when_adding_and_edited_after(page, tmp_path):
+    m3u = tmp_path / "list.m3u"
+    m3u.write_text(
+        "#EXTM3U\n"
+        '#EXTINF:-1 tvg-chno="9" group-title="A",One\nhttp://s.example/1.ts\n'
+        '#EXTINF:-1 tvg-chno="8" group-title="A",Two\nhttp://s.example/2.ts\n')
+    _bare()
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="plex"]')
+    page.click('#settabs .tab:has-text("Sources")')
+    page.fill("#plstname", "Numbered")
+    page.fill("#plstloc", str(m3u))
+    page.check("#plstignore")
+    page.fill("#plstfirst", "400")
+    page.click("#plstadd")
+    row = page.locator("#plstlist .tbox")
+    row.wait_for()
+    nums = lambda: {r["name"]: r["vcn"] for r in db.query(  # noqa: E731
+        "SELECT name, vcn FROM playlist_channels")}
+    assert nums() == {"One": "400", "Two": "401"}
+    # Edit: untick it and the playlist's own numbers come back.
+    row.locator("details.gsedit summary").click()
+    assert row.locator("input.pignore").is_checked()
+    row.locator("input.pignore").uncheck()
+    row.locator('button[data-act="pl-save"]').click()
+    page.wait_for_function(
+        "() => !document.querySelector('#plstlist .pignore') "
+        "|| !document.querySelector('#plstlist .pignore').checked")
+    page.wait_for_function(
+        "() => document.querySelector('#plstlist .tbox') !== null")
+    for _ in range(50):
+        if nums() == {"One": "9", "Two": "8"}:
+            break
+        page.wait_for_timeout(100)
+    assert nums() == {"One": "9", "Two": "8"}
+    assert page.csp_violations == []

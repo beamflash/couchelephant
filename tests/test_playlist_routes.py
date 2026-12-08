@@ -361,3 +361,94 @@ def test_a_deleted_playlists_referenced_channel_is_kept_out_of_sight(client, no_
     got = db.one("SELECT * FROM channels WHERE vcn = ?", (new,))
     assert (got["prefer"], got["hidden"]) == (None, 0)
     assert db.one("SELECT prefer FROM channels WHERE vcn = ?", (vcn,))["prefer"] == "iptv"
+
+
+def _write(path, names, chno=True):
+    """A playlist file: each channel asks for number 50 + its index."""
+    path.write_text("#EXTM3U\n" + "".join(
+        f'#EXTINF:-1 {f"tvg-chno=\"{50 + i}\" " if chno else ""}group-title="G",{n}\n'
+        f"http://s.example/{n.replace(' ', '')}.ts\n" for i, n in enumerate(names)))
+
+
+def _nums():
+    return {r["name"]: r["vcn"] for r in db.query(
+        "SELECT name, vcn FROM playlist_channels WHERE enabled = 1")}
+
+
+def _https(client):
+    client.headers["X-Forwarded-Proto"] = "https"
+    return client
+
+
+def test_ignore_numbers_count_up_from_n_in_file_order_and_stay_stable(client, no_plex, tmp_path):
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta", "Gamma"])
+    r = client.post("/api/playlists", data={
+        "name": "P", "location": str(f), "ignore_tvg_chno": "1", "number_start": "300"})
+    assert r.status_code == 200, r.text
+    p = r.json()["playlist"]
+    assert p["ignore_tvg_chno"] is True and p["number_start"] == 300
+    assert _nums() == {"Alpha": "300", "Beta": "301", "Gamma": "302"}
+    # Beta leaves and Delta arrives at the top of the file: Alpha and Gamma keep
+    # their numbers, Delta takes the next free one (Beta's freed 301).
+    _write(f, ["Delta", "Alpha", "Gamma"])
+    assert client.post(f"/api/playlists/{p['id']}/refresh").json()["ok"]
+    assert _nums() == {"Alpha": "300", "Gamma": "302", "Delta": "301"}
+
+
+def test_ignore_needs_a_start_number(client, no_plex, tmp_path):
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha"])
+    r = client.post("/api/playlists", data={"name": "P", "location": str(f),
+                                            "ignore_tvg_chno": "1"})
+    assert r.status_code == 400 and "start at" in r.json()["error"]
+    assert db.query("SELECT * FROM playlists") == []
+
+
+def test_ignore_on_off_on_renumbers_each_time(client, no_plex, tmp_path):
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta", "Gamma"])
+    pid = client.post("/api/playlists", data={"name": "P", "location": str(f)}
+                      ).json()["playlist"]["id"]
+    assert _nums() == {"Alpha": "50", "Beta": "51", "Gamma": "52"}
+    on = client.post(f"/api/playlists/{pid}", data={"ignore_tvg_chno": "1",
+                                                    "number_start": "700"})
+    assert on.status_code == 200, on.text
+    assert _nums() == {"Alpha": "700", "Beta": "701", "Gamma": "702"}
+    client.post(f"/api/playlists/{pid}", data={"ignore_tvg_chno": "0"})
+    assert _nums() == {"Alpha": "50", "Beta": "51", "Gamma": "52"}
+    client.post(f"/api/playlists/{pid}", data={"ignore_tvg_chno": "1", "number_start": "10"})
+    assert _nums() == {"Alpha": "10", "Beta": "11", "Gamma": "12"}
+    # Changing N alone moves the whole run too.
+    client.post(f"/api/playlists/{pid}", data={"number_start": "20"})
+    assert _nums() == {"Alpha": "20", "Beta": "21", "Gamma": "22"}
+
+
+def test_ignore_a_manual_number_wins_and_others_skip_it(client, no_plex, tmp_path):
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta", "Gamma"])
+    pid = client.post("/api/playlists", data={
+        "name": "P", "location": str(f), "ignore_tvg_chno": "1", "number_start": "100"}
+    ).json()["playlist"]["id"]
+    assert client.post("/api/channels/101", data={"number": "100"}).status_code == 200
+    # Beta now holds 100 by hand; Alpha moves on to the next free number.
+    assert _nums()["Beta"] == "100" and _nums()["Alpha"] != "100"
+    client.post(f"/api/playlists/{pid}/refresh")
+    assert _nums()["Beta"] == "100"
+    assert len(set(_nums().values())) == 3
+
+
+def test_ignore_skips_numbers_other_sources_hold(client, no_plex, tmp_path):
+    _https(client)
+    with db.tx() as c:
+        c.execute("INSERT INTO channels (vcn, call_sign, title) VALUES ('101', 'KANT', 'KANT')")
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta", "Gamma"])
+    client.post("/api/playlists", data={
+        "name": "P", "location": str(f), "ignore_tvg_chno": "1", "number_start": "100"})
+    assert _nums() == {"Alpha": "100", "Beta": "102", "Gamma": "103"}
+    assert db.one("SELECT COALESCE(SUM(number_clash), 0) AS n FROM playlist_channels")["n"] == 0
