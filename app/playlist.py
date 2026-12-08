@@ -188,7 +188,7 @@ def _swap_in_list(c, table, col, old, new):
                       (db.js([new if str(v) == old else v for v in listed]), r["id"]))
 
 
-def rekey(c, old, new, entry_id=None, clash=None) -> None:
+def rekey(c, old, new, entry_id=None, clash=None, plex_grabs=True) -> None:
     """Move one playlist channel from number `old` to `new`, with everything
     that leans on it, inside the caller's transaction: the channel row (and so
     its hidden flag, guide link, logo, language and preferred tuner), guide
@@ -201,7 +201,9 @@ def rekey(c, old, new, entry_id=None, clash=None) -> None:
               "AND program_guid NOT LIKE 'plex://%'", (new, old))
     c.execute("UPDATE OR REPLACE channel_genres SET channel_vcn = ?, "
               "vcn_major = ?, vcn_minor = ? WHERE channel_vcn = ?", (new, major, minor, old))
-    for t in ("recordings", "our_grabs", "plex_grabs", "pass_actions"):
+    # Plex's own grabs belong to Plex's lineup, like its airings: when Plex
+    # takes the number, they stay where they are.
+    for t in ("recordings", "our_grabs", "pass_actions") + (("plex_grabs",) if plex_grabs else ()):
         c.execute(f"UPDATE {t} SET channel_vcn = ? WHERE channel_vcn = ?", (new, old))
     c.execute("UPDATE OR REPLACE favorite_channels SET vcn = ? WHERE vcn = ?", (new, old))
     sets, args = "vcn = ?", [new]
@@ -297,11 +299,10 @@ def assign_numbers(playlist_id: int) -> dict:
     if ignore and not reset:
         # No gap refill: new channels go after the highest number this
         # playlist holds, so a removed channel's number is never handed on.
-        mine = db.query("SELECT vcn FROM playlist_channels WHERE playlist_id = ? "
-                        "AND vcn IS NOT NULL AND (user_number IS NULL OR user_number = '')",
-                        (playlist_id,))
-        top = max([int(r["vcn"]) for r in mine if str(r["vcn"]).isdigit()]
-                  + [int(v) for v, _c in result.values() if v.isdigit()] + [nxt - 1])
+        # Only this mode's own run counts: not a manual number, not a switched-off
+        # entry's number from before.
+        top = max([int(v) for eid, (v, _c) in result.items()
+                   if wants[eid] is None and v.isdigit() and int(v) >= nxt] + [nxt - 1])
         nxt = top + 1
     for e in entries:
         if e["id"] in result:
@@ -314,9 +315,13 @@ def assign_numbers(playlist_id: int) -> dict:
     with db.tx() as c:
         # The channel moves with its number, so a change of mode keeps the
         # person's settings on it. Fresh entries have nothing to move.
-        rekey_many(c, [(e["id"], _norm(e["vcn"]), result[e["id"]][0])
+        rekey_many(c, [(e["id"], e["vcn"], result[e["id"]][0])
                        for e in entries if e["vcn"] and e["id"] in result
-                       and _norm(e["vcn"]) != result[e["id"]][0] and _was_channel(c, e["vcn"])])
+                       and e["vcn"] != result[e["id"]][0] and _was_channel(c, e["vcn"])])
+        # A number handed to another entry is no longer a switched-off entry's.
+        for eid, (n, _c) in result.items():
+            c.execute("UPDATE playlist_channels SET vcn = NULL WHERE enabled = 0 "
+                      "AND vcn = ? AND id != ?", (n, eid))
         for eid, (n, clash) in result.items():
             c.execute("UPDATE playlist_channels SET vcn = ?, number_clash = ? WHERE id = ?",
                       (n, clash, eid))

@@ -1256,7 +1256,7 @@ def _free_playlist_number(c, vcn, plex_vcns) -> set:
         while str(n) in used:
             n += 1
     new = str(n)
-    playlist.rekey(c, vcn, new, clash=1)
+    playlist.rekey(c, vcn, new, clash=1, plex_grabs=False)
     _tell_number_taken(c, vcn, new)
     return {r["playlist_id"] for r in entries}
 

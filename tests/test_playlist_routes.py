@@ -531,3 +531,61 @@ def test_turning_ignore_on_reads_the_file_order_first(client, no_plex, tmp_path)
     _write(f, ["Beta", "Alpha"])
     client.post(f"/api/playlists/{pid}", data={"ignore_tvg_chno": "1", "number_start": "10"})
     assert _nums() == {"Beta": "10", "Alpha": "11"}
+
+
+def _star(vcn):
+    with db.tx() as c:
+        c.execute("INSERT INTO favorite_channels (vcn, added_at) VALUES (?, 1)", (vcn,))
+
+
+def test_auto_a_number_handed_on_stays_with_its_new_channel(client, no_plex, tmp_path):
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta", "Gamma"], chno=False)
+    pid = client.post("/api/playlists", data={"name": "P", "location": str(f)}).json()["playlist"]["id"]
+    _write(f, ["Alpha", "Gamma"], chno=False)
+    client.post(f"/api/playlists/{pid}/refresh")
+    _write(f, ["Alpha", "Gamma", "Delta"], chno=False)
+    client.post(f"/api/playlists/{pid}/refresh")
+    d = _nums()["Delta"]
+    _star(d)
+    client.post(f"/api/playlists/{pid}/refresh")
+    assert _nums()["Delta"] == d
+    assert db.one("SELECT 1 FROM favorite_channels WHERE vcn = ?", (d,))
+
+
+def test_ignore_new_channel_ignores_stale_and_manual_numbers(client, no_plex, tmp_path):
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta", "Gamma"])
+    pid = client.post("/api/playlists", data={"name": "P", "location": str(f)}).json()["playlist"]["id"]
+    _write(f, ["Alpha", "Gamma"])
+    client.post(f"/api/playlists/{pid}/refresh")
+    client.post(f"/api/playlists/{pid}", data={"ignore_tvg_chno": "1", "number_start": "10"})
+    _write(f, ["Alpha", "Gamma", "Delta"])
+    client.post(f"/api/playlists/{pid}/refresh")
+    assert _nums() == {"Alpha": "10", "Gamma": "11", "Delta": "12"}
+
+
+def test_ignore_a_manual_number_does_not_push_new_channels_to_9001(client, no_plex, tmp_path):
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta"])
+    pid = client.post("/api/playlists", data={
+        "name": "P", "location": str(f), "ignore_tvg_chno": "1", "number_start": "100"}
+    ).json()["playlist"]["id"]
+    assert client.post("/api/channels/101", data={"number": "9000"}).status_code == 200
+    _write(f, ["Alpha", "Beta", "Delta"])
+    client.post(f"/api/playlists/{pid}/refresh")
+    assert _nums()["Delta"] == "101"
+
+
+def test_plex_taking_a_number_leaves_plex_grabs_alone(no_plex):
+    from app import playlist
+    with db.tx() as c:
+        c.execute("INSERT INTO channels (vcn, call_sign, title, made_by) VALUES ('7','X','X','m3u')")
+        c.execute("INSERT INTO plex_grabs (channel_vcn) VALUES ('7')")
+        c.execute("INSERT INTO our_grabs (airing_id, channel_vcn) VALUES ('a', '7')")
+        playlist.rekey(c, "7", "8", plex_grabs=False)
+    assert db.one("SELECT channel_vcn FROM plex_grabs")["channel_vcn"] == "7"
+    assert db.one("SELECT channel_vcn FROM our_grabs")["channel_vcn"] == "8"
