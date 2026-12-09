@@ -33,7 +33,9 @@ talks to replaced:
     /test/end?id=&why= ends a session with that reason, /test/feeds?n= sets
     the most live copies at once, /test/slowstart?seconds= answers a live
     start that long after its session is made, and /test/oldserver?on=1
-    answers as 1.5.61 did (no layouts, live record or live start cancel).
+    answers as 1.5.61 did (no layouts, live record or live start cancel),
+    and POST /test/tuner_stall?seconds=N (1 to 60) makes the fake tuner send
+    nothing for N seconds, so a live copy has a hole in the middle.
     GET /test/reports lists what arrived (with the App Check header each
     carried, and the sealed bytes) and POST /test/reports/reset empties it;
   - with AWAY=1, Use away from home on: the same port also answers HTTPS
@@ -721,6 +723,14 @@ def main():
         channels at once is over them. 0 puts the real count back."""
         _pass_routes._tuner_total = (lambda: n) if n else _real_tuner_total
         return {"ok": True, "tuners": n or _real_tuner_total()}
+
+    @web.app.post("/test/tuner_stall")
+    def _tuner_stall(seconds: int = 12):
+        """Test only: the fake tuner sends nothing for this many seconds
+        (1 to 60), then carries on."""
+        n = max(1, min(60, seconds))
+        fake_tuner.STATE.stall_until = time.time() + n
+        return {"ok": True, "seconds": n}
 
     from app import plextv as _plextv
     plex_email = {"v": ""}

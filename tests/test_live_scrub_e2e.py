@@ -69,3 +69,25 @@ def test_player_offset_is_right_after_the_converter_restarts_from_the_end(client
     # after the tune.
     assert 300 + 7 <= s["captured"][0][0] <= restart - t0 + 300 + 6
     assert abs(s["position"] - s["captured"][0][0]) <= 1
+
+
+@pytest.mark.xfail(reason="the recorder restarts the copy after a stall, so /now shows one "
+                   "slice (about [[304.8, 326.8]], player [[0, 22]]), not two", strict=False)
+def test_a_tuner_stall_leaves_a_hole_in_captured_and_player_time_stays_continuous(client, six):
+    t0 = time.time()
+    _airing("a-e2e3", "g-e2e3", "5.1", int(t0) - 300, length=3600, title="Evening News",
+            show=None)
+    rec_id = client.post("/api/tv/live/5.1").json()["recording"]["id"]
+    _until(lambda: _segments(rec_id) > 4, seconds=40)
+    six.stall_until = time.time() + 12
+    time.sleep(12)
+    n = _segments(rec_id)
+    _until(lambda: _segments(rec_id) > n + 4, seconds=40)
+    d = client.get(f"/api/tv/recordings/{rec_id}/now", params={"seconds": 0}).json()
+    s = d["scrub"]
+    print("captured", s["captured"], "player", s.get("player_captured"))
+    assert len(s["captured"]) == 2, s["captured"]
+    gap = s["captured"][1][0] - s["captured"][0][1]
+    assert 9 <= gap <= 16, gap
+    p = s["player_captured"]
+    assert len(p) == 2 and abs(p[1][0] - p[0][1]) <= 1.5, p

@@ -38,6 +38,7 @@ class State:
         self.status = True          # False: /status.json answers 404
         self.status_delay = 0       # seconds /status.json sleeps before it answers
         self.status_hits = 0        # how many times /status.json was asked
+        self.stall_until = 0        # epoch seconds: streams send nothing until then
 
 
 STATE = State()
@@ -130,9 +131,12 @@ class Handler(BaseHTTPRequestHandler):
                         chunk = maker.stdout.read(188 * 64)
                         if not chunk:
                             break
-                        self.wfile.write(chunk)
+                        # A stall drops what the picture made, like a signal
+                        # that went away, so the hole is real on resume.
+                        if time.time() >= st.stall_until:
+                            self.wfile.write(chunk)
                         continue
-                    if not st.silent:
+                    if not st.silent and time.time() >= st.stall_until:
                         self.wfile.write(CHUNK * 40)
                         self.wfile.flush()
                     time.sleep(0.02)
