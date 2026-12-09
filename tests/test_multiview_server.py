@@ -949,3 +949,30 @@ def test_a_stopped_holder_kept_for_a_follower_is_the_followers_tuner(client, six
     assert client.post(f"/api/tv/live/{holder}/keepalive").status_code == 404
     assert _segments(follower) > 0
     assert client.post(f"/api/tv/live/{follower}/keepalive").status_code == 200
+
+
+def test_a_resize_survives_the_old_sizes_cancel_and_stop(client, six):
+    # A multiview tile moves from 360 to 720 with a new start token, then the
+    # old start is canceled and its session stopped: the 720 one plays on.
+    tv = _paired(client)
+    small = client.post("/api/tv/live/5.1", data={"height": "360", "token": "t1"},
+                        headers=tv).json()["recording"]["id"]
+    _until(lambda: _segments(int(small)) > 0)
+    big = client.post("/api/tv/live/5.1", data={"height": "720", "token": "t2"},
+                      headers=tv).json()["recording"]["id"]
+    assert big != small
+    _until(lambda: _segments(int(big)) > 0)
+    client.post("/api/tv/live/cancel", data={"token": "t1"}, headers=tv)
+    client.post(f"/api/tv/live/{small}/stop", headers=tv)
+    assert recorder.get(int(big)) is not None
+    assert client.post(f"/api/tv/live/{big}/keepalive", headers=tv).status_code == 200
+    before = _segments(int(big))
+    _until(lambda: _segments(int(big)) > before)
+    # Back to 360: the kept holder restarts for this start alone, and the
+    # 720 one's stop leaves it playing.
+    again = client.post("/api/tv/live/5.1", data={"height": "360", "token": "t3"},
+                        headers=tv).json()["recording"]["id"]
+    assert again == small
+    client.post(f"/api/tv/live/{big}/stop", headers=tv)
+    assert recorder.get(int(small)) is not None
+    assert client.post(f"/api/tv/live/{small}/keepalive", headers=tv).status_code == 200
