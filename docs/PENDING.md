@@ -68,3 +68,17 @@ Known gaps, small:
   can start one straight from the player. Today the guide's top bar Multiview
   button offers "Saved multiview session"; the player's button does not.
   Match the guide button's menu wording and behavior.
+
+## Release after next (owner, 2026-12-09)
+- **Settings reworked into sections.** Settings is one long list today. Split
+  it into clear sub-tabs or sections grouped by what they affect, for example
+  Live TV and player, Guide, Multiview, Recordings, Tuners and playlists,
+  Guide sources, Alerts, This device, Server and account (pick the most
+  logical grouping after listing every setting). Every setting gets a
+  user-friendly name and a one-line explanation that makes sense on its own.
+  Example of today's problem: under "This Device", "Subtitles on other tiles"
+  only makes sense to someone who already knows it is a multiview setting; it
+  belongs in a Multiview section with a plain explanation. Applies to the
+  Apple apps (Apple TV, iPad, iPhone) and the web Settings page, with the same
+  groups and names on each where the setting exists. Brainstorm and agree the
+  section list with the owner before building.
