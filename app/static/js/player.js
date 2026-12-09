@@ -6,7 +6,7 @@
    channel, all through the three calls at the bottom. */
 (function () {
   var el = null, video = null, msg = null, banner = null, hls = null, now = null, beat = null;
-  var onNow = null, beat_n = 0, pausedAt = null, scrub = null, scrubAsked = 0, liveTune = false;
+  var onNow = null, beat_n = 0, pausedAt = null, scrub = null, scrubAsked = 0, liveTune = false, lastVolume = 1;
   var breaks = [], breaksTimer = null, playingCut = false;
   var guideBox = null, guideLoadedAt = 0;
   var pendingSwitch = null, recoveredEpoch = -1, bannerShownEpoch = -1, pendingSeek = null;
@@ -84,8 +84,8 @@
         '</div>' +
         '<div class="tvpmsg" id="tvpmsg" hidden></div>' +
         '<button type="button" class="tvpskip" id="tvpskip" hidden>Skip ad</button>' +
-      '</div>' +
-      '<div class="tvpguidebox" id="tvpguidebox" hidden></div>';
+        '<div class="tvpguidebox" id="tvpguidebox" hidden></div>' +
+      '</div>';
     document.body.appendChild(el);
     video = el.querySelector('#tvvideo');
     msg = el.querySelector('#tvpmsg');
@@ -97,7 +97,7 @@
       banner.setAttribute('role', 'status');
       banner.setAttribute('aria-live', 'polite');
       banner.hidden = true;
-      el.appendChild(banner);
+      el.querySelector('#tvpic').appendChild(banner);
     }
     el.querySelector('#tvpclose').addEventListener('click', close);
     guideBox = el.querySelector('#tvpguidebox');
@@ -181,9 +181,10 @@
     });
     el.querySelector('#tvscrubtrack').addEventListener('click', scrubSeek);
     el.querySelector('#tvcplay').addEventListener('click', togglePlay);
-    el.querySelector('#tvcmute').addEventListener('click', function () { video.muted = !video.muted; });
+    el.querySelector('#tvcmute').addEventListener('click', toggleMute);
     el.querySelector('#tvcvol').addEventListener('input', function () {
       video.volume = Number(this.value);
+      if (video.volume > 0) lastVolume = video.volume;
       video.muted = video.volume === 0;
     });
     el.querySelector('#tvcfull').addEventListener('click', toggleFull);
@@ -614,6 +615,15 @@
     el.querySelector('#tvcfull').setAttribute('aria-pressed',
       document.fullscreenElement === el.querySelector('#tvpic') ? 'true' : 'false');
   }
+  // Unmuting from a volume dragged to 0 would still be silent, so it restores one.
+  function toggleMute() {
+    if (video.muted || video.volume === 0) {
+      video.muted = false;
+      if (video.volume === 0) video.volume = lastVolume;
+    } else {
+      video.muted = true;
+    }
+  }
   function togglePlay() {
     if (video.paused) video.play().catch(function () {}); else video.pause();
   }
@@ -624,6 +634,9 @@
       document.exitFullscreen().catch(function () {});
     } else if (pic.requestFullscreen) {
       pic.requestFullscreen().catch(function () {});
+    } else if (video.webkitEnterFullscreen) {
+      // iPhone Safari has no element fullscreen; the video alone goes (the row stays behind).
+      video.webkitEnterFullscreen();
     }
   }
   function leaveFull() {
@@ -750,7 +763,7 @@
       e.preventDefault();
       togglePlay();
     } else if (k === 'm') {
-      video.muted = !video.muted;
+      toggleMute();
     } else if (k === 'f') {
       toggleFull();
     } else if (k === 'c') {
@@ -822,7 +835,6 @@
     placeCc(liveTune);
     drawScrub();
     drawRow();
-    drawAudio();
     playingCut = at === 'cut' && !!r.cut_playlist;
     var src = sameOriginHttps(playingCut ? r.cut_playlist : r.playlist);
     header(r.channel, r.title);
@@ -841,6 +853,7 @@
     wantedCc = captionsWanted();
     var from = at === 'resume' ? r.position : at === 'live' ? -1 : 0;
     if (!loadStream(src, from, null)) return;
+    drawAudio();
     report();
     whatIsOn();
     if (!playingCut) loadBreaks();

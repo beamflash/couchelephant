@@ -560,3 +560,48 @@ def test_the_row_stays_under_the_picture_when_the_guide_is_open(live):
     assert live.locator("#tvpguidebox").is_visible()
     assert live.locator("#tvscrub").is_visible()
     live.keyboard.press("ArrowUp")
+
+
+def test_live_then_a_recording_then_live_again_restores_the_right_controls(page):
+    _live_page(page)
+    page.wait_for_selector("#tvscrub:not([hidden])")
+
+    def state():
+        return page.evaluate("""() => [document.getElementById('tvvideo').controls,
+            document.getElementById('tvscrub').offsetParent !== null,
+            document.getElementById('tvpcc').parentNode.className]""")
+
+    assert state()[:2] == [False, True]
+    assert page.locator(".tvplayer [role=slider]:visible").count() == 1
+    page.evaluate(f"CE.Player.play({json.dumps(dict(LIVE, kind='recording', complete=True))}, 'start')")
+    assert state() == [True, False, "tvpbar"]
+    assert page.locator("#tvscrubtrack:visible").count() == 0
+    page.evaluate(f"CE.Player.play({json.dumps(LIVE)}, 'live')")
+    page.wait_for_selector("#tvscrub:not([hidden])")
+    assert state()[:2] == [False, True]
+    assert page.locator("#tvscrubtrack:visible").count() == 1
+
+
+def test_unmuting_from_volume_zero_restores_a_usable_volume(page, tmp_path):
+    _live_page(page)
+    _media(page, tmp_path, 30)
+    page.evaluate("() => { const v = document.getElementById('tvvideo'); v.muted = false; v.volume = 0.6; }")
+    page.get_by_role("slider", name="Volume").fill("0.6")
+    page.get_by_role("slider", name="Volume").fill("0")
+    assert page.evaluate("document.getElementById('tvvideo').muted") is True
+    page.get_by_role("button", name="Mute").click()
+    assert page.evaluate("document.getElementById('tvvideo').muted") is False
+    assert page.evaluate("document.getElementById('tvvideo').volume") > 0.5
+
+
+def test_the_guide_opens_inside_full_screen_and_can_be_seen(page):
+    _live_page(page)
+    page.get_by_role("button", name="Full screen").click()
+    page.wait_for_function("!!document.fullscreenElement")
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.fullscreenElement.contains(document.getElementById('tvpguidebox'))")
+    assert page.locator("#tvpguidebox").is_visible()
+    box = page.locator("#tvpguidebox").bounding_box()
+    assert box["height"] > 100 and box["y"] >= 0
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("f")
