@@ -6,7 +6,7 @@
    channel, all through the three calls at the bottom. */
 (function () {
   var el = null, video = null, msg = null, banner = null, hls = null, now = null, beat = null;
-  var onNow = null, beat_n = 0, pausedAt = null;
+  var onNow = null, beat_n = 0, pausedAt = null, scrub = null, scrubAsked = 0, liveTune = false;
   var breaks = [], breaksTimer = null, playingCut = false;
   var guideBox = null, guideLoadedAt = 0;
   var pendingSwitch = null, recoveredEpoch = -1, bannerShownEpoch = -1, pendingSeek = null;
@@ -59,9 +59,32 @@
       '<div class="tvpabout" id="tvpabout" hidden>' +
         '<div class="tvpsub dim" id="tvps"></div><p id="tvpdesc"></p>' +
       '</div>' +
-      '<video id="tvvideo" controls playsinline></video>' +
-      '<div class="tvpmsg" id="tvpmsg" hidden></div>' +
-      '<button type="button" class="tvpskip" id="tvpskip" hidden>Skip ad</button>' +
+      '<div class="tvpic" id="tvpic">' +
+        '<video id="tvvideo" controls playsinline></video>' +
+        // Live TV only: the one row of controls, in place of the browser's own.
+        '<div class="tvscrub" id="tvscrub" role="group" aria-label="Player controls" hidden>' +
+          '<button type="button" id="tvcplay" aria-label="Play">Play</button>' +
+          '<div class="tvscrubwrap">' +
+            '<span class="tvscrubt" id="tvscrubl"></span>' +
+            '<div class="tvscrubtrack" id="tvscrubtrack" role="slider" tabindex="0"' +
+              ' aria-label="Program bar"></div>' +
+            '<span class="tvscrubt" id="tvscrubr"></span>' +
+          '</div>' +
+          '<button type="button" id="tvcmute" aria-label="Mute" aria-pressed="false">Mute</button>' +
+          '<input type="range" id="tvcvol" min="0" max="1" step="0.05" value="1"' +
+            ' aria-label="Volume">' +
+          '<span id="tvcslot"></span>' +
+          '<span class="tvcaudiobox" id="tvcaudiobox" hidden>' +
+            '<button type="button" id="tvcaudio" aria-haspopup="true" aria-expanded="false">' +
+              'Audio</button>' +
+            '<div class="tvcmenu" id="tvcmenu" role="menu" aria-label="Audio track" hidden></div>' +
+          '</span>' +
+          '<button type="button" id="tvcfull" aria-label="Full screen" aria-pressed="false">' +
+            'Full screen</button>' +
+        '</div>' +
+        '<div class="tvpmsg" id="tvpmsg" hidden></div>' +
+        '<button type="button" class="tvpskip" id="tvpskip" hidden>Skip ad</button>' +
+      '</div>' +
       '<div class="tvpguidebox" id="tvpguidebox" hidden></div>';
     document.body.appendChild(el);
     video = el.querySelector('#tvvideo');
@@ -112,8 +135,18 @@
     document.addEventListener('keydown', function (e) {
       if (el.hidden) return;
       var typing = e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
-      if (e.key === 'Escape') {
-        if (!guideBox.hidden) closeGuide(); else close();
+      var inMenu = e.target && e.target.closest && e.target.closest('#tvcmenu');
+      if (inMenu && /^Arrow(Up|Down)$/.test(e.key)) {
+        // Up and Down walk the audio menu; nothing else hears them.
+        e.preventDefault();
+        var items = Array.prototype.slice.call(inMenu.querySelectorAll('button'));
+        var at = items.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
+        items[(at + items.length) % items.length].focus();
+      } else if (inMenu && /^Arrow(Left|Right)$|^Home$|^End$/.test(e.key)) {
+        e.preventDefault();
+      } else if (e.key === 'Escape') {
+        if (!el.querySelector('#tvcmenu').hidden) closeAudioMenu(true);
+        else if (!guideBox.hidden) closeGuide(); else close();
       } else if (e.key === 'ArrowDown' && !typing && onAir() && guideBox.hidden) {
         // Down opens the guide over live TV, as on the television.
         e.preventDefault();
@@ -121,6 +154,8 @@
       } else if (e.key === 'ArrowUp' && !typing && !guideBox.hidden) {
         e.preventDefault();
         closeGuide();
+      } else if (liveTune && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        rowKey(e);
       }
     });
     window.addEventListener('pagehide', function () {
@@ -132,6 +167,7 @@
     video.addEventListener('seeked', function () { pendingSeek = null; });
     video.addEventListener('timeupdate', function () {
       if (pendingSeek != null && video.currentTime >= 0.5) pendingSeek = null;
+      drawScrub();
       showSkip();
     });
     el.querySelector('#tvpskip').addEventListener('click', function () {
@@ -139,7 +175,29 @@
       if (b) video.currentTime = b.end;
       showSkip();
     });
-    video.addEventListener('pause', function () { pausedAt = Date.now(); });
+    video.addEventListener('pause', function () { pausedAt = Date.now(); drawRow(); });
+    ['play', 'playing', 'emptied', 'ended', 'volumechange'].forEach(function (n) {
+      video.addEventListener(n, drawRow);
+    });
+    el.querySelector('#tvscrubtrack').addEventListener('click', scrubSeek);
+    el.querySelector('#tvcplay').addEventListener('click', togglePlay);
+    el.querySelector('#tvcmute').addEventListener('click', function () { video.muted = !video.muted; });
+    el.querySelector('#tvcvol').addEventListener('input', function () {
+      video.volume = Number(this.value);
+      video.muted = video.volume === 0;
+    });
+    el.querySelector('#tvcfull').addEventListener('click', toggleFull);
+    document.addEventListener('fullscreenchange', drawRow);
+    el.querySelector('#tvcaudio').addEventListener('click', function () {
+      var menu = el.querySelector('#tvcmenu');
+      if (menu.hidden) openAudioMenu(); else closeAudioMenu(false);
+    });
+    el.querySelector('#tvcmenu').addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('button[data-i]');
+      if (!b) return;
+      setAudio(Number(b.getAttribute('data-i')));
+      closeAudioMenu(true);
+    });
     video.addEventListener('play', function () {
       var wasPaused = pausedAt !== null;
       pausedAt = null;
@@ -339,6 +397,8 @@
           }
         });
       }
+      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, drawAudio);
+      hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, drawAudio);
       hls.on(Hls.Events.ERROR, function (e, data) {
         if (now && now.recorded_by === 'plex' && !playingCut &&
             (isLoad404(data) || (data.fatal && isLoadError(data)))) {
@@ -356,6 +416,7 @@
       video.addEventListener('loadedmetadata', function once() {
         video.removeEventListener('loadedmetadata', once);
         if (from > 0) video.currentTime = from;
+        drawAudio();
         if (prefs && prefs.nativeAudio >= 0 && video.audioTracks && video.audioTracks.length) {
           var idx = -1;
           for (var i = 0; i < video.audioTracks.length; i++) {
@@ -453,15 +514,249 @@
   function whatIsOn() {
     if (!now || !now.id) return;
     var asked = now.id;
-    fetch('/api/tv/recordings/' + asked + '/now?seconds=' + (video.currentTime || 0))
+    scrubAsked = Date.now();
+    fetch('/api/tv/recordings/' + asked + '/now?seconds=' + (video.currentTime || 0) + (liveTune ? '&live=1' : ''))
       .then(CE.readJson).then(function (d) {
         if (!d.ok || !now || now.id !== asked) return;
+        scrub = d.scrub || null;
+        drawScrub();
         onNow = d.program;
         header(onNow.channel, onNow.title);
         el.querySelector('#tvps').textContent = onNow.subtitle || '';
         el.querySelector('#tvpdesc').textContent =
           onNow.summary || 'The guide has no description for this program.';
       }).catch(function () {});
+  }
+
+  // The one control row of live TV: the program's own window, the playhead
+  // where the player is in it, and blue only where the live copy holds the
+  // picture. It replaces the browser's own bar, which cannot show a program.
+  function clock(epoch) {
+    return new Date(epoch * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  }
+  function elapsed(s) {
+    s = Math.max(0, Math.round(s));
+    return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+  // Player time to program time, by the unbroken run it falls in (a hole
+  // the tuner left is not in player time, so one offset is not enough).
+  function programPosition(t) {
+    if (t == null) t = video.currentTime || 0;
+    if (!scrub) return t;
+    var pc = scrub.player_captured || [], best = -1, dist = Infinity;
+    for (var i = 0; i < pc.length; i++) {
+      var d = t < pc[i][0] ? pc[i][0] - t : t > pc[i][1] ? t - pc[i][1] : 0;
+      if (d < dist) { dist = d; best = i; }
+    }
+    if (best < 0) return t + scrub.player_offset;
+    return scrub.captured[best][0] + (t - pc[best][0]);
+  }
+  // With no scrub in the answer the bar spans what the player can seek to.
+  function seekSpan() {
+    var n = video.seekable.length;
+    var a = n ? video.seekable.start(0) : 0, b = n ? video.seekable.end(n - 1) : 0;
+    return isFinite(a) && isFinite(b) ? [a, b] : [0, 0];
+  }
+  function drawScrub() {
+    var bar = el.querySelector('#tvscrub');
+    bar.hidden = !liveTune;
+    if (!liveTune) return;
+    var track = el.querySelector('#tvscrubtrack');
+    var min = 0, max, pos, held, left = '', right = '', text;
+    if (scrub && scrub.duration > 0) {
+      pos = programPosition();
+      // Past the program's end the next one is asked for, once.
+      if ((pos > scrub.duration + 2 || pos < -2) && Date.now() - scrubAsked > 3000) whatIsOn();
+      max = scrub.duration;
+      held = scrub.captured;
+      left = scrub.fallback ? elapsed(0) : clock(scrub.begins_at);
+      right = scrub.fallback ? elapsed(scrub.duration) : clock(scrub.ends_at);
+      var got = 0;
+      scrub.captured.forEach(function (r) { got += r[1] - r[0]; });
+      var mins = Math.floor(got / 60);
+      var said = mins < 1 ? 'under a minute recorded'
+        : mins + (mins === 1 ? ' minute' : ' minutes') + ' recorded';
+      text = (scrub.fallback ? elapsed(pos) + ' on the channel' : clock(scrub.begins_at + pos)) +
+        ', ' + said;
+    } else {
+      var sp = seekSpan();
+      min = sp[0]; max = sp[1]; pos = video.currentTime || 0;
+      held = max > min ? [[min, max]] : [];
+      text = elapsed(pos);
+    }
+    var span = Math.max(1, max - min);
+    var pct = function (x) { return Math.max(0, Math.min(100, 100 * (x - min) / span)); };
+    var html = '';
+    held.forEach(function (r) {
+      html += '<i class="tvscrubheld" style="left:' + pct(r[0]) + '%;width:' +
+              Math.max(0.3, pct(r[1]) - pct(r[0])) + '%"></i>';
+    });
+    html += '<b class="tvscrubhead" style="left:' + pct(pos) + '%"></b>';
+    track.innerHTML = html;
+    track.setAttribute('aria-valuemin', String(Math.round(min)));
+    track.setAttribute('aria-valuemax', String(Math.round(max)));
+    track.setAttribute('aria-valuenow', String(Math.round(Math.max(min, Math.min(max, pos)))));
+    track.setAttribute('aria-valuetext', text);
+    bar.setAttribute('data-fallback', scrub && scrub.fallback ? '1' : '0');
+    el.querySelector('#tvscrubl').textContent = left;
+    el.querySelector('#tvscrubr').textContent = right;
+  }
+  // The buttons of the row follow the video: play or pause, mute, full screen.
+  function drawRow() {
+    if (!el || !liveTune) return;
+    var play = el.querySelector('#tvcplay');
+    var label = video.paused ? 'Play' : 'Pause';
+    play.textContent = label;
+    play.setAttribute('aria-label', label);
+    el.querySelector('#tvcmute').setAttribute('aria-pressed', video.muted ? 'true' : 'false');
+    var vol = el.querySelector('#tvcvol');
+    vol.value = video.muted ? 0 : video.volume;
+    el.querySelector('#tvcfull').setAttribute('aria-pressed',
+      document.fullscreenElement === el.querySelector('#tvpic') ? 'true' : 'false');
+  }
+  function togglePlay() {
+    if (video.paused) video.play().catch(function () {}); else video.pause();
+  }
+  // The row sits inside the fullscreen element, so it stays on the picture.
+  function toggleFull() {
+    var pic = el.querySelector('#tvpic');
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(function () {});
+    } else if (pic.requestFullscreen) {
+      pic.requestFullscreen().catch(function () {});
+    }
+  }
+  function leaveFull() {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(function () {});
+    }
+  }
+  // Captions live in the header on a recording and in the row on live TV.
+  function placeCc(inRow) {
+    var cc = el.querySelector('#tvpcc');
+    var home = inRow ? el.querySelector('#tvcslot') : el.querySelector('.tvpbar');
+    if (cc.parentNode === home) return;
+    if (inRow) home.appendChild(cc);
+    else home.insertBefore(cc, el.querySelector('#tvpguide'));
+  }
+  // The audio tracks the player lists, from hls.js or from the browser itself.
+  function audioList() {
+    if (hls && hls.audioTracks && hls.audioTracks.length) {
+      return {tracks: hls.audioTracks.map(function (t, i) { return {name: t.name || t.lang || 'Track ' + (i + 1)}; }),
+              on: hls.audioTrack};
+    }
+    var out = [], on = -1;
+    if (video && video.audioTracks) {
+      for (var i = 0; i < video.audioTracks.length; i++) {
+        var t = video.audioTracks[i];
+        out.push({name: t.label || t.language || 'Track ' + (i + 1)});
+        if (t.enabled) on = i;
+      }
+    }
+    return {tracks: out, on: on};
+  }
+  function drawAudio() {
+    if (!el) return;
+    var box = el.querySelector('#tvcaudiobox');
+    var a = audioList();
+    box.hidden = !liveTune || a.tracks.length < 2;
+    if (box.hidden) { closeAudioMenu(false); return; }
+    var html = '';
+    a.tracks.forEach(function (t, i) {
+      html += '<button type="button" role="menuitemradio" data-i="' + i + '" aria-checked="' +
+        (i === a.on ? 'true' : 'false') + '"></button>';
+    });
+    var menu = el.querySelector('#tvcmenu');
+    menu.innerHTML = html;
+    a.tracks.forEach(function (t, i) { menu.children[i].textContent = t.name; });
+  }
+  function setAudio(i) {
+    if (hls && hls.audioTracks && hls.audioTracks.length) {
+      hls.audioTrack = i;
+    } else if (video.audioTracks) {
+      for (var j = 0; j < video.audioTracks.length; j++) video.audioTracks[j].enabled = j === i;
+    }
+    drawAudio();
+  }
+  function openAudioMenu() {
+    var menu = el.querySelector('#tvcmenu');
+    menu.hidden = false;
+    el.querySelector('#tvcaudio').setAttribute('aria-expanded', 'true');
+    var on = menu.querySelector('[aria-checked="true"]') || menu.querySelector('button');
+    if (on) on.focus();
+  }
+  function closeAudioMenu(refocus) {
+    if (!el) return;
+    var menu = el.querySelector('#tvcmenu');
+    if (menu.hidden) return;
+    menu.hidden = true;
+    el.querySelector('#tvcaudio').setAttribute('aria-expanded', 'false');
+    if (refocus) el.querySelector('#tvcaudio').focus();
+  }
+  // Only what the copy holds can be played: a place outside it goes to the
+  // nearest captured edge.
+  function seekProgram(p) {
+    if (!scrub || !scrub.captured.length) return;
+    var best = null, dist = Infinity, pc = scrub.player_captured || [];
+    scrub.captured.forEach(function (r, i) {
+      var d = p < r[0] ? r[0] - p : p > r[1] ? p - r[1] : 0;
+      if (d < dist) {
+        dist = d;
+        var at = Math.max(r[0], Math.min(r[1], p));
+        best = pc[i] ? pc[i][0] + (at - r[0]) : at - scrub.player_offset;
+      }
+    });
+    pendingSeek = null;
+    video.currentTime = Math.max(0, best);
+    drawScrub();
+  }
+  function seekRow(p) {
+    if (scrub && scrub.duration > 0) { seekProgram(p); return; }
+    var sp = seekSpan();
+    pendingSeek = null;
+    video.currentTime = Math.max(sp[0], Math.min(sp[1], p));
+    drawScrub();
+  }
+  function scrubSeek(e) {
+    var box = el.querySelector('#tvscrubtrack').getBoundingClientRect();
+    if (!box.width) return;
+    var f = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
+    if (scrub && scrub.duration > 0) { seekRow(scrub.duration * f); return; }
+    var sp = seekSpan();
+    seekRow(sp[0] + (sp[1] - sp[0]) * f);
+  }
+  // The keys of the row, while it is the player on screen and no text is
+  // being typed. Left and Right on the volume slider stay the slider's own.
+  function rowKey(e) {
+    var t = e.target || {};
+    var field = /^(TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable ||
+      (t.tagName === 'INPUT' && t.type !== 'range');
+    if (field || (t.tagName === 'INPUT' && /^(Arrow|Home|End| )/.test(e.key))) return;
+    var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    var step = k === 'ArrowLeft' ? -10 : k === 'ArrowRight' ? 10 : 0;
+    if (step) {
+      e.preventDefault();
+      if (scrub && scrub.duration > 0) seekRow(programPosition() + step);
+      else seekRow((video.currentTime || 0) + step);
+    } else if (k === 'Home') {
+      e.preventDefault();
+      if (scrub && scrub.captured.length) seekRow(scrub.captured[0][0]);
+      else seekRow(seekSpan()[0]);
+    } else if (k === 'End') {
+      e.preventDefault();
+      pendingSeek = null;
+      video.currentTime = liveEdge();
+    } else if (k === 'k' || (k === ' ' && t.tagName !== 'BUTTON')) {
+      e.preventDefault();
+      togglePlay();
+    } else if (k === 'm') {
+      video.muted = !video.muted;
+    } else if (k === 'f') {
+      toggleFull();
+    } else if (k === 'c') {
+      var cc = el.querySelector('#tvpcc');
+      if (!cc.hidden) cc.click();
+    }
   }
 
   function liveEdge() {
@@ -517,6 +812,17 @@
   function open(r, at) {
     build();
     now = r;
+    // A Plex recording in progress has no live copy of ours to scrub.
+    liveTune = r.kind === 'live' || (at === 'live' && !r.complete && r.recorded_by !== 'plex');
+    scrub = null;
+    // Decided once, here: live TV gets our row and no native controls, a
+    // recording keeps the native ones and never shows the row.
+    video.controls = !liveTune;
+    el.querySelector('#tvpic').classList.toggle('live', liveTune);
+    placeCc(liveTune);
+    drawScrub();
+    drawRow();
+    drawAudio();
     playingCut = at === 'cut' && !!r.cut_playlist;
     var src = sameOriginHttps(playingCut ? r.cut_playlist : r.playlist);
     header(r.channel, r.title);
@@ -547,8 +853,8 @@
         pausedAt = null;
         video.play().catch(function () {});
       }
-      // Once a minute.
-      if (!(beat_n = (beat_n + 1) % 6)) whatIsOn();
+      // Once a minute, and every beat on live TV so the blue keeps growing.
+      if (!(beat_n = (beat_n + 1) % 6) || liveTune) whatIsOn();
     }, 10000);
   }
 
@@ -569,7 +875,13 @@
     el.querySelector('#tvpskip').hidden = true;
     if (hls) { hls.destroy(); hls = null; }
     video.pause(); video.removeAttribute('src'); video.load();
-    now = null; playingCut = false;
+    now = null; playingCut = false; scrub = null; liveTune = false;
+    video.controls = true;
+    el.querySelector('#tvpic').classList.remove('live');
+    placeCc(false);
+    leaveFull();
+    closeAudioMenu(false);
+    el.querySelector('#tvscrub').hidden = true;
   }
 
   function close() {

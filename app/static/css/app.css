@@ -11,6 +11,7 @@
   --bg:#040c15; --bg-rgb:4,12,21;
   --panel:#0b1621; --panel2:#12202d; --line:#1d2c3a;
   --text:#f2ede6; --dim:#7a838c;
+  --scrub-held:#5b9bf5;  /* the part of a live program the copy holds */
   --accent:#f3a30b;          /* brand fill: buttons, the now line, active tabs */
   --accent-ink:#f3a30b;      /* the same amber as text, adjusted per theme */
   --on-accent:#1a1a1a;       /* text drawn on top of an accent fill */
@@ -42,6 +43,7 @@
   --bg:#f4f1ec; --bg-rgb:244,241,236;
   --panel:#fffdfa; --panel2:#eae6de; --line:#d7d1c6;
   --text:#16222e; --dim:#5c6773;
+  --scrub-held:#2563eb;
   --accent:#e0940a;
   --accent-ink:#96620a;       /* amber text needs to darken or it vanishes on paper */
   --on-accent:#1a1a1a;
@@ -1293,10 +1295,36 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
   border-color:var(--accent-bd);color:var(--accent-ink)}
 .tvpabout{padding:10px 14px;border-bottom:1px solid var(--line);max-height:30vh;overflow:auto}
 .tvpabout p{margin:4px 0 0;line-height:1.45;max-width:70ch}
+.tvpic{position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;
+  background:var(--bg)}
 .tvplayer video{flex:1 1 auto;min-height:0;width:100%;background:var(--bg)}
+.tvscrub{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 14px;
+  border-top:1px solid var(--line);background:var(--panel);font-variant-numeric:tabular-nums}
+.tvscrub[hidden]{display:none}
+.tvscrub button{padding:5px 12px}
+.tvscrubt{color:var(--dim);font-size:.85em;min-width:4.2em;text-align:center}
+.tvscrubwrap{display:flex;align-items:center;gap:10px;flex:1 1 220px;min-width:220px}
+.tvscrubtrack{position:relative;flex:1 1 auto;min-width:80px;height:12px;border-radius:6px;
+  background:var(--panel2);border:1px solid var(--line);cursor:pointer}
+.tvscrubheld{position:absolute;top:0;bottom:0;background:var(--scrub-held);border-radius:6px}
+.tvscrubhead{position:absolute;top:-4px;bottom:-4px;width:4px;margin-left:-2px;
+  border-radius:2px;background:var(--text);box-shadow:0 0 0 1px var(--bg)}
+.tvscrub input[type=range]{width:90px;padding:0;accent-color:var(--accent)}
+.tvscrub button:focus-visible,.tvscrubtrack:focus-visible,.tvscrub input:focus-visible,
+.tvcmenu button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.tvcaudiobox{position:relative}
+.tvcmenu{position:absolute;right:0;bottom:calc(100% + 8px);z-index:4;min-width:11em;
+  display:flex;flex-direction:column;gap:2px;padding:6px;background:var(--panel);
+  border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow)}
+.tvcmenu[hidden]{display:none}
+.tvcmenu button{text-align:left;border-color:transparent;background:transparent}
+.tvcmenu button[aria-checked="true"]{border-color:var(--accent-bd);color:var(--accent-ink)}
+.tvpic:fullscreen{background:var(--bg)}
 .tvpskip{position:absolute;right:24px;bottom:84px;z-index:2;font-size:1.05em;
   padding:10px 18px;background:var(--panel);border-color:var(--accent-bd);color:var(--accent-ink)}
 .tvpskip[hidden]{display:none}
+/* On a phone our row takes two lines, so Skip ad rides higher. */
+@media(max-width:640px){.tvpic.live .tvpskip{bottom:130px;right:14px}}
 /* The guide over live TV: the guide page in a frame over the lower part of
    the picture, which plays on above it. */
 .tvpguidebox{position:absolute;left:0;right:0;bottom:0;height:60%;z-index:3;
