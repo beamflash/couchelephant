@@ -140,10 +140,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not st.silent and time.time() >= st.stall_until:
                         self.wfile.write(CHUNK * 40)
                         self.wfile.flush()
-                        # A slow feed leaves no backlog for a stall to hide in.
-                        time.sleep(len(CHUNK) * 40 / st.trickle if st.trickle else 0.02)
-                        continue
-                    time.sleep(0.02)
+                    # A slow feed leaves no backlog for a stall to hide in.
+                    time.sleep(len(CHUNK) * 40 / st.trickle if st.trickle else 0.02)
             except OSError:
                 pass                # the reader hung up, which is how it ends
             finally:
