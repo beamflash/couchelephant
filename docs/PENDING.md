@@ -52,3 +52,11 @@ Known gaps, small:
 - **Apple UI tests:** a few tests dismiss a menu with a blind coordinate tap,
   assert only `>=` on a brush-off, or may wait out 170 s if the controls hide.
 - **Apple TV search:** the open-search wait is loose (focus or keyboard).
+- **iPad Jump sheet: Go after a not-found number.** After a 404 ("Channel
+  99999 is not in the guide."), the next touch anywhere in the sheet only puts
+  the keyboard away (the sheet drops from large to medium) and Go does nothing;
+  a second tap jumps. A first Go with no earlier error works. Seen in the
+  iPad simulator in 1.5.61 and 1.5.62 alike (`PhoneTests.testJumpSheetHandles404ThenLandsWithoutTuningAndRestoresFilter`
+  fails at the sheet-closes check). Ruled out: a second tap on the field, the
+  error line changing the layout, Go turning disabled while it sends, and the
+  spinner swapping Go's label. Not checked on a real iPad yet.
