@@ -605,7 +605,8 @@
   function open(r, at) {
     build();
     now = r;
-    liveTune = r.kind === 'live' || (at === 'live' && !r.complete);
+    // A Plex recording in progress has no live copy of ours to scrub.
+    liveTune = r.kind === 'live' || (at === 'live' && !r.complete && r.recorded_by !== 'plex');
     scrub = null;
     playingCut = at === 'cut' && !!r.cut_playlist;
     var src = sameOriginHttps(playingCut ? r.cut_playlist : r.playlist);

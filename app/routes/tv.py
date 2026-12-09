@@ -858,10 +858,12 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0, live: int =
     at_wall = start + max(0.0, seconds)
     at = int(at_wall)
     # Live TV, tuned by the viewer: the copy's own clock says what is on
-    # screen. A recording a live tune joined (live=1) counts too.
+    # screen. A recording of ours a live tune joined (live=1) counts too; a
+    # Plex recording has no copy of ours to read.
     runs = None
     if rec["kind"] == "live" or (live and rec["kind"] == "recording"
-                                 and rec["state"] == "recording"):
+                                 and rec["state"] == "recording"
+                                 and (rec["recorded_by"] or "couchelephant") == "couchelephant"):
         runs = recorder.copy_wall_map(rec["uid"])
         if runs:
             at_wall = _wall_at(runs, max(0.0, seconds))

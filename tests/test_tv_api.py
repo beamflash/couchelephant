@@ -1234,6 +1234,18 @@ def test_a_recording_has_no_live_scrub_unless_a_live_tune_joined_it(client, tune
     assert got["scrub"]["captured"]
 
 
+def test_a_plex_recording_in_progress_has_no_live_scrub(client, tuner):
+    """Plex records it, so there is no copy of ours to read, even when a
+    player asks with live=1."""
+    now = int(time.time())
+    rec_id = _live_session(now, 60, uid="4" * 32, kind="recording")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET recorded_by = 'plex' WHERE id = ?", (rec_id,))
+    got = client.get(f"/api/tv/recordings/{rec_id}/now", params={"live": 1},
+                     headers={"X-Forwarded-Proto": "https"}).json()
+    assert "scrub" not in got
+
+
 def test_the_live_scrub_answers_a_paired_tv_behind_an_https_proxy(client, tuner):
     now = int(time.time())
     _guide("7.1", "s5", now - 600, now + 1200)
