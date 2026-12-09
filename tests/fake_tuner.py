@@ -39,6 +39,7 @@ class State:
         self.status_delay = 0       # seconds /status.json sleeps before it answers
         self.status_hits = 0        # how many times /status.json was asked
         self.stall_until = 0        # epoch seconds: streams send nothing until then
+        self.trickle = 0            # bytes a second the empty stream sends; 0 is as fast as it goes
 
 
 STATE = State()
@@ -139,6 +140,9 @@ class Handler(BaseHTTPRequestHandler):
                     if not st.silent and time.time() >= st.stall_until:
                         self.wfile.write(CHUNK * 40)
                         self.wfile.flush()
+                        # A slow feed leaves no backlog for a stall to hide in.
+                        time.sleep(len(CHUNK) * 40 / st.trickle if st.trickle else 0.02)
+                        continue
                     time.sleep(0.02)
             except OSError:
                 pass                # the reader hung up, which is how it ends
