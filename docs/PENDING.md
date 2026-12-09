@@ -35,7 +35,7 @@ Known gaps, small:
   a hand-set link.
 - **Stale rows in the Settings guide-link picker** (`/api/guide-channels`).
 - **`/stop` ends a row another device joined** at the same size.
-- **Cancelled live-start tokens** are kept server-wide, not per device key; a
+- **Canceled live-start tokens** are kept server-wide, not per device key; a
   pending cancel lingers 120 s if the start fails after making a row.
 - **tvOS remote scrub snap** to the captured part is only unit-tested, not
   driven by the real remote in a UI test.
