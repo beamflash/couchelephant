@@ -834,3 +834,39 @@ def test_a_short_guide_source_is_pushed_once_then_cleared(chat):
 def test_the_source_short_fault_is_in_the_catalog():
     assert health.SOURCE_SHORT in notify.FAULT_CODES
     assert health.SOURCE_SHORT in {c for c, _ in notify.faults_for(False)}
+
+
+@pytest.mark.parametrize("flag,code,run", [
+    ("mig_art_event", health.RECORDING_ART, notify.add_art_event),
+    ("mig_source_short_event", health.SOURCE_SHORT, notify.add_source_short_event),
+])
+def test_a_no_plex_destination_that_hears_every_fault_hears_a_new_one(flag, code, run):
+    """A house with no Plex is never offered the Plex faults, so its 'every
+    fault' list has none of them and still gets the new event."""
+    offered = [c for c, _ in notify.faults_for(False) if c not in (code, health.SOURCE_SHORT)]
+    plex_narrow = [c for c, _ in notify.FAULTS
+                   if c not in (code, health.SOURCE_SHORT, health.EPG_STALE)]
+    with db.tx() as c:
+        c.execute("DELETE FROM destinations")
+        for name, events in (("noplex", offered), ("narrow", plex_narrow)):
+            c.execute("INSERT INTO destinations (name, kind, events) VALUES (?, 'webhook', ?)",
+                      (name, ",".join(events)))
+    db.set_setting(flag, "")
+    run()
+    got = {r["name"]: notify.split_events(r["events"])
+           for r in db.query("SELECT name, events FROM destinations")}
+    assert code in got["noplex"]
+    # A Plex house that unticked a Plex fault chose a narrower list.
+    assert code not in got["narrow"]
+
+
+def test_the_folder_fault_is_never_added_to_a_no_plex_destination():
+    offered = [c for c, _ in notify.faults_for(False)]
+    with db.tx() as c:
+        c.execute("DELETE FROM destinations")
+        c.execute("INSERT INTO destinations (name, kind, events) VALUES ('d', 'webhook', ?)",
+                  (",".join(offered),))
+    db.set_setting("mig_folder_event", "")
+    notify.add_folder_event()
+    assert health.FOLDER_BLOCKED not in notify.split_events(
+        db.one("SELECT events FROM destinations")["events"])

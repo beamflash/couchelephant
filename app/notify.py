@@ -244,36 +244,41 @@ def split_events(events) -> list[str]:
     return [e for e in (events or "").split(",") if e]
 
 
+def _hears_every_other_fault(have: set, code: str, newer: set) -> bool:
+    """Whether a destination heard every fault it was offered, apart from
+    `code` and faults newer than it. A house with no Plex is never offered the
+    Plex faults, so a list with none of them still counts as every fault; one
+    with some but not all of them chose a narrower list."""
+    if not ({c for c, _ in FAULTS} - {code} - newer - PLEX_FAULTS) <= have:
+        return False
+    plex = PLEX_FAULTS - {code}
+    if plex <= have:
+        return True
+    return not (have & PLEX_FAULTS) and code not in PLEX_FAULTS
+
+
+def _add_event_once(flag: str, code: str, newer: set) -> None:
+    if db.get_setting(flag):
+        return
+    for d in db.query("SELECT id, events FROM destinations"):
+        have = set(split_events(d["events"]))
+        if code not in have and _hears_every_other_fault(have, code, newer):
+            with db.tx() as c:
+                c.execute("UPDATE destinations SET events = ? WHERE id = ?",
+                          (",".join(split_events(d["events"]) + [code]), d["id"]))
+    db.set_setting(flag, "1")
+
+
 def add_art_event() -> None:
     """Once, the same way for the recording-details fault: a destination that
     heard every other fault hears this one too."""
-    if db.get_setting("mig_art_event"):
-        return
-    others = {c for c, _ in FAULTS} - {health.RECORDING_ART, health.SOURCE_SHORT}
-    for d in db.query("SELECT id, events FROM destinations"):
-        have = set(split_events(d["events"]))
-        if others <= have and health.RECORDING_ART not in have:
-            with db.tx() as c:
-                c.execute("UPDATE destinations SET events = ? WHERE id = ?",
-                          (",".join(split_events(d["events"]) + [health.RECORDING_ART]),
-                           d["id"]))
-    db.set_setting("mig_art_event", "1")
+    _add_event_once("mig_art_event", health.RECORDING_ART, {health.SOURCE_SHORT})
 
 
 def add_source_short_event() -> None:
     """Once: a destination set to hear every other fault also hears a guide
     source running out. One that left a fault unticked chose a narrower list."""
-    if db.get_setting("mig_source_short_event"):
-        return
-    others = {c for c, _ in FAULTS} - {health.SOURCE_SHORT}
-    for d in db.query("SELECT id, events FROM destinations"):
-        have = set(split_events(d["events"]))
-        if others <= have and health.SOURCE_SHORT not in have:
-            with db.tx() as c:
-                c.execute("UPDATE destinations SET events = ? WHERE id = ?",
-                          (",".join(split_events(d["events"]) + [health.SOURCE_SHORT]),
-                           d["id"]))
-    db.set_setting("mig_source_short_event", "1")
+    _add_event_once("mig_source_short_event", health.SOURCE_SHORT, set())
 
 
 def add_folder_event() -> None:
@@ -281,18 +286,8 @@ def add_folder_event() -> None:
     folder one too. Destinations store their events as a list, so a fault
     added later reaches none of them on its own. One that left any fault
     unticked chose a narrower list and is left as it is."""
-    if db.get_setting("mig_folder_event"):
-        return
-    others = ({c for c, _ in FAULTS}
-              - {health.FOLDER_BLOCKED, health.RECORDING_ART, health.SOURCE_SHORT})
-    for d in db.query("SELECT id, events FROM destinations"):
-        have = set(split_events(d["events"]))
-        if others <= have and health.FOLDER_BLOCKED not in have:
-            with db.tx() as c:
-                c.execute("UPDATE destinations SET events = ? WHERE id = ?",
-                          (",".join(split_events(d["events"]) + [health.FOLDER_BLOCKED]),
-                           d["id"]))
-    db.set_setting("mig_folder_event", "1")
+    _add_event_once("mig_folder_event", health.FOLDER_BLOCKED,
+                    {health.RECORDING_ART, health.SOURCE_SHORT})
 
 
 def save_destination(*, name, kind, events, remind_hours=24, webhook=None,
