@@ -261,6 +261,11 @@ def assign_numbers(playlist_id: int) -> dict:
     # A number someone leaned on (a star, a booking, a pass) is held the same
     # way, so a removed channel's history never lands on a different channel.
     held = {}
+    # 1.5.61 handed a number on without taking it off the switched-off entry,
+    # so two entries can share it. The live one keeps it.
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET vcn = NULL WHERE enabled = 0 AND vcn IN "
+                  "(SELECT vcn FROM playlist_channels WHERE enabled = 1 AND vcn IS NOT NULL)")
     off = db.query("SELECT e.id, e.vcn, c.* FROM playlist_channels e JOIN channels c "
                    "ON c.vcn = e.vcn WHERE e.enabled = 0 AND c.made_by = 'm3u'")
     with db.tx() as c:
@@ -327,7 +332,11 @@ def assign_numbers(playlist_id: int) -> dict:
                       (n, clash, eid))
         c.execute("UPDATE playlist_channels SET number_clash = 0 "
                   "WHERE playlist_id = ? AND enabled = 0", (playlist_id,))
-        c.execute("UPDATE playlists SET numbers_applied = ? WHERE id = ?", (sig, playlist_id))
+        # Counting from N without the file order (the read before it was
+        # skipped) is not final: the next read with the order renumbers once.
+        if not (ignore and any(e["position"] is None for e in entries)):
+            c.execute("UPDATE playlists SET numbers_applied = ? WHERE id = ?",
+                      (sig, playlist_id))
     return {"clashes": clashes, "assigned": len(result)}
 
 

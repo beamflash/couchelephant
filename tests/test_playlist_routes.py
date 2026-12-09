@@ -533,6 +533,32 @@ def test_turning_ignore_on_reads_the_file_order_first(client, no_plex, tmp_path)
     assert _nums() == {"Beta": "10", "Alpha": "11"}
 
 
+def test_ignore_turned_on_while_a_refresh_runs_renumbers_on_the_next_read(
+        client, no_plex, tmp_path):
+    """The file order could not be read (a refresh held the lock), so the
+    numbers stand in for now and the next read puts them in file order once."""
+    _https(client)
+    f = tmp_path / "l.m3u"
+    _write(f, ["Alpha", "Beta"])
+    pid = client.post("/api/playlists", data={"name": "P", "location": str(f)}
+                      ).json()["playlist"]["id"]
+    with db.tx() as c:
+        c.execute("UPDATE playlist_channels SET position = NULL")
+    _write(f, ["Beta", "Alpha"])
+    assert guides.RUN_LOCK.acquire(blocking=False)
+    try:
+        client.post(f"/api/playlists/{pid}", data={"ignore_tvg_chno": "1", "number_start": "10"})
+    finally:
+        guides.RUN_LOCK.release()
+    assert _nums() == {"Alpha": "10", "Beta": "11"}
+    assert db.one("SELECT numbers_applied FROM playlists WHERE id = ?", (pid,))[0] != "1:10"
+    client.post(f"/api/playlists/{pid}/refresh")
+    assert _nums() == {"Beta": "10", "Alpha": "11"}
+    assert db.one("SELECT numbers_applied FROM playlists WHERE id = ?", (pid,))[0] == "1:10"
+    client.post(f"/api/playlists/{pid}/refresh")
+    assert _nums() == {"Beta": "10", "Alpha": "11"}
+
+
 def _star(vcn):
     with db.tx() as c:
         c.execute("INSERT INTO favorite_channels (vcn, added_at) VALUES (?, 1)", (vcn,))

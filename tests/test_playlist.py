@@ -612,3 +612,23 @@ def test_refresh_prefers_enabled_row_over_stale_disabled_key_collision(no_plex, 
     enabled = db.query("SELECT id, vcn, tvg_id, ext_key FROM playlist_channels WHERE playlist_id = ? AND enabled = 1", (pid,))
     assert len(enabled) == 1
     assert enabled[0]["tvg_id"] == "2056" and enabled[0]["vcn"] == "2056"
+
+
+def test_a_number_shared_by_a_161_handover_stays_with_the_live_channel(no_plex):
+    """1.5.61 left a switched-off entry on the number it handed on. The live,
+    starred channel keeps it; the switched-off entry lets go."""
+    pid = _add(name="P", location="x")
+    _put(pid, "x", "Old", number=105, vcn="105", enabled=0)
+    _put(pid, "y", "New", number=105, vcn="105", enabled=1)
+    _put(pid, "z", "Other", number=106, vcn="106", enabled=1)
+    with db.tx() as c:
+        for vcn, title in (("105", "New"), ("106", "Other")):
+            c.execute("INSERT INTO channels (vcn, call_sign, title, made_by, source_kind, "
+                      "playlist_id, updated_at) VALUES (?, ?, ?, 'm3u', 'm3u', ?, 0)",
+                      (vcn, title[0], title, pid))
+        c.execute("INSERT INTO favorite_channels (vcn) VALUES ('105')")
+    playlist.assign_numbers(pid)
+    e = _entries(pid)
+    assert (e["New"]["vcn"], e["New"]["number_clash"]) == ("105", 0)
+    assert e["Old"]["vcn"] is None
+    assert db.one("SELECT 1 FROM favorite_channels WHERE vcn = '105'") is not None
