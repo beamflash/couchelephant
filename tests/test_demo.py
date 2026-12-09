@@ -907,7 +907,7 @@ def test_an_idle_demo_ends_its_recording_and_deletes_nothing(on):
     with db.tx() as c:
         c.execute("UPDATE recordings SET state = 'recording', started_at = ? WHERE id = ?",
                   (now - 300, first))
-    visitor = _add("recording", "scheduled", "visitor", begins=now + 600)
+    visitor = _add("recording", "scheduled", "visitor", begins=now + 600, stops=now + 4000)
     assert demo_world.keep_one_under_way(False, now) is None
     # Ended now, as if the programme had ended: the recorder stops it on its
     # next tick and it stays, playable.
