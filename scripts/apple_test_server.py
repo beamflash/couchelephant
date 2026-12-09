@@ -31,7 +31,9 @@ talks to replaced:
     count; POST /test/hold?vcn= has another app take a tuner,
     /test/record_now?vcn=&title= records a channel from now,
     /test/end?id=&why= ends a session with that reason, /test/feeds?n= sets
-    the most live copies at once.
+    the most live copies at once, /test/slowstart?seconds= answers a live
+    start that long after its session is made, and /test/oldserver?on=1
+    answers as 1.5.61 did (no layouts, live record or live start cancel).
     GET /test/reports lists what arrived (with the App Check header each
     carried, and the sealed bytes) and POST /test/reports/reset empties it;
   - with AWAY=1, Use away from home on: the same port also answers HTTPS
@@ -54,6 +56,7 @@ unchanged.
 Everything it writes goes to a scratch folder, checked by the same guard the
 test suite uses. Stop it and nothing is left.
 """
+import asyncio
 import hashlib
 import json
 import os
@@ -1142,21 +1145,40 @@ def main():
 
     @web.app.middleware("http")
     async def _old_server_gate(request, call_next):
+        path = request.scope.get("path", "")
         if getattr(web.app.state, "old_server", False):
-            path = request.scope.get("path", "")
             if (
                 path == "/api/tv/multiview/layouts"
                 or path.startswith("/api/tv/multiview/layouts/")
                 or (path.startswith("/api/tv/live/") and path.endswith("/record"))
             ):
                 return JSONResponse({"detail": "Not Found"}, status_code=404)
+            if path == "/api/tv/live/cancel":
+                # 1.5.61 read it as a start of channel "cancel".
+                return JSONResponse({"ok": False, "error": "No tuner carries channel cancel."},
+                                    status_code=400)
+        slow = getattr(web.app.state, "slow_start", 0)
+        if (slow and request.method == "POST" and path.startswith("/api/tv/live/")
+                and path.count("/") == 4 and path != "/api/tv/live/cancel"):
+            # The session is made; the answer comes late, as a slow tune's does.
+            out = await call_next(request)
+            await asyncio.sleep(slow)
+            return out
         return await call_next(request)
 
     @web.app.post("/test/oldserver")
     def _old_server(on: int = 1):
-        """Test only: simulate an older server without layouts or live record."""
+        """Test only: simulate an older server without layouts, live record
+        or live start cancel."""
         web.app.state.old_server = bool(on)
         return {"ok": True, "on": web.app.state.old_server}
+
+    @web.app.post("/test/slowstart")
+    def _slow_start(seconds: float = 0):
+        """Test only: a live start answers this many seconds after its
+        session is made (0: at once)."""
+        web.app.state.slow_start = max(0.0, min(30.0, seconds))
+        return {"ok": True, "seconds": web.app.state.slow_start}
 
     @web.app.post("/test/layouts")
     def _seed_layout(

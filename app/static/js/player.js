@@ -700,6 +700,19 @@
     });
   }
 
+  /* A fresh name for one live start. randomUUID needs a secure page;
+     plain http on the LAN falls back to the same random bytes. */
+  function startToken() {
+    if (window.crypto && crypto.randomUUID) {
+      try { return crypto.randomUUID(); } catch (e) { /* not a secure page */ }
+    }
+    var b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    return Array.prototype.map.call(b, function (x) {
+      return (x + 256).toString(16).slice(1);
+    }).join('');
+  }
+
   CE.Player = {
     /* Play a recording the page already holds. */
     play: function (r, at) {
@@ -718,7 +731,7 @@
       // Names this start, so a close takes back only a session it made,
       // never one another viewer joined.
       var start = new FormData();
-      start.append('token', Date.now() + '-' + Math.random().toString(36).slice(2));
+      start.append('token', startToken());
       fetch('/api/tv/live/' + encodeURIComponent(vcn), {method: 'POST', body: start})
         .then(CE.readJson).then(function (d) {
           if (tok !== waitToken) {            // another channel or a close came first
