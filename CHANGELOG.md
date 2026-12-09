@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.5.62 - 2026-12-08
+
+### Added
+
+- **Live TV program bar.** On live TV (antenna and IPTV) the bottom bar now
+  spans the program on now, with the playhead where you are in it. Only the
+  part your server has really kept is blue. On the web, Apple TV, iPad and
+  iPhone.
+- **Short guide warning.** A notice (also sent to your alert destinations) when
+  a guide source reaches less than 12 hours ahead, so a stalled guide shows up
+  before the grid goes blank.
+- **Ignore playlist numbers, start at N.** A new switch on each M3U playlist
+  drops the numbers the playlist gives its channels and numbers them from the
+  one you choose.
+- **Record by time on No guide channels** in the Apple apps (Apple TV, iPad and
+  iPhone), as the web page already could.
+
+### Changed
+
+- **Better commercial detection.** Fuzzy logic is on, so recordings from
+  syndicated and IPTV channels with shorter show segments find their breaks more
+  fully.
+- **Live start is more reliable.** A channel you leave while it is still tuning
+  no longer shows a false failure, and leaving multiview gives its tuners back
+  at once.
+- **The calendar uses your local day** in the Apple apps.
+
+### Fixed
+
+- **Stale guide links.** A channel linked to a guide channel that was later
+  dropped from the guide is relinked on the next refresh.
+- **Upgrade numbering.** An upgrade no longer renumbers a live channel that
+  shares a number with a switched-off entry from an earlier version.
+
+### Apple apps (TestFlight TV 47, iPhone/iPad 37)
+
+- **Apple TV Guide search** opens the standard tvOS search with the keyboard and
+  Siri dictation ready, and Menu returns to the Guide.
+- **iPad guide:** a long press anywhere on a channel box opens its menu.
+
 ## 1.5.61 - 2026-12-07
 
 ### Added
