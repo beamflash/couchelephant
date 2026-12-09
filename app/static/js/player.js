@@ -6,7 +6,7 @@
    channel, all through the three calls at the bottom. */
 (function () {
   var el = null, video = null, msg = null, banner = null, hls = null, now = null, beat = null;
-  var onNow = null, beat_n = 0, pausedAt = null, scrub = null, scrubAsked = 0, liveTune = false;
+  var onNow = null, beat_n = 0, pausedAt = null;
   var breaks = [], breaksTimer = null, playingCut = false;
   var guideBox = null, guideLoadedAt = 0;
   var pendingSwitch = null, recoveredEpoch = -1, bannerShownEpoch = -1, pendingSeek = null;
@@ -60,12 +60,6 @@
         '<div class="tvpsub dim" id="tvps"></div><p id="tvpdesc"></p>' +
       '</div>' +
       '<video id="tvvideo" controls playsinline></video>' +
-      '<div class="tvscrub" id="tvscrub" hidden>' +
-        '<span class="tvscrubt" id="tvscrubl"></span>' +
-        '<div class="tvscrubtrack" id="tvscrubtrack" role="slider" tabindex="0"' +
-          ' aria-label="Where you are in this program"></div>' +
-        '<span class="tvscrubt" id="tvscrubr"></span>' +
-      '</div>' +
       '<div class="tvpmsg" id="tvpmsg" hidden></div>' +
       '<button type="button" class="tvpskip" id="tvpskip" hidden>Skip ad</button>' +
       '<div class="tvpguidebox" id="tvpguidebox" hidden></div>';
@@ -136,16 +130,8 @@
     });
     // Inside an ad break the Skip button shows. Nothing skips on its own.
     video.addEventListener('seeked', function () { pendingSeek = null; });
-    el.querySelector('#tvscrubtrack').addEventListener('click', scrubSeek);
-    el.querySelector('#tvscrubtrack').addEventListener('keydown', function (e) {
-      var step = e.key === 'ArrowLeft' ? -10 : e.key === 'ArrowRight' ? 10 : 0;
-      if (!step || !scrub) return;
-      e.preventDefault();
-      seekProgram(programPosition() + step);
-    });
     video.addEventListener('timeupdate', function () {
       if (pendingSeek != null && video.currentTime >= 0.5) pendingSeek = null;
-      drawScrub();
       showSkip();
     });
     el.querySelector('#tvpskip').addEventListener('click', function () {
@@ -467,89 +453,15 @@
   function whatIsOn() {
     if (!now || !now.id) return;
     var asked = now.id;
-    scrubAsked = Date.now();
-    fetch('/api/tv/recordings/' + asked + '/now?seconds=' + (video.currentTime || 0) + (liveTune ? '&live=1' : ''))
+    fetch('/api/tv/recordings/' + asked + '/now?seconds=' + (video.currentTime || 0))
       .then(CE.readJson).then(function (d) {
         if (!d.ok || !now || now.id !== asked) return;
-        scrub = d.scrub || null;
-        drawScrub();
         onNow = d.program;
         header(onNow.channel, onNow.title);
         el.querySelector('#tvps').textContent = onNow.subtitle || '';
         el.querySelector('#tvpdesc').textContent =
           onNow.summary || 'The guide has no description for this program.';
       }).catch(function () {});
-  }
-
-  // The bottom bar of live TV: the program's own window, the playhead where
-  // the player is in it, and blue only where the live copy holds the picture.
-  function clock(epoch) {
-    return new Date(epoch * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
-  }
-  function elapsed(s) {
-    s = Math.max(0, Math.round(s));
-    return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2);
-  }
-  // Player time to program time, by the unbroken run it falls in (a hole
-  // the tuner left is not in player time, so one offset is not enough).
-  function programPosition(t) {
-    if (t == null) t = video.currentTime || 0;
-    if (!scrub) return t;
-    var pc = scrub.player_captured || [], best = -1, dist = Infinity;
-    for (var i = 0; i < pc.length; i++) {
-      var d = t < pc[i][0] ? pc[i][0] - t : t > pc[i][1] ? t - pc[i][1] : 0;
-      if (d < dist) { dist = d; best = i; }
-    }
-    if (best < 0) return t + scrub.player_offset;
-    return scrub.captured[best][0] + (t - pc[best][0]);
-  }
-  function drawScrub() {
-    var bar = el.querySelector('#tvscrub');
-    var on = !!scrub && !!now && liveTune && scrub.duration > 0;
-    bar.hidden = !on;
-    if (!on) return;
-    var pos = programPosition();
-    // Past the program's end the next one is asked for, once.
-    if ((pos > scrub.duration + 2 || pos < -2) && Date.now() - scrubAsked > 3000) whatIsOn();
-    var track = el.querySelector('#tvscrubtrack');
-    var pct = function (x) { return Math.max(0, Math.min(100, 100 * x / scrub.duration)); };
-    var html = '';
-    scrub.captured.forEach(function (r) {
-      html += '<i class="tvscrubheld" style="left:' + pct(r[0]) + '%;width:' +
-              Math.max(0.3, pct(r[1]) - pct(r[0])) + '%"></i>';
-    });
-    html += '<b class="tvscrubhead" style="left:' + pct(pos) + '%"></b>';
-    track.innerHTML = html;
-    track.setAttribute('aria-valuemin', '0');
-    track.setAttribute('aria-valuemax', String(Math.round(scrub.duration)));
-    track.setAttribute('aria-valuenow', String(Math.round(Math.max(0, Math.min(scrub.duration, pos)))));
-    bar.setAttribute('data-fallback', scrub.fallback ? '1' : '0');
-    el.querySelector('#tvscrubl').textContent = scrub.fallback ? elapsed(0) : clock(scrub.begins_at);
-    el.querySelector('#tvscrubr').textContent = scrub.fallback
-      ? elapsed(scrub.duration) : clock(scrub.ends_at);
-  }
-  // Only what the copy holds can be played: a place outside it goes to the
-  // nearest captured edge.
-  function seekProgram(p) {
-    if (!scrub || !scrub.captured.length) return;
-    var best = null, dist = Infinity, pc = scrub.player_captured || [];
-    scrub.captured.forEach(function (r, i) {
-      var d = p < r[0] ? r[0] - p : p > r[1] ? p - r[1] : 0;
-      if (d < dist) {
-        dist = d;
-        var at = Math.max(r[0], Math.min(r[1], p));
-        best = pc[i] ? pc[i][0] + (at - r[0]) : at - scrub.player_offset;
-      }
-    });
-    pendingSeek = null;
-    video.currentTime = Math.max(0, best);
-    drawScrub();
-  }
-  function scrubSeek(e) {
-    if (!scrub) return;
-    var box = el.querySelector('#tvscrubtrack').getBoundingClientRect();
-    if (!box.width) return;
-    seekProgram(scrub.duration * Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)));
   }
 
   function liveEdge() {
@@ -605,9 +517,6 @@
   function open(r, at) {
     build();
     now = r;
-    // A Plex recording in progress has no live copy of ours to scrub.
-    liveTune = r.kind === 'live' || (at === 'live' && !r.complete && r.recorded_by !== 'plex');
-    scrub = null;
     playingCut = at === 'cut' && !!r.cut_playlist;
     var src = sameOriginHttps(playingCut ? r.cut_playlist : r.playlist);
     header(r.channel, r.title);
@@ -638,8 +547,8 @@
         pausedAt = null;
         video.play().catch(function () {});
       }
-      // Once a minute, and every beat on live TV so the blue keeps growing.
-      if (!(beat_n = (beat_n + 1) % 6) || liveTune) whatIsOn();
+      // Once a minute.
+      if (!(beat_n = (beat_n + 1) % 6)) whatIsOn();
     }, 10000);
   }
 
@@ -660,8 +569,7 @@
     el.querySelector('#tvpskip').hidden = true;
     if (hls) { hls.destroy(); hls = null; }
     video.pause(); video.removeAttribute('src'); video.load();
-    now = null; playingCut = false; scrub = null; liveTune = false;
-    el.querySelector('#tvscrub').hidden = true;
+    now = null; playingCut = false;
   }
 
   function close() {
@@ -671,7 +579,7 @@
     el.hidden = true;
     el.querySelector('#tvpabout').hidden = true;
     el.querySelector('#tvpinfo').setAttribute('aria-expanded', 'false');
-    now = null; onNow = null; scrub = null;
+    now = null; onNow = null;
     if (CE.Player.onClose) CE.Player.onClose();
   }
 

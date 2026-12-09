@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.63 - 2026-12-09
+
+### Changed
+
+- Live TV shows one scrub bar again; the separate program bar from 1.5.62 is
+  removed while the player's own bar is reworked.
+
 ## 1.5.62 - 2026-12-08
 
 ### Added
