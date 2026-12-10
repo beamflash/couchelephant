@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.5.64 - 2026-12-09
+
+### Changed
+
+- **One bar on live TV shows the program.** On Apple TV, iPad, iPhone and the
+  web, the one bar under a live channel now spans the program on now, from its
+  start to its end, with the playhead where you are. The part your server has
+  recorded is filled, so you can see how far back you can go. When the program
+  ends, the bar moves on to the next one and keeps playing. There is still
+  only one bar, and the program title shows once. Recordings are unchanged.
+- **Apple TV:** the system bar itself carries the program's start and end
+  times. A scrub that goes past the recorded part stops at what is recorded.
+- **iPad and iPhone:** on live TV, one set of controls replaces the player's
+  own: program bar, play and pause, back and forward 10 seconds, Picture in
+  Picture, AirPlay, and a subtitles and audio menu. Lock screen controls keep
+  working. Recordings keep the player's own controls.
+- **Web:** on live TV, one control row replaces the browser's own: play and
+  pause, program bar, mute and volume, captions, audio track and full screen.
+  Keys: Left and Right step 10 seconds, Home goes to the first recorded
+  second, End to live, Space or K plays and pauses, M mutes, F full screen,
+  C captions. Recordings keep the browser's controls.
+
+### Known limits
+
+- Apple TV does not draw a gap where the tuner sent nothing mid-program.
+- On Apple TV, a scrub that ends outside the recorded part can leave the
+  picture paused for about 5 seconds, until the bar hides.
+- iPad and iPhone: Picture in Picture shows only when Background play is on.
+  Captions may sit over the bar in landscape while the controls are up.
+
 ## 1.5.63 - 2026-12-09
 
 ### Changed

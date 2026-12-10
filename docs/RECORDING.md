@@ -335,6 +335,14 @@ strictly read-only.
   `plexrec_delete_in_plex` (default on, deleting via Plex's API; off removes
   only CouchElephant's copy and hides the key in `plex_hidden`).
 
+**The bar on live TV.** On a live channel the one bar under the picture
+spans the program on now, start to end, with the recorded part filled and the
+playhead where you are; when the program ends it moves on to the next. Apple
+TV puts the program's times on the system bar, iPad, iPhone and the web draw
+their own controls in its place (one bar, never two). Recordings, including a
+Plex recording in progress, keep the normal controls. With no guide data the
+bar shows the time on the channel instead.
+
 **Live TV at several sizes (multiview).** A player can ask for a live
 channel at a smaller size (360, 540 or 720 lines), which the encoder scales
 down (on the graphics chip with VAAPI). One channel at two sizes is two live

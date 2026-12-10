@@ -37,8 +37,15 @@ Known gaps, small:
 - **`/stop` ends a row another device joined** at the same size.
 - **Canceled live-start tokens** are kept server-wide, not per device key; a
   pending cancel lingers 120 s if the start fails after making a row.
-- **tvOS remote scrub snap** to the captured part is only unit-tested, not
-  driven by the real remote in a UI test.
+- **One bar on live TV (1.5.64), accepted limits:** Apple TV's system bar
+  does not draw a mid-program tuner hole. Scrubbing back past the program start
+  on Apple TV either goes on into the earlier program (the bar re-windows) or
+  stops at the start, depending on timing; the picture keeps playing either
+  way. A scrub that ends outside the window leaves Apple TV paused until the
+  bar hides (about 5 s). Needs a real-device check: captions over our bar in
+  landscape on iPad and iPhone, the AirPlay picker opening, the Picture in
+  Picture restore button. iPad and iPhone show the Picture in Picture button
+  only with Background play on.
 - **Multiview tile Record on a No guide channel** says there is nothing to
   record; the by-time form is in the channel sheet.
 - **Playlist numbering:** the settings position fill skips its refresh quietly
