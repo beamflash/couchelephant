@@ -2393,6 +2393,7 @@ def _close_idle_live(now):
             _end_live(rec, WHY_IDLE)
 
 
+RECLAIM_WAIT_SECONDS = 10
 WHY_RECLAIMED = ("Ended: it was paused and its app had gone quiet, and another "
                  "channel needed the tuner.")
 
@@ -2418,8 +2419,20 @@ def reclaim_silent_hold(vcn: str) -> bool:
             log.info("live %s on %s: paused and quiet, its tuner goes to %s",
                      rec["id"], rec["channel_vcn"], vcn)
             _end_live(rec, WHY_RECLAIMED, force=True)
-            return True
-    return False
+            break
+        else:
+            return False
+    # The tuner says it is free a moment after its stream closes (a real box
+    # and the test tuner both): the start waits for that, not a refusal.
+    end = time.monotonic() + RECLAIM_WAIT_SECONDS
+    while time.monotonic() < end:
+        try:
+            if not _no_room_for_live(str(vcn)):
+                break
+        except tuner.TunerError:
+            pass
+        time.sleep(0.25)
+    return True
 
 
 def stop_live(rec_id: int) -> None:

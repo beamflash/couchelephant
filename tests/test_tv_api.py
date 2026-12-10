@@ -263,6 +263,8 @@ def test_a_paused_channel_still_heard_from_keeps_its_tuner(client, tuner):
     tuner.total = 1
     held = client.post("/api/tv/live/9.1").json()["recording"]["id"]
     _until(lambda: tuner.live == ["9.1"])
+    _until(lambda: recorder._jobs.get(held) and recorder._jobs[held].capture
+           and recorder._jobs[held].capture.bytes)
     assert client.post(f"/api/tv/live/{held}/keepalive", data={"paused": "1"}).json()["ok"]
     r = client.post("/api/tv/live/5.1")
     assert r.status_code in (400, 409) and r.json()["ok"] is False
