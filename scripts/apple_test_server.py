@@ -35,6 +35,8 @@ talks to replaced:
     the most live copies at once, /test/slowstart?seconds= answers a live
     start that long after its session is made, and /test/oldserver?on=1
     answers as 1.5.61 did (no layouts, live record or live start cancel),
+    /test/noscrub?on=1 answers /now without `scrub`, as a server before
+    1.5.64 did (the live bar then spans what the player can seek in),
     and POST /test/tuner_stall?seconds=N (1 to 60) makes the fake tuner send
     nothing for N seconds, so a live copy has a hole in the middle.
     GET /test/reports lists what arrived (with the App Check header each
@@ -798,6 +800,7 @@ def main():
         with db.tx() as c:
             c.execute("DELETE FROM multiview_layouts")
         web.app.state.old_server = False
+        web.app.state.no_scrub = False
         _iptv_groups_off()
         _ending_soon_off()
         _no_guide_off()
@@ -1089,6 +1092,7 @@ def main():
             tunerbox.set_enabled(b["id"], b["address"] != mv_url)
         db.set_setting("live_copies_max", "0")
         web.app.state.old_server = False
+        web.app.state.no_scrub = False
         _iptv_groups_off()
         _ending_soon_off()
         _no_guide_off()
@@ -1158,7 +1162,7 @@ def main():
         return {"ok": True}
 
     from fastapi import Form
-    from starlette.responses import JSONResponse
+    from starlette.responses import JSONResponse, Response
 
     @web.app.middleware("http")
     async def _old_server_gate(request, call_next):
@@ -1174,6 +1178,17 @@ def main():
                 # 1.5.61 read it as a start of channel "cancel".
                 return JSONResponse({"ok": False, "error": "No tuner carries channel cancel."},
                                     status_code=400)
+        if (getattr(web.app.state, "no_scrub", False) and path.startswith("/api/tv/recordings/")
+                and path.endswith("/now")):
+            out = await call_next(request)
+            body = b"".join([chunk async for chunk in out.body_iterator])
+            try:
+                data = json.loads(body)
+            except ValueError:
+                return Response(body, status_code=out.status_code, media_type="application/json")
+            if isinstance(data, dict):
+                data.pop("scrub", None)
+            return JSONResponse(data, status_code=out.status_code)
         slow = getattr(web.app.state, "slow_start", 0)
         if (slow and request.method == "POST" and path.startswith("/api/tv/live/")
                 and path.count("/") == 4 and path != "/api/tv/live/cancel"):
@@ -1189,6 +1204,12 @@ def main():
         or live start cancel."""
         web.app.state.old_server = bool(on)
         return {"ok": True, "on": web.app.state.old_server}
+
+    @web.app.post("/test/noscrub")
+    def _no_scrub(on: int = 1):
+        """Test only: /now answers without `scrub`, as an older server did."""
+        web.app.state.no_scrub = bool(on)
+        return {"ok": True, "on": web.app.state.no_scrub}
 
     @web.app.post("/test/slowstart")
     def _slow_start(seconds: float = 0):
