@@ -9,6 +9,7 @@ through httpx and not mocked away. Reproduced from the real box:
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -58,15 +59,112 @@ RATE = os.environ.get("FAKE_TUNER_RATE", "30000/1001")
 BITRATE = os.environ.get("FAKE_TUNER_BITRATE", "4M")
 
 
+def _parity(b):
+    """A caption byte with the odd parity bit CEA-608 asks for."""
+    return b | (0x80 if bin(b).count("1") % 2 == 0 else 0)
+
+
+def _pair(a, b):
+    return bytes((_parity(a), _parity(b)))
+
+
+def _caption_cycle():
+    """One field-1 byte pair for each picture of a 10 second cycle: a roll-up
+    caption that says a line of text, holds it, then clears it."""
+    text = "THIS IS A TEST CAPTION ON TV"
+    text += " " * (len(text) % 2)
+    null = _pair(0, 0)
+    frames = [null] * 300
+    frames[20] = frames[21] = _pair(0x14, 0x25)            # RU2: roll up, 2 rows
+    for k in range(0, len(text), 2):
+        frames[30 + k // 2 * 2] = _pair(ord(text[k]), ord(text[k + 1]))
+    frames[240] = frames[241] = _pair(0x14, 0x2C)          # EDM: erase the display
+    return frames
+
+
+_CAPTIONS = _caption_cycle()
+_UNIT = re.compile(rb"\x00\x00\x01[\x00\xb3\xb8]")
+_SLICE = re.compile(rb"\x00\x00\x01[\x01-\xaf]")
+
+
+def _with_captions(src, dst):
+    """Copies an MPEG-2 video stream, giving every picture its ATSC caption
+    bytes (field 1 is the cycle above, field 2 is empty), where a broadcast
+    carries them: user data between the picture's header and its first slice."""
+    buf = b""
+    n = 0
+    try:
+        while True:
+            chunk = src.read(65536)
+            if not chunk:
+                break
+            buf += chunk
+            starts = [m.start() for m in _UNIT.finditer(buf)]
+            if len(starts) < 2:
+                continue
+            out = [buf[:starts[0]]]
+            for i in range(len(starts) - 1):
+                unit = buf[starts[i]:starts[i + 1]]
+                if unit[3] == 0:
+                    m = _SLICE.search(unit)
+                    if m:
+                        f1 = _CAPTIONS[n % len(_CAPTIONS)]
+                        data = (b"\x00\x00\x01\xb2GA94\x03\xc2\xff"
+                                + b"\xfc" + f1 + b"\xfd" + _pair(0, 0) + b"\xff")
+                        unit = unit[:m.start()] + data + unit[m.start():]
+                    n += 1
+                out.append(unit)
+            dst.write(b"".join(out))
+            dst.flush()
+            buf = buf[starts[-1]:]
+        dst.write(buf)
+    except OSError:
+        pass
+    finally:
+        try:
+            dst.close()
+        except OSError:
+            pass
+
+
+class _Pattern:
+    """A picture maker: ffmpeg's test pattern with broadcast captions put in,
+    then paced at the speed of a broadcast. Quacks like the one process it
+    used to be (stdout, kill, wait)."""
+
+    def __init__(self, vcn):
+        ffmpeg = shutil.which("ffmpeg") or "ffmpeg"
+        hue = (sum(map(ord, vcn)) * 47) % 360
+        self.first = subprocess.Popen(
+            [ffmpeg, "-hide_banner", "-loglevel", "error",
+             "-f", "lavfi", "-i", f"testsrc2=size={SIZE}:rate={RATE}",
+             "-vf", f"hue=h={hue}", "-c:v", "mpeg2video", "-b:v", BITRATE, "-g", "15",
+             "-bf", "0", "-f", "mpeg2video", "pipe:1"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.second = subprocess.Popen(
+            [ffmpeg, "-hide_banner", "-loglevel", "error", "-re",
+             "-fflags", "+genpts", "-framerate", RATE, "-f", "mpegvideo", "-i", "pipe:0",
+             "-re", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+             "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+             "-c:a", "ac3", "-b:a", "192k", "-f", "mpegts", "pipe:1"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.stdout = self.second.stdout
+        self.feeder = threading.Thread(
+            target=_with_captions, args=(self.first.stdout, self.second.stdin), daemon=True)
+        self.feeder.start()
+
+    def kill(self):
+        self.second.kill()
+        self.first.kill()
+
+    def wait(self):
+        self.second.wait()
+        self.first.wait()
+        self.feeder.join(2)
+
+
 def _pattern(vcn):
-    hue = (sum(map(ord, vcn)) * 47) % 360
-    return subprocess.Popen(
-        [shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-re",
-         "-f", "lavfi", "-i", f"testsrc2=size={SIZE}:rate={RATE}",
-         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-         "-vf", f"hue=h={hue}", "-c:v", "mpeg2video", "-b:v", BITRATE, "-g", "15",
-         "-c:a", "ac3", "-b:a", "192k", "-f", "mpegts", "pipe:1"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return _Pattern(vcn)
 
 
 class Handler(BaseHTTPRequestHandler):
