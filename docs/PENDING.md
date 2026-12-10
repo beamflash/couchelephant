@@ -46,6 +46,20 @@ Known gaps, small:
   landscape on iPad and iPhone, the AirPlay picker opening, the Picture in
   Picture restore button. iPad and iPhone show the Picture in Picture button
   only with Background play on.
+- **Not run in the 1.5.64 gate:** tvOS Plex and NoPlex classes, iPhone Plex,
+  and the iPad and iPhone Multiview and PhoneTests suites. The iPad Plex test
+  `testResumeAfterLeavingLandsOnTheMappedPoint` already failed before 1.5.64.
+- **1.5.64 parked minors (final re-review):** the "Loading" sign lifts a fixed
+  100 pt and can touch the top row on a short iPhone landscape screen; the
+  AirPlay note can say "another screen" if the route has no AirPlay port yet;
+  `isWaiting` and `reloads` are not behind `#if os(iOS)`, so tvOS redraws a
+  little more on waits; the joined-recording background-pause test and the
+  caption "gone, back, gone" test depend on timing (watch for flakes); caption
+  size is 5% of picture height times the system's relative size (38 pt on a
+  13 inch iPad in landscape), look at it on the device.
+- **Owner real-device checks for 1.5.64:** silent switch with Background play
+  off, real background pause, the AirPlay note, caption style from Settings,
+  VoiceOver order and escape.
 - **Multiview tile Record on a No guide channel** says there is nothing to
   record; the by-time form is in the channel sheet.
 - **Playlist numbering:** the settings position fill skips its refresh quietly
