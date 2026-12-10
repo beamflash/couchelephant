@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.68 - 2026-12-10
+
+### Fixed
+
+- **Apple TV: a pause stays a pause.** Pausing with Select or Play/Pause and
+  then pressing Back puts the bar away and keeps the picture paused. Before,
+  the picture played again, and a pause made soon after moving through the
+  show could be undone when the bar hid.
+
+### Changed
+
+- **Apple TV: Skip ad is on the bar.** Inside an ad break, Skip ad is the first
+  button on the bar while the bar is up (a fast forward into a break shows the
+  bar), as well as beside the picture when the bar is down.
+
 ## 1.5.67 - 2026-12-10
 
 ### Fixed
