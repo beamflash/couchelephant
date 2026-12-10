@@ -1319,7 +1319,7 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
 .tvcmenu[hidden]{display:none}
 .tvcmenu button{text-align:left;border-color:transparent;background:transparent}
 .tvcmenu button[aria-checked="true"]{border-color:var(--accent-bd);color:var(--accent-ink)}
-.tvpic:fullscreen{background:var(--bg)}
+.tvplayer:fullscreen{background:var(--bg)}
 .tvpskip{position:absolute;right:24px;bottom:84px;z-index:2;font-size:1.05em;
   padding:10px 18px;background:var(--panel);border-color:var(--accent-bd);color:var(--accent-ink)}
 .tvpskip[hidden]{display:none}

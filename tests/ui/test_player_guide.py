@@ -419,9 +419,15 @@ def test_mute_volume_and_m(page, tmp_path):
 def test_full_screen_by_button_and_f_keeps_the_row_inside(page):
     _live_page(page)
     page.get_by_role("button", name="Full screen").click()
-    page.wait_for_function("document.fullscreenElement && document.fullscreenElement.id === 'tvpic'")
+    page.wait_for_function("document.fullscreenElement && document.fullscreenElement.id === 'tvplayer'")
     assert page.evaluate("document.fullscreenElement.contains(document.getElementById('tvscrub'))")
     assert page.locator("#tvscrub").is_visible()
+    # The header comes too: Live and From the start can be clicked in full screen.
+    assert page.evaluate("document.fullscreenElement.contains(document.getElementById('tvplive'))")
+    live = page.get_by_role("button", name="Live", exact=True)
+    assert live.is_visible()
+    live.click()
+    assert page.evaluate("!!document.fullscreenElement"), "a click on Live stays in full screen"
     assert page.locator("#tvcfull").get_attribute("aria-pressed") == "true"
     page.keyboard.press("f")
     page.wait_for_function("!document.fullscreenElement")
@@ -483,6 +489,34 @@ def test_the_audio_menu_shows_with_two_tracks_and_picks_one(page):
     page.keyboard.press("Escape")
     assert not page.locator("#tvcmenu").is_visible()
     assert page.locator(".tvplayer").is_visible()
+
+
+def test_a_click_outside_the_audio_menu_closes_it(page):
+    _two_track_page(page)
+    audio = page.get_by_role("button", name="Audio")
+    audio.click()
+    assert page.locator("#tvcmenu").is_visible()
+    page.locator("#tvpt").click()
+    assert not page.locator("#tvcmenu").is_visible()
+    assert audio.get_attribute("aria-expanded") == "false"
+    assert page.locator(".tvplayer").is_visible()
+
+
+def test_a_late_answer_does_not_put_the_older_program_back(page):
+    held = []
+
+    def now(route):
+        # The first ask is held back and answered after the second.
+        if not held:
+            held.append(route)
+        else:
+            route.fulfill(json={"ok": True, "program": _program("Newer Show"), "scrub": GUIDE_SCRUB})
+    _live_page(page, answer=now)
+    page.get_by_role("button", name="About this program").click()
+    page.wait_for_function("document.getElementById('tvpt').textContent === 'Newer Show'")
+    held[0].fulfill(json={"ok": True, "program": _program("Older Show"), "scrub": GUIDE_SCRUB})
+    page.wait_for_timeout(500)
+    assert page.locator("#tvpt").text_content() == "Newer Show"
 
 
 def test_the_audio_button_is_hidden_with_one_track(page):

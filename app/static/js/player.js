@@ -7,6 +7,8 @@
 (function () {
   var el = null, video = null, msg = null, banner = null, hls = null, now = null, beat = null;
   var onNow = null, beat_n = 0, pausedAt = null, scrub = null, scrubAsked = 0, liveTune = false, lastVolume = 1;
+  // What-is-on asks are numbered: an older answer that comes late is dropped.
+  var nowAsked = 0, nowApplied = 0;
   var breaks = [], breaksTimer = null, playingCut = false;
   var guideBox = null, guideLoadedAt = 0;
   var pendingSwitch = null, recoveredEpoch = -1, bannerShownEpoch = -1, pendingSeek = null;
@@ -40,6 +42,7 @@
     if (el) return;
     el = document.createElement('div');
     el.className = 'tvplayer';
+    el.id = 'tvplayer';
     el.hidden = true;
     el.innerHTML =
       '<div class="tvpbar">' +
@@ -189,6 +192,14 @@
     });
     el.querySelector('#tvcfull').addEventListener('click', toggleFull);
     document.addEventListener('fullscreenchange', drawRow);
+    // Safari before 16.4 says it only with its prefix.
+    document.addEventListener('webkitfullscreenchange', drawRow);
+    // A click anywhere but the menu and its button closes the audio menu.
+    document.addEventListener('click', function (e) {
+      if (!el || el.hidden || el.querySelector('#tvcmenu').hidden) return;
+      if (e.target.closest && e.target.closest('#tvcaudiobox')) return;
+      closeAudioMenu(false);
+    });
     el.querySelector('#tvcaudio').addEventListener('click', function () {
       var menu = el.querySelector('#tvcmenu');
       if (menu.hidden) openAudioMenu(); else closeAudioMenu(false);
@@ -514,11 +525,12 @@
 
   function whatIsOn() {
     if (!now || !now.id) return;
-    var asked = now.id;
+    var asked = now.id, mine = ++nowAsked;
     scrubAsked = Date.now();
     fetch('/api/tv/recordings/' + asked + '/now?seconds=' + (video.currentTime || 0) + (liveTune ? '&live=1' : ''))
       .then(CE.readJson).then(function (d) {
-        if (!d.ok || !now || now.id !== asked) return;
+        if (!d.ok || !now || now.id !== asked || mine < nowApplied) return;
+        nowApplied = mine;
         scrub = d.scrub || null;
         drawScrub();
         onNow = d.program;
@@ -612,8 +624,7 @@
     el.querySelector('#tvcmute').setAttribute('aria-pressed', video.muted ? 'true' : 'false');
     var vol = el.querySelector('#tvcvol');
     vol.value = video.muted ? 0 : video.volume;
-    el.querySelector('#tvcfull').setAttribute('aria-pressed',
-      document.fullscreenElement === el.querySelector('#tvpic') ? 'true' : 'false');
+    el.querySelector('#tvcfull').setAttribute('aria-pressed', fullElement() === el ? 'true' : 'false');
   }
   // Unmuting from a volume dragged to 0 would still be silent, so it restores one.
   function toggleMute() {
@@ -627,13 +638,17 @@
   function togglePlay() {
     if (video.paused) video.play().catch(function () {}); else video.pause();
   }
-  // The row sits inside the fullscreen element, so it stays on the picture.
+  function fullElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  // The whole player goes full screen: the header (From the start, Live,
+  // Guide) and the row stay with the picture and can be clicked.
   function toggleFull() {
-    var pic = el.querySelector('#tvpic');
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(function () {});
-    } else if (pic.requestFullscreen) {
-      pic.requestFullscreen().catch(function () {});
+    if (fullElement()) {
+      if (document.exitFullscreen) document.exitFullscreen().catch(function () {});
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } else if (el.requestFullscreen) {
+      el.requestFullscreen().catch(function () {});
+    } else if (el.webkitRequestFullscreen) {
+      el.webkitRequestFullscreen();
     } else if (video.webkitEnterFullscreen) {
       // iPhone Safari has no element fullscreen; the video alone goes (the row stays behind).
       video.webkitEnterFullscreen();
@@ -642,6 +657,8 @@
   function leaveFull() {
     if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(function () {});
+    } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+      document.webkitExitFullscreen();
     }
   }
   // Captions live in the header on a recording and in the row on live TV.
