@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.65 - 2026-12-10
+
+### Fixed
+
+- **Apple TV: the first bar at tune-in shows the program.** The bar that comes
+  up when a live channel starts now shows the program's start and end times
+  at once. Before, it showed them only after it hid and came back.
+- **Skip ad plays.** Pressing Skip ad while paused now moves past the break
+  and plays. Before, the picture jumped and stayed paused, which looked like
+  a black screen.
+
 ## 1.5.64 - 2026-12-09
 
 ### Changed
