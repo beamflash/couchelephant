@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.66 - 2026-12-10
+
+### Fixed
+
+- **Apple TV: the remote's Play/Pause button works on live TV again.** Since
+  1.5.64 the button paused live TV and then played it again at once, so it
+  looked like it did nothing. Select was not affected.
+
 ## 1.5.65 - 2026-12-10
 
 ### Fixed
