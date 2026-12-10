@@ -338,7 +338,8 @@ strictly read-only.
 **The bar on live TV.** On a live channel the one bar under the picture
 spans the program on now, start to end, with the recorded part filled and the
 playhead where you are; when the program ends it moves on to the next. Apple
-TV puts the program's times on the system bar, iPad, iPhone and the web draw
+TV puts the program's start and end times on the system bar (its name shows
+once, in the channel header above), iPad, iPhone and the web draw
 their own controls in its place (one bar, never two). Recordings, including a
 Plex recording in progress, keep the normal controls. With no guide data the
 bar shows the time on the channel instead.

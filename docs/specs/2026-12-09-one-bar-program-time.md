@@ -75,7 +75,7 @@ for both kinds of live (see `docs/API.md`), unchanged since 1.5.62:
 `captured`, `player_captured`, `player_offset`, `started_at`, `live_edge`.
 
 - iPad, iPhone and web draw from the whole `scrub` object.
-- Apple TV reads only `scrub.begins_at`, `scrub.ends_at`, `scrub.title` and
+- Apple TV reads only `scrub.begins_at`, `scrub.ends_at` and
   `scrub.fallback`. It reads them from `scrub`, not from `program`: with no
   guide data `program.begins_at`/`ends_at` fall back to the session's own
   times, which are not a program, while `scrub.fallback` says so plainly. For a
@@ -94,9 +94,11 @@ web tests can force a mid-program hole (see the plan).
 
 - Keep `AVPlayerViewController` and its transport bar. It is the one bar.
 - On live, set the live `AVPlayerItem.externalMetadata` to:
-  `commonIdentifierTitle` = `scrub.title`,
   `AVKitMetadataIdentifierExactStartDate` = `scrub.begins_at`,
   `AVKitMetadataIdentifierExactEndDate` = `scrub.ends_at`.
+  No `commonIdentifierTitle`: the system title line stays empty, because our
+  channel header already names the program and a second title would show it
+  twice (ruling, 2026-12-09).
 - When `/now` answers with a different `begins_at`, `ends_at` or `title`
   (the next program, a game running long), replace the metadata on the same
   item. Never replace the item, never re-tune, never seek.
@@ -192,7 +194,7 @@ web tests can force a mid-program hole (see the plan).
 | Case | Apple TV | iPad / iPhone | Web |
 |---|---|---|---|
 | Fresh tune mid-program | dates set; filled from the tune to live, empty before | same, drawn by ours | same, drawn by ours |
-| Program ends while watching | metadata replaced within a few s: new title, start, end; same session, still playing | bar re-windows to the next program; same session | same |
+| Program ends while watching | metadata replaced within a few s: new start and end (the header shows the new title); same session, still playing | bar re-windows to the next program; same session | same |
 | Copy starts before the program (tuned or recorded before it began; a joined recording with padding) | scrub back past the program start: see "Scrubbing before the start" below; never a stall or black picture | the bar follows the playhead: a playhead in the earlier program re-asks `/now` and the bar shows that program | same as iPad |
 | No guide data | no dates: Apple's normal live bar | fallback bar: time on the channel, in minutes | same as iPad |
 | Older server, no `scrub` | no dates | bar spans the seekable range, no clock labels | same |
