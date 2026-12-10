@@ -29,7 +29,8 @@ talks to replaced:
     multiview box and ends every live session (/test/multiview/restore puts
     the house back); GET /test/live lists the live sessions and the free
     count; POST /test/hold?vcn= has another app take a tuner,
-    /test/record_now?vcn=&title= records a channel from now,
+    /test/record_now?vcn=&title=&adbreak=a,b records a channel from now
+    (with an ad break when asked),
     /test/end?id=&why= ends a session with that reason, /test/feeds?n= sets
     the most live copies at once, /test/slowstart?seconds= answers a live
     start that long after its session is made, and /test/oldserver?on=1
@@ -1126,11 +1127,17 @@ def main():
         return {"ok": True, "free": _free()}
 
     @web.app.post("/test/record_now")
-    def _record_now(vcn: str, title: str = "Chiefs at Bills"):
-        """Test only: a recording of this channel from now for 30 minutes."""
+    def _record_now(vcn: str, title: str = "Chiefs at Bills", adbreak: str = ""):
+        """Test only: a recording of this channel from now for 30 minutes.
+        `adbreak` "a,b" gives it an ad break from second a to second b."""
         now = int(time.time())
         rec_id = recorder.book_by_time(vcn, now, now + 1800, title)
         made_now.append(rec_id)
+        if adbreak:
+            a, b = (float(x) for x in adbreak.split(","))
+            with db.tx() as c:
+                c.execute("INSERT INTO ad_breaks (recording_id, start_s, end_s, final) "
+                          "VALUES (?, ?, ?, 0)", (rec_id, a, b))
         recorder.tick()
         return {"ok": True, "id": str(rec_id)}
 
