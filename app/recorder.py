@@ -2393,6 +2393,35 @@ def _close_idle_live(now):
             _end_live(rec, WHY_IDLE)
 
 
+WHY_RECLAIMED = ("Ended: it was paused and its app had gone quiet, and another "
+                 "channel needed the tuner.")
+
+
+def reclaim_silent_hold(vcn: str) -> bool:
+    """Ends the oldest live session that holds a tuner for `vcn` only because
+    it was paused, and whose app has said nothing for LIVE_IDLE_SECONDS (closed,
+    updated, or put away). True when one ended, so the start can try again.
+
+    A paused session is held for the pause limit so a person can come back to
+    it. Someone starting a channel that needs that tuner is here now."""
+    try:
+        boxes = {str(b["id"]) for b, _, _ in tuner._carry(tuner.allowed_boxes(), str(vcn))[0]}
+    except tuner.TunerError:
+        return False
+    quiet = int(time.time()) - LIVE_IDLE_SECONDS
+    with _lock:
+        for rec in db.query("SELECT * FROM recordings WHERE kind = 'live' "
+                            "AND live_source IS NULL AND state IN ('scheduled', 'recording') "
+                            "AND COALESCE(watched_at, 0) < ? ORDER BY watched_at", (quiet,)):
+            if rec["id"] in _kept or str(rec["tuner_box"] or "") not in boxes:
+                continue
+            log.info("live %s on %s: paused and quiet, its tuner goes to %s",
+                     rec["id"], rec["channel_vcn"], vcn)
+            _end_live(rec, WHY_RECLAIMED, force=True)
+            return True
+    return False
+
+
 def stop_live(rec_id: int) -> None:
     """A player closed. The session ends now, and its tuner is free."""
     with _lock:

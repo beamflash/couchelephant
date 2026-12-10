@@ -239,6 +239,36 @@ def test_live_tv_left_while_playing_gives_the_tuner_back_in_a_minute(client, tun
     _until(lambda: len(tuner.live) == 1)
 
 
+def test_a_paused_channel_whose_app_went_quiet_gives_its_tuner_to_a_new_start(client, tuner):
+    """A television paused, then closed or updated, sends nothing more and is
+    held for the pause limit. Starting another channel that needs the one
+    tuner takes it back, instead of "every tuner is in use" for half an hour."""
+    tuner.total = 1
+    held = client.post("/api/tv/live/9.1").json()["recording"]["id"]
+    _until(lambda: tuner.live == ["9.1"])
+    _until(lambda: recorder._jobs.get(held) and recorder._jobs[held].capture
+           and recorder._jobs[held].capture.bytes)
+    assert client.post(f"/api/tv/live/{held}/keepalive", data={"paused": "1"}).json()["ok"]
+    recorder._set(held, watched_at=int(time.time()) - recorder.LIVE_IDLE_SECONDS - 5)
+    r = client.post("/api/tv/live/5.1")
+    assert r.status_code == 200 and r.json()["ok"] is True, r.text
+    assert recorder.get(held) is None
+    assert "another channel needed the tuner" in recorder.ended_why(held)
+    _until(lambda: tuner.live == ["5.1"])
+
+
+def test_a_paused_channel_still_heard_from_keeps_its_tuner(client, tuner):
+    """A pause on a television still sending keepalives is someone coming
+    back: another start does not take its tuner."""
+    tuner.total = 1
+    held = client.post("/api/tv/live/9.1").json()["recording"]["id"]
+    _until(lambda: tuner.live == ["9.1"])
+    assert client.post(f"/api/tv/live/{held}/keepalive", data={"paused": "1"}).json()["ok"]
+    r = client.post("/api/tv/live/5.1")
+    assert r.status_code in (400, 409) and r.json()["ok"] is False
+    assert recorder.get(held) is not None
+
+
 def test_live_viewing_of_a_channel_we_cannot_decode_is_refused(client, tuner):
     tuner.extra = [{"GuideNumber": "109.1", "AudioCodec": "AC4", "URL": "x"}]
     r = client.post("/api/tv/live/109.1")

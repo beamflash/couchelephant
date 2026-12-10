@@ -2277,21 +2277,31 @@ def _live_start_now(request: Request, vcn: str, height: str, made: list[int]):
            JOIN programs p ON p.guid = a.program_guid
            WHERE a.channel_vcn = ? AND a.begins_at <= ? AND a.ends_at > ?
              AND """ + HIDDEN_OFF, (vcn, now, now))
-    try:
-        tuner.check(vcn)               # refuses an encrypted or ATSC 3.0 channel
-    except tuner.TunerError as e:
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    # A paused session whose app went quiet (closed or updated mid-show) gives
+    # its tuner to this start, one at a time, before every tuner counts as busy.
+    while True:
+        try:
+            tuner.check(vcn)           # refuses an encrypted or ATSC 3.0 channel
+            break
+        except tuner.NoTunerFree as e:
+            if not recorder.reclaim_silent_hold(vcn):
+                return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+        except tuner.TunerError as e:
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     title = (_names(on["grandparent_title"], on["title"], on["section"] == "sports")[0]
              if on else f"Channel {vcn}")
-    try:
-        rec_id = recorder.start_live(vcn, title, on["channel_title"] if on else None,
-                                     height=size, made=made)
-    except recorder.NoTunerForLive as e:
-        return JSONResponse({"ok": False, "no_tuner": True, "error": str(e)},
-                            status_code=409)
-    except recorder.LiveLimit as e:
-        return JSONResponse({"ok": False, "no_tuner": False, "error": str(e)},
-                            status_code=409)
+    while True:
+        try:
+            rec_id = recorder.start_live(vcn, title, on["channel_title"] if on else None,
+                                         height=size, made=made)
+            break
+        except recorder.NoTunerForLive as e:
+            if not recorder.reclaim_silent_hold(vcn):
+                return JSONResponse({"ok": False, "no_tuner": True, "error": str(e)},
+                                    status_code=409)
+        except recorder.LiveLimit as e:
+            return JSONResponse({"ok": False, "no_tuner": False, "error": str(e)},
+                                status_code=409)
     return {"ok": True, "recording": recording_json(request, recorder.get(rec_id))}
 
 

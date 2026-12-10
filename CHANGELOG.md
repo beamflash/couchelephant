@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.67 - 2026-12-10
+
+### Fixed
+
+- **A closed app no longer holds a tuner for half an hour.** A live channel
+  that was paused, and whose app then went quiet (closed, updated or put
+  away), now gives its tuner to the next channel you start. Before, every
+  start said "Every tuner is in use" until the pause limit ran out. A pause on
+  a television that is still on keeps its tuner as before.
+- **Problem reports send from Apple TV, iPhone and iPad.** The apps could not
+  prove themselves to the report store, so every report waited on the device.
+  Reports already waiting send on their own after the update.
+
 ## 1.5.66 - 2026-12-10
 
 ### Fixed
