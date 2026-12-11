@@ -222,7 +222,7 @@
           <div class="field" data-find="sync interval minutes refresh">
             <label>Refresh the guide every</label>
             <input name="sync_minutes" value="{{ settings.sync_minutes }}" style="max-width:120px">
-            <span class="help">Minutes between guide refreshes. Your recording passes run again each time.</span>
+            <span class="help">How often this server reads the guide again. Your recording passes run again each time.</span>
           </div>
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
@@ -459,7 +459,7 @@
             <label>Address</label>
             <input name="plex_url" value="{{ settings.plex_url }}"
                    placeholder="http://127.0.0.1:32400">
-            <span class="help">Use the address as seen from this container.</span>
+            <span class="help">The address of your Plex server, as the CouchElephant container sees it.</span>
           </div>
           <div class="field" data-find="plex token authentication">
             <label>Token</label>
@@ -618,8 +618,7 @@
                      {{ 'checked' if settings.adskip_final != '0' }}>
               <span>Offer a Skip ad button</span>
             </label>
-            <span class="help">The players show a Skip ad button during an ad break. Nothing
-              is skipped unless you press it.{% if plex %} The copy Plex gets is never changed;
+            <span class="help">Offers Skip ad in finished recordings. Nothing is skipped unless you press it.{% if plex %} The copy Plex gets is never changed;
               Plex finds its own ad markers if its library's "Ad detection" is set to "For all items".{% endif %}</span>
           </div>
 
