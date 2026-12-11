@@ -1,5 +1,6 @@
 import json
 import pathlib
+import re
 
 import pytest
 
@@ -141,7 +142,8 @@ def test_malformed_url_never_raises_or_leaks(raw):
     s = Scrubber()
     out = s.address(raw)
     assert out.startswith("host-") and raw not in out
-    assert "bad" not in s.text("x " + raw + " y")
+    # The stand-in is a hex hash, which can spell "bad" by chance.
+    assert "bad" not in re.sub(r"host-[0-9a-f]+", "host-", s.text("x " + raw + " y"))
 
 
 def test_ipv6_private_keeps_shape_public_hashed():
