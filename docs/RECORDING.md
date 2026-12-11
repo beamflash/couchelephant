@@ -184,7 +184,7 @@ Two systems can hold a recording rule, and the app always says which one will.
 
 | | CouchElephant | Plex |
 | --- | --- | --- |
-| Color | amber | blue-gray |
+| Color | teal | blue-gray |
 | Holds the rule | CouchElephant | Plex |
 | Chooses each airing | CouchElephant, every sync | Plex |
 | Can limit to several networks | yes | no |

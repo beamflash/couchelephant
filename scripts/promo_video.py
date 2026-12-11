@@ -34,8 +34,8 @@ CURSOR_JS = """
         pointer-events:none;transform:translate(-100px,-100px);
         filter:drop-shadow(0 2px 3px rgba(0,0,0,.6))}
       .__rip{position:fixed;z-index:2147483646;pointer-events:none;width:14px;height:14px;
-        margin:-7px 0 0 -7px;border-radius:50%;border:3px solid #f3a30b;
-        background:rgba(243,163,11,.35);animation:__rip .6s ease-out forwards}
+        margin:-7px 0 0 -7px;border-radius:50%;border:3px solid #2bb5a8;
+        background:rgba(43,181,168,.35);animation:__rip .6s ease-out forwards}
       @keyframes __rip{to{transform:scale(4.5);opacity:0}}`;
     document.head.appendChild(s);
     const c = document.createElement('div');
@@ -238,7 +238,7 @@ FX, FY, FW, FH = 104, 96, 1072, 603   # where the footage frame sits
 
 CSS = """
 :root{--bg:#040c15;--panel:#0b1621;--panel2:#12202d;--line:#1d2c3a;--text:#f2ede6;
-  --dim:#9aa3ab;--accent:#f3a30b}
+  --dim:#9aa3ab;--accent:#2bb5a8}
 *{box-sizing:border-box}
 html,body{margin:0;width:1280px;height:720px;overflow:hidden}
 body{background:radial-gradient(ellipse at 50% 38%,#0f2133 0%,#071220 48%,#040c15 100%);
@@ -401,7 +401,7 @@ def caption_html(text):
 
 
 MASK = page(f'''<div style="position:absolute;left:{FX}px;top:{FY}px;width:{FW}px;height:{FH}px;
-  border-radius:18px;box-shadow:0 0 0 2px rgba(243,163,11,.45),0 0 0 2000px {BG}"></div>''',
+  border-radius:18px;box-shadow:0 0 0 2px rgba(43,181,168,.45),0 0 0 2000px {BG}"></div>''',
             "html,body{background:transparent!important}")
 
 # Footage scenes: (name, clip, start, length of source, speed, caption)

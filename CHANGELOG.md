@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.74 - 2026-12-11
+
+### Changed
+
+- **A new look of our own.** The logo's TV now shows an antenna with a
+  broadcast signal, and CouchElephant's color is teal everywhere: the app
+  icons, the web page, the Apple TV, iPad and iPhone apps, and the website.
+  Buttons, tabs, the guide's now line and recordings CouchElephant makes are
+  teal. Plex's own recordings stay blue-gray. Warnings stay amber.
+
+### Fixed
+
+- **Apple TV: Play/Pause on live TV.** On a real Siri Remote, Play/Pause did
+  nothing while live TV played. Apple's player will not pause live TV until
+  about a minute and a half of it exists, and while the bar showed program
+  times it kept the button to itself. The bar now shows the program's times
+  once the player can pause, and until then the app pauses it itself.
+
 ## 1.5.71 - 2026-12-10
 
 ### Fixed

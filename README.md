@@ -106,7 +106,7 @@ being made.
 ### The guide
 
 A real two-axis guide. Channels down, time across, both loading more as you
-reach the edge. Amber means CouchElephant scheduled it. In a Plex house,
+reach the edge. Teal means CouchElephant scheduled it. In a Plex house,
 blue-gray means Plex did.
 
 | Dark | Light |

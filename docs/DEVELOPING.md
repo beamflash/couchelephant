@@ -47,7 +47,7 @@ discard what it just made. Read it back.
 of `static/css/app.css`. If you are typing a hex value anywhere else, you are making the
 next theme harder.
 
-**Two colors mean two things.** Amber is CouchElephant, blue-gray is Plex,
+**Two colors mean two things.** Teal is CouchElephant, blue-gray is Plex,
 everywhere, on every page.
 
 ## Things worth knowing before you change them

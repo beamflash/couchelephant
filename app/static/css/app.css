@@ -4,7 +4,7 @@
    Theme tokens. Every color in this stylesheet comes from here, so a theme is
    a swap of this block and nothing else. Dark is the default and its values are
    sampled from the logo; light is a warm paper that echoes the cream in it
-   rather than a flat white, which would fight the amber.
+   rather than a flat white, which would fight the teal.
    --------------------------------------------------------------------------- */
 :root, [data-theme="dark"] {
   color-scheme: dark;
@@ -12,14 +12,14 @@
   --panel:#0b1621; --panel2:#12202d; --line:#1d2c3a;
   --text:#f2ede6; --dim:#7a838c;
   --scrub-held:#5b9bf5;  /* the part of a live program the copy holds */
-  --accent:#f3a30b;          /* brand fill: buttons, the now line, active tabs */
-  --accent-ink:#f3a30b;      /* the same amber as text, adjusted per theme */
+  --accent:#2bb5a8;          /* brand fill: buttons, the now line, active tabs */
+  --accent-ink:#2bb5a8;      /* the same teal as text, adjusted per theme */
   --on-accent:#1a1a1a;       /* text drawn on top of an accent fill */
   --on-solid:#fff;           /* text on a saturated green or red chip */
-  --accent-soft:rgba(243,163,11,.12);
-  --accent-bd:rgba(243,163,11,.40);
-  --accent-glow:rgba(243,163,11,.55);
-  --accent-ring:rgba(243,163,11,.25);
+  --accent-soft:rgba(43,181,168,.12);
+  --accent-bd:rgba(43,181,168,.40);
+  --accent-glow:rgba(43,181,168,.55);
+  --accent-ring:rgba(43,181,168,.25);
   --hover:#1a2b3a; --hover-bd:#2c4257;
   --live:#5e7990; --live-dot:#8ba7bd; --live-soft:rgba(94,121,144,.14);
   --ok:#4caf50;  --ok-fg:#8fd694; --ok-soft:rgba(76,175,80,.15);  --ok-bd:rgba(76,175,80,.35);
@@ -27,7 +27,7 @@
   --warn-fg:#f3a30b; --warn-soft:rgba(229,160,13,.15); --warn-bd:rgba(229,160,13,.35);
   --info-fg:#8ab8ff; --info-soft:rgba(61,139,253,.15); --info-bd:rgba(61,139,253,.35);
   /* Announced, not booked. Violet is the one hue the schedule does not already
-     spend: amber is ours, blue-gray is Plex's, and warn is amber again. */
+     spend: teal is ours, blue-gray is Plex's, and warn is amber. */
   --wait:#a07cd6; --wait-fg:#b79ae0; --wait-soft:rgba(160,124,214,.14);
   --wait-bd:rgba(160,124,214,.45);
   /* The plate a channel logo sits on. Broadcasters ship white-on-transparent
@@ -44,14 +44,14 @@
   --panel:#fffdfa; --panel2:#eae6de; --line:#d7d1c6;
   --text:#16222e; --dim:#5c6773;
   --scrub-held:#2563eb;
-  --accent:#e0940a;
-  --accent-ink:#96620a;       /* amber text needs to darken or it vanishes on paper */
+  --accent:#1f9e92;
+  --accent-ink:#0f6f66;       /* teal text needs to darken or it vanishes on paper */
   --on-accent:#1a1a1a;
   --on-solid:#fff;
-  --accent-soft:rgba(224,148,10,.16);
-  --accent-bd:rgba(176,116,8,.55);
-  --accent-glow:rgba(176,116,8,.45);
-  --accent-ring:rgba(176,116,8,.30);
+  --accent-soft:rgba(31,158,146,.16);
+  --accent-bd:rgba(15,111,102,.55);
+  --accent-glow:rgba(15,111,102,.45);
+  --accent-ring:rgba(15,111,102,.30);
   --hover:#e6e1d7; --hover-bd:#c2baac;
   --live:#4b6d86; --live-dot:#3d5b72; --live-soft:rgba(75,109,134,.16);
   --ok:#2e7d32;  --ok-fg:#1e6323; --ok-soft:rgba(46,125,50,.14);  --ok-bd:rgba(46,125,50,.40);
@@ -255,7 +255,7 @@ tr:hover td{background:var(--panel2)}
 .gprog.catdim{opacity:.62}
 .growr.ghit{outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-soft)}
 .gridwrap[hidden],.legend[hidden]{display:none}
-/* Who asked for the recording. Amber is CouchElephant's own color, so its
+/* Who asked for the recording. Teal is CouchElephant's own color, so its
    recordings wear it; Plex's own get its blue-gray. The dot repeats the
    distinction for anyone who cannot separate the two hues. */
 .gprog.sched-ce{border-color:var(--accent);background:var(--accent-soft)}
@@ -431,7 +431,7 @@ dl.kv dd{margin:0}
 .optrow select{text-overflow:ellipsis}
 .optrow input[type=number]{width:82px}
 .optrow input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);flex:0 0 auto}
-/* Whose feature is this. Amber is CouchElephant throughout the app, and the
+/* Whose feature is this. Teal is CouchElephant throughout the app, and the
    blue-gray is the one the guide already uses for Plex's own recordings, so
    every page teaches the same color. A small rectangle beside each option,
    rather than two separate lists the reader has to join back together. */
@@ -625,7 +625,7 @@ dl.kv dd{margin:0}
   color:var(--wait-fg);cursor:default}
 .calitem.wait:hover{background:var(--wait-soft)}
 /* Same failure, same weight, in the month view. A solid red bar against the
-   dashed amber of "waiting": one is a plan, the other is a fault. */
+   dashed violet of "waiting": one is a plan, the other is a fault. */
 .calitem.fail{border-left:3px solid var(--bad);background:var(--bad-soft);
   color:var(--bad-fg);font-weight:600}
 .calitem.fail:hover{background:var(--bad-soft);filter:brightness(1.08)}
@@ -1248,7 +1248,7 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
   margin:10px -12px -12px;padding:9px 12px}
 
 /* ---------------------------------------------------------------------------
-   Live TV. Rows of cards, the same three the Apple TV app opens on. Amber is a
+   Live TV. Rows of cards, the same three the Apple TV app opens on. Teal is a
    recording CouchElephant makes; blue-gray is one Plex makes, as everywhere.
    --------------------------------------------------------------------------- */
 .tvhead{font-size:15px;margin:22px 0 10px}

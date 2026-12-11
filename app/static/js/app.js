@@ -68,7 +68,7 @@
   function colours() {
     var cs = getComputedStyle(document.documentElement);
     return ['--accent', '--live-dot', '--ok', '--info-fg', '--bad']
-      .map(function (n) { return cs.getPropertyValue(n).trim() || '#f3a30b'; });
+      .map(function (n) { return cs.getPropertyValue(n).trim() || '#2bb5a8'; });
   }
 
   function burst(el) {
