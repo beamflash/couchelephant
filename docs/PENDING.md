@@ -83,14 +83,6 @@ Known gaps, small:
   spinner swapping Go's label. Not checked on a real iPad yet.
 
 ## Next release (owner, 2026-12-09)
-- **Multiview button on the player overlay: start a saved session.** The
-  Multiview button in the live player's overlay (Apple TV, iPad, and the web
-  player if it has one) must offer the saved multiview sessions, so a viewer
-  can start one straight from the player. Today the guide's top bar Multiview
-  button offers "Saved multiview session"; the player's button does not.
-  Match the guide button's menu wording and behavior.
-
-## Release after next (owner, 2026-12-09)
 - **Settings reworked into sections.** Settings is one long list today. Split
   it into clear sub-tabs or sections grouped by what they affect, for example
   Live TV and player, Guide, Multiview, Recordings, Tuners and playlists,

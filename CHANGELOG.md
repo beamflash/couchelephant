@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.69 - 2026-12-10
+
+### Changed
+
+- **Start a saved multiview session from the player.** On Apple TV and iPad,
+  the Multiview button over live TV now offers "Saved multiview session",
+  the same list the guide's Multiview button shows. Pick one and it starts.
+  The menu also opens when you have saved sessions but no previous session to
+  resume.
+
 ## 1.5.68 - 2026-12-10
 
 ### Fixed
