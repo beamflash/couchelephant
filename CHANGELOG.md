@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.71 - 2026-12-10
+
+### Fixed
+
+- **Apple TV: choices in Settings open.** In the new Settings sections, a
+  choice such as "New recordings are made by" opened an empty page, and Menu
+  left the app. Choices now open as a menu over the page, and Menu comes back.
+
 ## 1.5.70 - 2026-12-10
 
 ### Changed
