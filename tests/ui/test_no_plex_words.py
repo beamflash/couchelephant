@@ -67,8 +67,8 @@ def test_settings_offers_adding_plex(page, tuner):
     _no_plex_house()
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
-    page.click('#setnav .nav-item[data-sec="plex"]')
-    page.locator("#settabs .tab").first.click()
+    page.click('#setnav .nav-item[data-sec="sources"]')
+    page.click('#settabs .tab[data-tab="server"]')
     assert page.locator("text=Add Plex (optional)").count() == 1
 
 

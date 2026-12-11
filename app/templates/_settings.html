@@ -108,13 +108,14 @@
     <input class="settings-search" id="setq" placeholder="Search settings..."
            autocomplete="off">
     <div id="setnav">
-      <button type="button" class="nav-item sel" data-sec="plex">{{ 'Plex' if plex else 'Guide' }}</button>
+      <button type="button" class="nav-item sel" data-sec="live">Live TV</button>
+      <button type="button" class="nav-item" data-sec="guide">Guide</button>
+      <button type="button" class="nav-item" data-sec="sources">Channel sources</button>
       <button type="button" class="nav-item" data-sec="recording">Recording</button>
-      <button type="button" class="nav-item" data-sec="notify">Notifications</button>
-      <button type="button" class="nav-item" data-sec="accounts">Accounts</button>
-      <button type="button" class="nav-item" data-sec="channels">Channels</button>
-      <button type="button" class="nav-item" data-sec="data">Backup &amp; restore</button>
-      <button type="button" class="nav-item" data-sec="about">About</button>
+      <button type="button" class="nav-item" data-sec="notify">Alerts</button>
+      <button type="button" class="nav-item" data-sec="accounts">Televisions and sign-in</button>
+      <button type="button" class="nav-item" data-sec="data">Backup</button>
+      <button type="button" class="nav-item" data-sec="about">Help and about</button>
     </div>
     <div class="nav-none" id="setnone" hidden>Nothing matches.</div>
   </nav>
@@ -124,76 +125,314 @@
     <div class="settings-content" id="setcontent">
 
 
-      {# ---------------- Notifications ---------------- #}
-      <section data-sec="notify" data-tab="dests" data-tab-label="Destinations" hidden>
-        <h2>Notifications</h2>
-        <p class="dim">Where CouchElephant tells you something happened. A notice on a
-          page nobody has open is a notice nobody reads.</p>
-        {% if notified %}
-          <div class="banner {{ 'ok' if notified.startswith('OK') or notified.startswith('Found') else 'bad' }}">{{ notified }}</div>
+      {# ---------------- Live TV ---------------- #}
+      <section data-sec="live" data-tab="live" data-tab-label="Live TV">
+        <h2>Live TV</h2>
+        <p class="dim">How live TV plays on this server. These save together with the
+          recording settings, so a save here keeps both.</p>
+          <div class="field" data-find="pause live tv buffer timeshift minutes">
+            <label for="recpause">How long live TV can stay paused</label>
+            <label class="row">
+              <input form="recform" id="recpause" name="live_pause_minutes" type="number" min="5" max="240"
+                     value="{{ settings.live_pause_minutes or 30 }}" style="width:76px">
+              <span>minutes</span>
+            </label>
+            <span class="help">A paused channel keeps its tuner this long. After that the tuner is free
+              for others.</span>
+          </div>
+          <div class="field" id="livestartbox" data-find="live tv start early buffer wait seconds playback">
+            <label class="row">
+              <input form="recform" type="hidden" name="live_start_early" value="0">
+              <input form="recform" type="checkbox" id="livestartearly" name="live_start_early" value="1"
+                     {{ 'checked' if settings.live_start_early != '0' }}>
+              <span>Start playback before the buffer is full</span>
+            </label>
+            <label class="row" id="livestartwaitrow" for="livestartwait">
+              <span>Longest wait before starting anyway</span>
+              <input form="recform" id="livestartwait" name="live_start_max_wait" type="number" min="1" max="120"
+                     value="{{ settings.live_start_max_wait or 10 }}" style="width:76px">
+              <span>seconds</span>
+            </label>
+            <span class="help">Live TV normally waits until its buffer is full. With this on, it starts
+              after the longest wait even if the buffer is not full. A source that sends in
+              bursts may then stall.</span>
+          </div>
+          <div class="field" data-find="multiview live channels at once copies limit">
+            <label for="reccopies">Most live channels at once</label>
+            <label class="row">
+              <input form="recform" id="reccopies" name="live_copies_max" type="number" min="0" max="9"
+                     value="{{ settings.live_copies_max or 0 }}" style="width:76px">
+            </label>
+            <span class="help">The most channels this server prepares for watching at the same time.
+              0 means no limit.</span>
+          </div>
+          <div class="field" data-find="encoder hardware vaapi quicksync software ffmpeg">
+            <label for="recenc">Picture quality of the copy you watch</label>
+            <select form="recform" id="recenc" name="recorder_encoder">
+              <option value="auto" {{ 'selected' if settings.recorder_encoder == 'auto' }}>Automatic</option>
+              <option value="vaapi" {{ 'selected' if settings.recorder_encoder == 'vaapi' }}>Hardware (graphics chip)</option>
+              <option value="software" {{ 'selected' if settings.recorder_encoder == 'software' }}>Software</option>
+            </select>
+            <span class="help">How this server prepares the picture you watch. Hardware is faster;
+              software works everywhere. <span id="recencsay"></span></span>
+          </div>
+          <div class="field" data-find="ad skip commercials comskip breaks live airing">
+            <label>Skip ads in shows still airing</label>
+            <label class="row">
+              <input form="recform" type="hidden" name="adskip_live" value="0">
+              <input form="recform" type="checkbox" name="adskip_live" value="1"
+                     {{ 'checked' if settings.adskip_live != '0' }}>
+              <span>Offer a Skip ad button</span>
+            </label>
+            <span class="help">Offers Skip ad in live TV and in recordings that are still being
+              made, once each break has ended.</span>
+          </div>
+          <div class="row"><button class="primary" form="recform">Save</button><span class="saved"></span></div>
+      </section>
+
+      {# ---------------- Guide ---------------- #}
+      <section data-sec="guide" data-tab="guide" data-tab-label="Guide" hidden>
+        <h2>Guide</h2>
+        <p class="dim">How time is read, and how often the guide is refreshed.</p>
+        <form method="post" action="/settings" class="setform">
+          <input type="hidden" name="plex_url" value="{{ settings.plex_url }}">
+          <input type="hidden" name="plex_token" value="{{ '*' * 12 if settings.plex_token else '' }}">
+          {% if plex %}<input type="hidden" name="dry_run" value="{{ settings.dry_run }}">{% endif %}
+          <div class="field" data-find="timezone time zone clock">
+            <label>Time zone</label>
+            <select name="timezone">
+              {% for z in zones %}
+                <option value="{{ z }}" {{ 'selected' if z == settings.timezone }}>{{ z }}</option>
+              {% endfor %}
+            </select>
+            <span class="help">Every time here is shown in this zone. The guide itself is
+              stored as UTC, so changing this never moves a recording.</span>
+          </div>
+          <div class="field" data-find="preferred language tv spanish english">
+            <label>Preferred language for TV</label>
+            <select name="preferred_language" id="preflang">
+              {% for code, names in languages.items() %}
+                <option value="{{ code }}" {{ 'selected' if code == (settings.preferred_language or 'en') }}>{{ names[0] }}</option>
+              {% endfor %}
+            </select>
+            <span class="help">Used by a pass that records every channel carrying a game in your
+              language. Under <b>Guide, Languages</b> you can say which language each
+              channel is.</span>
+          </div>
+          <div class="field" data-find="sync interval minutes refresh">
+            <label>Refresh the guide every</label>
+            <input name="sync_minutes" value="{{ settings.sync_minutes }}" style="max-width:120px">
+            <span class="help">Minutes between guide refreshes. Your recording passes run again each time.</span>
+          </div>
+          <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
+        </form>
+
+        {% if plex %}
+        <div class="setblock" data-find="epg provider sections discovered">
+          <h3>Discovered from the server</h3>
+          <p class="dim">Found on its own. Nothing to set.</p>
+          <table class="stack">
+            <tr><td class="dim">EPG provider</td>
+                <td><code>{{ settings.epg_provider or 'not discovered yet' }}</code></td></tr>
+            <tr><td class="dim">TV section</td><td><code>{{ settings.shows_section or '-' }}</code></td></tr>
+            <tr><td class="dim">Sports section</td><td><code>{{ settings.sports_section or '-' }}</code></td></tr>
+            <tr><td class="dim">Movies section</td><td><code>{{ settings.movies_section or '-' }}</code></td></tr>
+          </table>
+        </div>
         {% endif %}
 
-        {% if dests %}
-        <table class="stack" data-find="notification destinations discord telegram webhook list">
-          <tr><th>Name</th><th>Where</th><th>Events</th><th></th></tr>
-          {% for d in dests %}
-          <tr>
-            <td><b>{{ d.name }}</b>
-              {% if not d.enabled %}<span class="pill">off</span>{% endif %}
-              {% if d.last_error %}<span class="pill bad">failing</span>{% endif %}</td>
-            <td class="tiny dim">{{ {'discord': 'Discord', 'telegram': 'Telegram',
-                                     'discord_bot': 'Discord bot',
-                                     'notifiarr': 'Notifiarr',
-                                     'webhook': 'Webhook (JSON)'}.get(d.kind, d.kind) }}</td>
-            <td class="tiny dim">{{ d.event_count }}</td>
-            <td style="text-align:right;white-space:nowrap">
-              <form method="post" action="/settings/notify/{{ d.id }}/test"
-                    class="setform" style="display:inline;margin:0">
-                <button class="tiny">Send a test</button></form>
-              <form method="post" action="/settings/notify/{{ d.id }}/enabled"
-                    class="setform" style="display:inline;margin:0">
-                <input type="hidden" name="on" value="{{ '0' if d.enabled else '1' }}">
-                <button class="tiny">{{ 'Disable' if d.enabled else 'Enable' }}</button></form>
-              <form method="post" action="/settings/notify/{{ d.id }}/delete"
-                    class="setform" style="display:inline;margin:0">
-                <button class="tiny danger">Remove</button></form>
-            </td>
-          </tr>
-          {% if d.last_error %}
-          <tr><td colspan="4" class="tiny dim">Last send failed: {{ d.last_error }}
-            <button type="button" class="reportbtn tiny" data-report='{{ {"error": "Notification to " ~ d.name ~ " failed: " ~ d.last_error, "screen": "settings"}|tojson }}'>Report this problem</button></td></tr>
-          {% endif %}
-          <tr><td colspan="4">
-            <details>
-              <summary class="tiny dim">Edit {{ d.name }}</summary>
-              {{ dest_form(d) }}
-            </details>
-          </td></tr>
-          {% endfor %}
+        {% if last_sync %}
+        <div class="setblock" data-find="last sync result">
+          <h3>Last sync</h3>
+          <table class="stack kv">
+            <tr><td class="dim">Finished</td><td><time data-ts="{{ last_sync.ended_at }}" data-fmt="when">{{ last_sync.ended_at|fmt }}</time></td></tr>
+            <tr><td class="dim">Result</td><td>
+              {% if last_sync.ok %}<span class="pill ok">ok</span>
+              {% else %}<span class="pill bad">failed</span>{% endif %}</td></tr>
+            <tr><td class="dim">Detail</td><td class="tiny">{{ last_sync.detail }}
+              {% if not last_sync.ok %}<button type="button" class="reportbtn tiny" data-report='{{ {"error": "Last sync failed: " ~ last_sync.detail, "screen": "settings"}|tojson }}'>Report this problem</button>{% endif %}</td></tr>
+          </table>
+        </div>
+        {% endif %}
+      </section>
+
+            <section data-sec="guide" data-tab="logos" data-tab-label="Logos" hidden>
+        <h2>Channel logos</h2>
+        <p class="dim">Taken from the guide on every sync. A logo is fetched again if its
+          URL changes, the file goes missing, or the copy passes 30 days old.</p>
+        <table class="stack" data-find="logos channels artwork">
+          <tr><td class="dim">Channels</td><td>{{ logos.channels }}</td></tr>
+          <tr><td class="dim">With a logo</td><td>{{ logos.with_logo }}</td></tr>
+          <tr><td class="dim">No logo offered upstream</td><td>{{ logos.no_logo_upstream }}</td></tr>
         </table>
-        {% else %}
-          <div class="empty tiny">Nothing is set up, so nothing is sent.</div>
-        {% endif %}
+        <form method="post" action="/settings/logos" class="setform" style="margin-top:12px">
+          <button>Get channel logos again</button><span class="saved"></span></form>
+      </section>
 
-        <div class="setblock" data-find="add notification destination discord webhook telegram bot token webhook json severity alerts">
-          <h3>Add a destination</h3>
-          <p class="dim"><b>Discord needs no bot.</b> Open your channel's settings,
-            Integrations, Webhooks, make one, and paste the URL here.
-            <b>Telegram needs a token but no running bot.</b> Ask BotFather for one,
-            paste it, save, then message the bot once and press Find chat.
-            <b>Notifiarr</b> suits you if you already run it: one bot in one
-            channel, and everything you own arrives through it rather than
-            through a webhook set up per application.
-            <b>Webhook (JSON)</b> posts to your own script, relay, Home
-            Assistant or n8n. It picks its own channel: it is handed how
-            serious the message is, so a fault can land where you will see it
-            while a recording that started lands where you can read it later.</p>
-          {{ dest_form(none) }}
+      <section data-sec="guide" data-tab="numbers" data-tab-label="Numbers and guide" hidden>
+        <h2>Channel numbers and guide</h2>
+        <p class="dim">Give a channel your own number, hide it from the guide, or choose
+          which guide channel it shows. A link you choose is kept.</p>
+        <input class="settings-search chq" id="cnq" placeholder="Search channels..."
+               autocomplete="off" style="margin-bottom:12px">
+        {% if not plex %}
+        <div class="field" data-find="prefer antenna iptv playlist two tuners carry">
+          <label for="preferkind">When an antenna and a playlist both carry a channel</label>
+          <select id="preferkind" aria-label="Preferred tuner kind">
+            <option value="" {{ 'selected' if not settings.prefer_kind }}>No preference</option>
+            <option value="hdhr" {{ 'selected' if settings.prefer_kind == 'hdhr' }}>Use the antenna first</option>
+            <option value="iptv" {{ 'selected' if settings.prefer_kind == 'iptv' }}>Use the playlist first</option>
+          </select><span class="help" id="preferkindsay"></span>
+        </div>
+        {% endif %}
+        <div class="chlist" id="cnlist" data-find="channel number hide guide link favorite prefer"></div>
+        <span class="help bad" id="cnerr"></span>
+      </section>
+
+      <section data-sec="guide" data-tab="language" data-tab-label="Languages" hidden>
+        <h2>Channel languages</h2>
+        <p class="dim">{{ "Plex's guide" if plex else "A guide" }} does not say what language a channel is in, so
+          CouchElephant reads it from the titles and descriptions. Where it is wrong or
+          cannot tell, choose the language yourself. Yours wins until you go back to
+          the detected one.</p>
+        <input class="settings-search chq" id="lgq" placeholder="Search channels..."
+               autocomplete="off" style="margin-bottom:12px">
+        <div class="chlist" id="lglist" data-find="channel language spanish english detected">
+          {% for c in channels %}
+          <div class="chrow lgrow" data-vcn="{{ c.vcn }}"
+               data-find="{{ c.vcn }} {{ c.call_sign }} {{ c.network }}">
+            <div class="chmeta">
+              <b>{{ c.vcn }} {{ c.call_sign }}</b>
+              <span class="dim tiny lgdet">{% if c.language_detected %}Detected: {{ languages[c.language_detected][1] }}{% else %}Not detected{% endif %}</span>
+            </div>
+            <select class="lgsel" aria-label="Language of {{ c.vcn }} {{ c.call_sign }}">
+              <option value="" {{ 'selected' if not c.language_override }}>{% if c.language_detected %}Use detected ({{ languages[c.language_detected][1] }}){% else %}Use preferred language{% endif %}</option>
+              {% for code, names in languages.items() %}
+                <option value="{{ code }}" {{ 'selected' if code == c.language_override }}>{{ names[0] }}</option>
+              {% endfor %}
+            </select>
+            <span class="chsay"></span>
+          </div>
+          {% endfor %}
         </div>
       </section>
 
-      {# ---------------- Plex ---------------- #}
-      <section data-sec="plex" data-tab="server" data-tab-label="{{ 'Server' if plex else 'Other server' }}">
+      <section data-sec="guide" data-tab="art" data-tab-label="Artwork" hidden>
+        <h2>Channel artwork</h2>
+        <p class="dim">Use your own logo where the guide's is wrong, or missing. Yours wins
+          until you reset it, and a guide re-fetch never touches it.</p>
+        <input class="settings-search chq" id="chq" placeholder="Search channels..."
+               autocomplete="off" style="margin-bottom:12px">
+        <div class="chlist" id="chlist" data-find="channel logo artwork upload override reset">
+          {% for c in channels %}
+          <div class="chrow" data-vcn="{{ c.vcn }}"
+               data-find="{{ c.vcn }} {{ c.call_sign }} {{ c.network }}">
+            <img src="/logo/{{ c.vcn }}?v={{ c.v }}" alt="" class="chart">
+            <div class="chmeta">
+              <b>{{ c.vcn }} {{ c.call_sign }}</b>
+              <span class="dim tiny">{{ c.network or 'no network listed' }}</span>
+            </div>
+            <span class="pill {{ 'ce' if c.custom else '' }} chsrc">
+              {{ 'yours' if c.custom else ('guide' if c.has_logo else 'none') }}</span>
+            <div class="chacts">
+              <label class="chup">
+                <input type="file" accept="image/*" hidden>
+                <span class="btnlike">{{ 'Replace' if c.has_logo else 'Add' }}</span>
+              </label>
+              <button type="button" class="tiny chreset"
+                      {{ '' if c.custom else 'hidden' }}>Reset</button>
+            </div>
+            <span class="chsay"></span>
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+
+      {# ---------------- Channel sources ---------------- #}
+      <section data-sec="sources" data-tab="tuners" data-tab-label="Tuners" hidden>
+        <h2>Tuners</h2>
+        <p class="dim">The antenna boxes live TV and recordings come from.</p>
+          <div class="field" id="tunerbox" data-find="tuner tuners hdhomerun address box boxes">
+            <label>Tuners</label>
+            <span class="help" id="tunersay">Looking for your tuners.</span>
+            <div id="tunerlist" class="tunerlist"></div>
+            <span class="help" id="tunerfeeds" hidden></span>
+            <span class="help" id="tunerbridge" hidden>Boxes on your network cannot be found
+              from inside this container. Add them by address.</span>
+            <div class="row">
+              <input id="tuneraddr" placeholder="192.0.2.10" autocomplete="off"
+                     aria-label="Tuner address" style="max-width:220px">
+              <select id="tunerbuf" aria-label="Live buffer" style="width:auto">
+                <option value="0" selected>Minimal (0s)</option>
+                <option value="6">Small (6s)</option>
+                <option value="10">Standard (10s)</option>
+                <option value="15">Large (15s)</option>
+                <option value="20">Extra large (20s)</option>
+              </select>
+              <button type="button" id="tuneradd">Add by address</button>
+              <span class="help bad" id="tunererr"></span>
+            </div>
+            <span class="help">HDHomeRun boxes.{% if plex %} Plex's boxes and the ones on your network
+              are found by themselves.{% endif %}</span>
+          </div>
+      </section>
+
+            <section data-sec="sources" data-tab="sources" data-tab-label="Playlists and guides" hidden>
+        <div class="setblock" id="gsources" data-find="guide sources remove xmltv">
+          <h3>Guide sources</h3>
+          <div id="gsrclist" class="tunerlist"></div>
+          <div class="field" data-find="add xmltv guide url file">
+            <label for="gsrcloc">Add an XMLTV guide</label>
+            <div class="row">
+              <input id="gsrcname" placeholder="Name" autocomplete="off">
+              <input id="gsrcloc" type="password" placeholder="Web address or file path" autocomplete="off">
+              <input id="gsrchours" type="number" min="1" max="168" value="12" style="width:76px"
+                     aria-label="Refresh every this many hours">
+              <input id="gsrcoff" type="number" min="-24" max="24" value="0" style="width:76px"
+                     aria-label="Time fix in hours">
+              <button type="button" class="primary" id="gsrcadd">Add</button>
+            </div>
+            <span class="help">Refresh hours, then a time fix in hours for a file whose times are off.</span>
+          </div>
+          {# The Schedules Direct form goes here. Off, nothing renders. #}
+          {% include "_sd_choice.html" %}
+          <span class="help bad" id="gsrcerr"></span>
+        </div>
+        <div class="setblock" id="playlists" data-find="playlists m3u iptv channels groups remove">
+          <h3>Playlists</h3>
+          <div id="plstlist" class="tunerlist"></div>
+          <div class="field" data-find="add playlist m3u iptv url file">
+            <label for="plstloc">Add a playlist (M3U)</label>
+            <div class="row">
+              <input id="plstname" placeholder="Name" autocomplete="off">
+              <input id="plstloc" type="password" placeholder="Web address or file path" autocomplete="off">
+              <input id="plststreams" type="number" min="1" max="16" value="1" style="width:76px"
+                     aria-label="Streams at once">
+              <input id="plsthours" type="number" min="1" max="168" value="24" style="width:76px"
+                     aria-label="Refresh every this many hours">
+              <select id="plstbuf" aria-label="Live buffer" style="width:auto">
+                <option value="0">Minimal (0s)</option>
+                <option value="6">Small (6s)</option>
+                <option value="10" selected>Standard (10s)</option>
+                <option value="15">Large (15s)</option>
+                <option value="20">Extra large (20s)</option>
+              </select>
+              <button type="button" class="primary" id="plstadd">Add</button>
+            </div>
+            <div class="row">
+              <label><input type="checkbox" id="plstignore"> Ignore playlist numbers, start at</label>
+              <input id="plstfirst" type="number" min="1" max="99999" value="1" style="width:100px"
+                     aria-label="First channel number">
+            </div>
+            <span class="help">Streams at once (most providers allow one or two), refresh hours, and live buffer.
+              A long playlist starts with every channel off. Pick the groups you want after it is added.</span>
+          </div>
+          <span class="help bad" id="plsterr"></span>
+        </div>
+        {% include "_confirm_remove.html" %}
+      </section>
+
+            <section data-sec="sources" data-tab="server" data-tab-label="{{ 'Plex server' if plex else 'Other server' }}" hidden>
         {% if plex %}
         <h2>Plex server</h2>
         <p class="dim">The server CouchElephant rides on.</p>
@@ -254,126 +493,8 @@
         </div>
       </section>
 
-      <section data-sec="plex" data-tab="guide" data-tab-label="Guide" hidden>
-        <h2>Guide</h2>
-        <p class="dim">How time is read, and how often the guide is refreshed.</p>
-        <form method="post" action="/settings" class="setform">
-          <input type="hidden" name="plex_url" value="{{ settings.plex_url }}">
-          <input type="hidden" name="plex_token" value="{{ '*' * 12 if settings.plex_token else '' }}">
-          {% if plex %}<input type="hidden" name="dry_run" value="{{ settings.dry_run }}">{% endif %}
-          <div class="field" data-find="timezone time zone clock">
-            <label>Timezone</label>
-            <select name="timezone">
-              {% for z in zones %}
-                <option value="{{ z }}" {{ 'selected' if z == settings.timezone }}>{{ z }}</option>
-              {% endfor %}
-            </select>
-            <span class="help">Every time here is shown in this zone. The guide itself is
-              stored as UTC, so changing this never moves a recording.</span>
-          </div>
-          <div class="field" data-find="preferred language tv spanish english">
-            <label>Preferred language for TV</label>
-            <select name="preferred_language" id="preflang">
-              {% for code, names in languages.items() %}
-                <option value="{{ code }}" {{ 'selected' if code == (settings.preferred_language or 'en') }}>{{ names[0] }}</option>
-              {% endfor %}
-            </select>
-            <span class="help">Used by a pass that records every channel carrying a game in your
-              language. Under <b>Channels, Languages</b> you can say which language each
-              channel is.</span>
-          </div>
-          <div class="field" data-find="sync interval minutes refresh">
-            <label>Sync interval (minutes)</label>
-            <input name="sync_minutes" value="{{ settings.sync_minutes }}" style="max-width:120px">
-            <span class="help">How often the guide is refreshed and the rules are re-run.</span>
-          </div>
-          <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
-        </form>
-
-        {% if plex %}
-        <div class="setblock" data-find="epg provider sections discovered">
-          <h3>Discovered from the server</h3>
-          <p class="dim">Found on its own. Nothing to set.</p>
-          <table class="stack">
-            <tr><td class="dim">EPG provider</td>
-                <td><code>{{ settings.epg_provider or 'not discovered yet' }}</code></td></tr>
-            <tr><td class="dim">TV section</td><td><code>{{ settings.shows_section or '-' }}</code></td></tr>
-            <tr><td class="dim">Sports section</td><td><code>{{ settings.sports_section or '-' }}</code></td></tr>
-            <tr><td class="dim">Movies section</td><td><code>{{ settings.movies_section or '-' }}</code></td></tr>
-          </table>
-        </div>
-        {% endif %}
-
-        {% if last_sync %}
-        <div class="setblock" data-find="last sync result">
-          <h3>Last sync</h3>
-          <table class="stack kv">
-            <tr><td class="dim">Finished</td><td><time data-ts="{{ last_sync.ended_at }}" data-fmt="when">{{ last_sync.ended_at|fmt }}</time></td></tr>
-            <tr><td class="dim">Result</td><td>
-              {% if last_sync.ok %}<span class="pill ok">ok</span>
-              {% else %}<span class="pill bad">failed</span>{% endif %}</td></tr>
-            <tr><td class="dim">Detail</td><td class="tiny">{{ last_sync.detail }}
-              {% if not last_sync.ok %}<button type="button" class="reportbtn tiny" data-report='{{ {"error": "Last sync failed: " ~ last_sync.detail, "screen": "settings"}|tojson }}'>Report this problem</button>{% endif %}</td></tr>
-          </table>
-        </div>
-        {% endif %}
-      </section>
-
-      {# ---------------- Sources ---------------- #}
-      <section data-sec="plex" data-tab="sources" data-tab-label="Sources" hidden>
-        <div class="setblock" id="gsources" data-find="guide sources remove xmltv">
-          <h3>Guide sources</h3>
-          <div id="gsrclist" class="tunerlist"></div>
-          <div class="field" data-find="add xmltv guide url file">
-            <label for="gsrcloc">Add an XMLTV guide</label>
-            <div class="row">
-              <input id="gsrcname" placeholder="Name" autocomplete="off">
-              <input id="gsrcloc" type="password" placeholder="Web address or file path" autocomplete="off">
-              <input id="gsrchours" type="number" min="1" max="168" value="12" style="width:76px"
-                     aria-label="Refresh every this many hours">
-              <input id="gsrcoff" type="number" min="-24" max="24" value="0" style="width:76px"
-                     aria-label="Time fix in hours">
-              <button type="button" class="primary" id="gsrcadd">Add</button>
-            </div>
-            <span class="help">Refresh hours, then a time fix in hours for a file whose times are off.</span>
-          </div>
-          {# The Schedules Direct form goes here. Off, nothing renders. #}
-          {% include "_sd_choice.html" %}
-          <span class="help bad" id="gsrcerr"></span>
-        </div>
-        <div class="setblock" id="playlists" data-find="playlists m3u iptv channels groups remove">
-          <h3>Playlists</h3>
-          <div id="plstlist" class="tunerlist"></div>
-          <div class="field" data-find="add playlist m3u iptv url file">
-            <label for="plstloc">Add a playlist (M3U)</label>
-            <div class="row">
-              <input id="plstname" placeholder="Name" autocomplete="off">
-              <input id="plstloc" type="password" placeholder="Web address or file path" autocomplete="off">
-              <input id="plststreams" type="number" min="1" max="16" value="1" style="width:76px"
-                     aria-label="Streams at once">
-              <input id="plsthours" type="number" min="1" max="168" value="24" style="width:76px"
-                     aria-label="Refresh every this many hours">
-              <select id="plstbuf" aria-label="Live buffer" style="width:auto">
-                <option value="0">Minimal (0s)</option>
-                <option value="6">Small (6s)</option>
-                <option value="10" selected>Standard (10s)</option>
-                <option value="15">Large (15s)</option>
-                <option value="20">Extra large (20s)</option>
-              </select>
-              <button type="button" class="primary" id="plstadd">Add</button>
-            </div>
-            <div class="row">
-              <label><input type="checkbox" id="plstignore"> Ignore playlist numbers, start at</label>
-              <input id="plstfirst" type="number" min="1" max="99999" value="1" style="width:100px"
-                     aria-label="First channel number">
-            </div>
-            <span class="help">Streams at once (most providers allow one or two), refresh hours, and live buffer.
-              A long playlist starts with every channel off. Pick the groups you want after it is added.</span>
-          </div>
-          <span class="help bad" id="plsterr"></span>
-        </div>
-        {% include "_confirm_remove.html" %}
-        <h2>Looking past the {{ 'Plex ' if plex }}guide</h2>
+      <section data-sec="sources" data-tab="keys" data-tab-label="Keys for extra program details" hidden>
+        <h2>Keys for extra program details</h2>
         <p class="dim">
           The {{ 'Plex ' if plex }}guide reaches about twelve days ahead. No guide source
           anywhere reaches much further, paid ones included, because no
@@ -408,7 +529,7 @@
       </section>
 
       {# ---------------- Recording ---------------- #}
-      {% if plex %}
+            {% if plex %}
       <section data-sec="recording" data-tab="behaviour" data-tab-label="Behavior" hidden>
         <h2>Recording</h2>
         <p class="dim">What CouchElephant is allowed to do to your DVR.</p>
@@ -459,31 +580,8 @@
               new one is made by <b>{{ 'CouchElephant DVR' if recorder_info.default == 'couchelephant' else 'Plex DVR' }}</b>.</span>
           </div>
           {% endif %}
-          <div class="field" id="tunerbox" data-find="tuner tuners hdhomerun address box boxes">
-            <label>Tuners</label>
-            <span class="help" id="tunersay">Looking for your tuners.</span>
-            <div id="tunerlist" class="tunerlist"></div>
-            <span class="help" id="tunerfeeds" hidden></span>
-            <span class="help" id="tunerbridge" hidden>Boxes on your network cannot be found
-              from inside this container. Add them by address.</span>
-            <div class="row">
-              <input id="tuneraddr" placeholder="192.0.2.10" autocomplete="off"
-                     aria-label="Tuner address" style="max-width:220px">
-              <select id="tunerbuf" aria-label="Live buffer" style="width:auto">
-                <option value="0" selected>Minimal (0s)</option>
-                <option value="6">Small (6s)</option>
-                <option value="10">Standard (10s)</option>
-                <option value="15">Large (15s)</option>
-                <option value="20">Extra large (20s)</option>
-              </select>
-              <button type="button" id="tuneradd">Add by address</button>
-              <span class="help bad" id="tunererr"></span>
-            </div>
-            <span class="help">HDHomeRun boxes.{% if plex %} Plex's boxes and the ones on your network
-              are found by themselves.{% endif %}</span>
-          </div>
           <div class="field" data-find="padding early late lead trail minutes">
-            <label>Padding</label>
+            <label>Start early and end late</label>
             <label class="row">
               <span>Start</span>
               <input name="recorder_lead_minutes" type="number" min="0" max="240"
@@ -495,55 +593,6 @@
             </label>
             <span class="help">Used when a recording does not carry its own padding.
               A pass keeps the padding it was given.</span>
-          </div>
-          <div class="field" data-find="pause live tv buffer timeshift minutes">
-            <label for="recpause">Live TV pause limit</label>
-            <label class="row">
-              <input id="recpause" name="live_pause_minutes" type="number" min="5" max="240"
-                     value="{{ settings.live_pause_minutes or 30 }}" style="width:76px">
-              <span>minutes</span>
-            </label>
-            <span class="help">How long a live channel stays paused before it carries on
-              playing. The tuner is held that long for a paused television, so you come
-              back to where you stopped. A recording that needs the tuner still takes it.</span>
-          </div>
-          <div class="field" id="livestartbox" data-find="live tv start early buffer wait seconds playback">
-            <label class="row">
-              <input type="hidden" name="live_start_early" value="0">
-              <input type="checkbox" id="livestartearly" name="live_start_early" value="1"
-                     {{ 'checked' if settings.live_start_early != '0' }}>
-              <span>Start playback before the buffer is full</span>
-            </label>
-            <label class="row" id="livestartwaitrow" for="livestartwait">
-              <span>Longest wait before starting anyway</span>
-              <input id="livestartwait" name="live_start_max_wait" type="number" min="1" max="120"
-                     value="{{ settings.live_start_max_wait or 10 }}" style="width:76px">
-              <span>seconds</span>
-            </label>
-            <span class="help">Live TV waits for the buffer set on each source. With this on, it
-              starts after the longest wait even if the buffer is not full yet, so a source that
-              sends in bursts may stall. With it off, it keeps waiting for the full buffer.</span>
-          </div>
-          <div class="field" data-find="multiview live channels at once copies limit">
-            <label for="reccopies">Most live channels at once (0 for no limit)</label>
-            <label class="row">
-              <input id="reccopies" name="live_copies_max" type="number" min="0" max="9"
-                     value="{{ settings.live_copies_max or 0 }}" style="width:76px">
-            </label>
-            <span class="help">Each live channel watched is one copy this server makes.
-              Set this if the server cannot make many at once, for a multiview on an
-              Apple TV or iPad. A second screen on the same channel does not count.</span>
-          </div>
-          <div class="field" data-find="encoder hardware vaapi quicksync software ffmpeg">
-            <label for="recenc">Making the copy you watch</label>
-            <select id="recenc" name="recorder_encoder">
-              <option value="auto" {{ 'selected' if settings.recorder_encoder == 'auto' }}>Automatic</option>
-              <option value="vaapi" {{ 'selected' if settings.recorder_encoder == 'vaapi' }}>Graphics chip (VAAPI)</option>
-              <option value="software" {{ 'selected' if settings.recorder_encoder == 'software' }}>Software</option>
-            </select>
-            <span class="help">A television cannot play the picture a station sends, so a
-              second copy is made for watching. {% if plex %}The recording Plex receives is never
-              changed.{% endif %} <span id="recencsay"></span></span>
           </div>
           <div class="field" data-find="sports overtime game runs long extend">
             <label>Games that run long</label>
@@ -561,25 +610,17 @@
               find keeps its padding, so a recording is never made shorter. Another
               recording that needs the tuner wins.</span>
           </div>
-          <div class="field" data-find="ad skip commercials comskip breaks">
-            <label>Skipping ads</label>
+          <div class="field" data-find="ad skip commercials comskip breaks finished">
+            <label>Skip ads in finished recordings</label>
             <label class="row">
               <input type="hidden" name="adskip_final" value="0">
               <input type="checkbox" name="adskip_final" value="1"
                      {{ 'checked' if settings.adskip_final != '0' }}>
-              <span>Skip ads in finished recordings</span>
+              <span>Offer a Skip ad button</span>
             </label>
-            <label class="row">
-              <input type="hidden" name="adskip_live" value="0">
-              <input type="checkbox" name="adskip_live" value="1"
-                     {{ 'checked' if settings.adskip_live != '0' }}>
-              <span>Skip ads while still recording, and in paused live TV</span>
-            </label>
-            <span class="help">The players show a Skip button during an ad break. Nothing
-              is skipped unless you press it. While a recording is still being made, a
-              break shows a minute or so after it ends, and can be shorter than the
-              real one. {% if plex %}The copy Plex gets is never changed; Plex finds its own ad
-              markers if its library's "Ad detection" is set to "For all items".{% endif %}</span>
+            <span class="help">The players show a Skip ad button during an ad break. Nothing
+              is skipped unless you press it.{% if plex %} The copy Plex gets is never changed;
+              Plex finds its own ad markers if its library's "Ad detection" is set to "For all items".{% endif %}</span>
           </div>
 
           {% if plex %}
@@ -609,6 +650,7 @@
               <select id="recss" name="recorder_shows_section"
                       data-value="{{ settings.recorder_shows_section }}"></select>
             </label>
+            <span class="help">The Plex folder and library that get your TV and sports recordings.</span>
           </div>
           <div class="field" data-find="plex library folder films movies handover move">
             <label for="recmf">Movies</label>
@@ -619,6 +661,7 @@
               <select id="recms" name="recorder_movies_section"
                       data-value="{{ settings.recorder_movies_section }}"></select>
             </label>
+            <span class="help">The Plex folder and library that get your movie recordings.</span>
           </div>
           <div class="field" data-find="keep days viewing copy disk space">
             <label for="reckeep">Keep the copy you watch</label>
@@ -716,7 +759,75 @@
       </section>
       {% endif %}
 
-      <section data-sec="recording" data-tab="televisions" data-tab-label="Televisions" hidden>
+      {# ---------------- Notifications ---------------- #}
+      <section data-sec="notify" data-tab="dests" data-tab-label="Destinations" hidden>
+        <h2>Notifications</h2>
+        <p class="dim">Where CouchElephant tells you something happened. A notice on a
+          page nobody has open is a notice nobody reads.</p>
+        {% if notified %}
+          <div class="banner {{ 'ok' if notified.startswith('OK') or notified.startswith('Found') else 'bad' }}">{{ notified }}</div>
+        {% endif %}
+
+        {% if dests %}
+        <table class="stack" data-find="notification destinations discord telegram webhook list">
+          <tr><th>Name</th><th>Where</th><th>Events</th><th></th></tr>
+          {% for d in dests %}
+          <tr>
+            <td><b>{{ d.name }}</b>
+              {% if not d.enabled %}<span class="pill">off</span>{% endif %}
+              {% if d.last_error %}<span class="pill bad">failing</span>{% endif %}</td>
+            <td class="tiny dim">{{ {'discord': 'Discord', 'telegram': 'Telegram',
+                                     'discord_bot': 'Discord bot',
+                                     'notifiarr': 'Notifiarr',
+                                     'webhook': 'Webhook (JSON)'}.get(d.kind, d.kind) }}</td>
+            <td class="tiny dim">{{ d.event_count }}</td>
+            <td style="text-align:right;white-space:nowrap">
+              <form method="post" action="/settings/notify/{{ d.id }}/test"
+                    class="setform" style="display:inline;margin:0">
+                <button class="tiny">Send a test</button></form>
+              <form method="post" action="/settings/notify/{{ d.id }}/enabled"
+                    class="setform" style="display:inline;margin:0">
+                <input type="hidden" name="on" value="{{ '0' if d.enabled else '1' }}">
+                <button class="tiny">{{ 'Disable' if d.enabled else 'Enable' }}</button></form>
+              <form method="post" action="/settings/notify/{{ d.id }}/delete"
+                    class="setform" style="display:inline;margin:0">
+                <button class="tiny danger">Remove</button></form>
+            </td>
+          </tr>
+          {% if d.last_error %}
+          <tr><td colspan="4" class="tiny dim">Last send failed: {{ d.last_error }}
+            <button type="button" class="reportbtn tiny" data-report='{{ {"error": "Notification to " ~ d.name ~ " failed: " ~ d.last_error, "screen": "settings"}|tojson }}'>Report this problem</button></td></tr>
+          {% endif %}
+          <tr><td colspan="4">
+            <details>
+              <summary class="tiny dim">Edit {{ d.name }}</summary>
+              {{ dest_form(d) }}
+            </details>
+          </td></tr>
+          {% endfor %}
+        </table>
+        {% else %}
+          <div class="empty tiny">Nothing is set up, so nothing is sent.</div>
+        {% endif %}
+
+        <div class="setblock" data-find="add notification destination discord webhook telegram bot token webhook json severity alerts">
+          <h3>Add a destination</h3>
+          <p class="dim"><b>Discord needs no bot.</b> Open your channel's settings,
+            Integrations, Webhooks, make one, and paste the URL here.
+            <b>Telegram needs a token but no running bot.</b> Ask BotFather for one,
+            paste it, save, then message the bot once and press Find chat.
+            <b>Notifiarr</b> suits you if you already run it: one bot in one
+            channel, and everything you own arrives through it rather than
+            through a webhook set up per application.
+            <b>Webhook (JSON)</b> posts to your own script, relay, Home
+            Assistant or n8n. It picks its own channel: it is handed how
+            serious the message is, so a fault can land where you will see it
+            while a recording that started lands where you can read it later.</p>
+          {{ dest_form(none) }}
+        </div>
+      </section>
+
+      <section data-sec="accounts" data-tab="televisions" data-tab-label="Televisions" hidden>
         <h2>Televisions</h2>
         <p class="dim">The CouchElephant app on an Apple TV plays what CouchElephant
           records.{% if auth_mode == 'none' %} Sign-in is off, so any television on your
@@ -756,8 +867,8 @@
         <div id="tvlist" data-auth="{{ auth_mode }}" data-find="television devices remove settings allow delete permissions"></div>
       </section>
 
-      {# ---------------- Accounts ---------------- #}
-      <section data-sec="accounts" data-tab="signin" data-tab-label="Sign-in" hidden>
+      {# ---------------- Televisions and sign-in ---------------- #}
+            <section data-sec="accounts" data-tab="signin" data-tab-label="Sign-in" hidden>
         <h2>Sign-in</h2>
         <p class="dim">Who may use this. A fresh install asks nobody.</p>
         {% if autherror %}<div class="banner bad">{{ autherror }}</div>{% endif %}
@@ -888,99 +999,6 @@
         {% endif %}
       </section>
 
-      {# ---------------- Channels ---------------- #}
-      <section data-sec="channels" data-tab="logos" data-tab-label="Logos" hidden>
-        <h2>Channel logos</h2>
-        <p class="dim">Taken from the guide on every sync. A logo is fetched again if its
-          URL changes, the file goes missing, or the copy passes 30 days old.</p>
-        <table class="stack" data-find="logos channels artwork">
-          <tr><td class="dim">Channels</td><td>{{ logos.channels }}</td></tr>
-          <tr><td class="dim">With a logo</td><td>{{ logos.with_logo }}</td></tr>
-          <tr><td class="dim">No logo offered upstream</td><td>{{ logos.no_logo_upstream }}</td></tr>
-        </table>
-        <form method="post" action="/settings/logos" class="setform" style="margin-top:12px">
-          <button>Re-fetch all logos</button><span class="saved"></span></form>
-      </section>
-
-      <section data-sec="channels" data-tab="numbers" data-tab-label="Numbers and guide" hidden>
-        <h2>Channel numbers and guide</h2>
-        <p class="dim">Give a channel your own number, hide it from the guide, or choose
-          which guide channel it shows. A link you choose is kept.</p>
-        <input class="settings-search chq" id="cnq" placeholder="Search channels..."
-               autocomplete="off" style="margin-bottom:12px">
-        {% if not plex %}
-        <div class="field" data-find="prefer antenna iptv playlist two tuners carry">
-          <label for="preferkind">When an antenna and a playlist both carry a channel</label>
-          <select id="preferkind" aria-label="Preferred tuner kind">
-            <option value="" {{ 'selected' if not settings.prefer_kind }}>No preference</option>
-            <option value="hdhr" {{ 'selected' if settings.prefer_kind == 'hdhr' }}>Use the antenna first</option>
-            <option value="iptv" {{ 'selected' if settings.prefer_kind == 'iptv' }}>Use the playlist first</option>
-          </select><span class="help" id="preferkindsay"></span>
-        </div>
-        {% endif %}
-        <div class="chlist" id="cnlist" data-find="channel number hide guide link favorite prefer"></div>
-        <span class="help bad" id="cnerr"></span>
-      </section>
-
-      <section data-sec="channels" data-tab="language" data-tab-label="Languages" hidden>
-        <h2>Channel languages</h2>
-        <p class="dim">{{ "Plex's guide" if plex else "A guide" }} does not say what language a channel is in, so
-          CouchElephant reads it from the titles and descriptions. Where it is wrong or
-          cannot tell, choose the language yourself. Yours wins until you go back to
-          the detected one.</p>
-        <input class="settings-search chq" id="lgq" placeholder="Search channels..."
-               autocomplete="off" style="margin-bottom:12px">
-        <div class="chlist" id="lglist" data-find="channel language spanish english detected">
-          {% for c in channels %}
-          <div class="chrow lgrow" data-vcn="{{ c.vcn }}"
-               data-find="{{ c.vcn }} {{ c.call_sign }} {{ c.network }}">
-            <div class="chmeta">
-              <b>{{ c.vcn }} {{ c.call_sign }}</b>
-              <span class="dim tiny lgdet">{% if c.language_detected %}Detected: {{ languages[c.language_detected][1] }}{% else %}Not detected{% endif %}</span>
-            </div>
-            <select class="lgsel" aria-label="Language of {{ c.vcn }} {{ c.call_sign }}">
-              <option value="" {{ 'selected' if not c.language_override }}>{% if c.language_detected %}Use detected ({{ languages[c.language_detected][1] }}){% else %}Use preferred language{% endif %}</option>
-              {% for code, names in languages.items() %}
-                <option value="{{ code }}" {{ 'selected' if code == c.language_override }}>{{ names[0] }}</option>
-              {% endfor %}
-            </select>
-            <span class="chsay"></span>
-          </div>
-          {% endfor %}
-        </div>
-      </section>
-
-      <section data-sec="channels" data-tab="art" data-tab-label="Artwork" hidden>
-        <h2>Channel artwork</h2>
-        <p class="dim">Use your own logo where the guide's is wrong, or missing. Yours wins
-          until you reset it, and a guide re-fetch never touches it.</p>
-        <input class="settings-search chq" id="chq" placeholder="Search channels..."
-               autocomplete="off" style="margin-bottom:12px">
-        <div class="chlist" id="chlist" data-find="channel logo artwork upload override reset">
-          {% for c in channels %}
-          <div class="chrow" data-vcn="{{ c.vcn }}"
-               data-find="{{ c.vcn }} {{ c.call_sign }} {{ c.network }}">
-            <img src="/logo/{{ c.vcn }}?v={{ c.v }}" alt="" class="chart">
-            <div class="chmeta">
-              <b>{{ c.vcn }} {{ c.call_sign }}</b>
-              <span class="dim tiny">{{ c.network or 'no network listed' }}</span>
-            </div>
-            <span class="pill {{ 'ce' if c.custom else '' }} chsrc">
-              {{ 'yours' if c.custom else ('guide' if c.has_logo else 'none') }}</span>
-            <div class="chacts">
-              <label class="chup">
-                <input type="file" accept="image/*" hidden>
-                <span class="btnlike">{{ 'Replace' if c.has_logo else 'Add' }}</span>
-              </label>
-              <button type="button" class="tiny chreset"
-                      {{ '' if c.custom else 'hidden' }}>Reset</button>
-            </div>
-            <span class="chsay"></span>
-          </div>
-          {% endfor %}
-        </div>
-      </section>
-
       {# ---------------- Backup and restore ----------------
          Two ways to protect the same data, each with its own backup and its
          own restore. A live copy saves you from losing the machine; a snapshot
@@ -1088,7 +1106,7 @@
       </section>
 
       {# ---------------- About ---------------- #}
-      <section data-sec="about" data-tab="about" data-tab-label="About" hidden>
+      <section data-sec="about" data-tab="about" data-tab-label="Help and about" hidden>
         <h2>CouchElephant</h2>
         <p class="dim">A CouchElephant never forgets.</p>
         <table class="stack kv" data-find="about version license third party">
@@ -1108,6 +1126,7 @@
                   <button type="button" class="tiny" id="reportopen" data-report-open>Report an issue</button></td></tr>
         </table>
       </section>
+
 
     </div>
   </div>

@@ -1,4 +1,4 @@
-"""Settings, Recording: when live TV starts playing."""
+"""Settings, Live TV: when live TV starts playing."""
 import pytest
 
 from app import db
@@ -10,8 +10,7 @@ def dvr(page):
     db.set_setting("live_start_max_wait", "10")
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
-    page.click('.nav-item[data-sec="recording"]')
-    page.click('#settabs .tab:has-text("CouchElephant DVR")')
+    page.click('.nav-item[data-sec="live"]')
     return page
 
 
@@ -35,12 +34,12 @@ def test_save_persists_both(dvr):
     dvr.fill("#livestartwait", "25")
     with dvr.expect_response(lambda r: r.url.endswith("/settings/recorder")
                              and r.request.method == "POST"):
-        dvr.locator("#recform button").last.click()
+        dvr.locator('section[data-sec="live"] button.primary').click()
     assert db.get_setting("live_start_early") == "1"
     assert db.get_setting("live_start_max_wait") == "25"
     dvr.uncheck("#livestartearly")
     with dvr.expect_response(lambda r: r.url.endswith("/settings/recorder")
                              and r.request.method == "POST"):
-        dvr.locator("#recform button").last.click()
+        dvr.locator('section[data-sec="live"] button.primary').click()
     assert db.get_setting("live_start_early") == "0"
     assert db.get_setting("live_start_max_wait") == "25", "kept while hidden"

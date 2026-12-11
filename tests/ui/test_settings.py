@@ -40,27 +40,41 @@ def test_there_is_no_settings_tab_left_in_the_tab_bar(page):
 def test_the_sections_run_down_the_left(settings):
     names = settings.eval_on_selector_all(
         "#setnav .nav-item", "els => els.map(e => e.textContent.trim())")
-    assert names == ["Plex", "Recording", "Notifications", "Accounts",
-                     "Channels", "Backup & restore", "About"]
+    # The spec's ten sections, minus "This device" (Apple only) and "Multiview"
+    # (no web setting belongs there).
+    assert names == ["Live TV", "Guide", "Channel sources", "Recording", "Alerts",
+                     "Televisions and sign-in", "Backup", "Help and about"]
+
+
+def test_the_pause_limit_sits_in_live_tv_under_its_plain_label(settings):
+    settings.click('.nav-item[data-sec="live"]')
+    sec = settings.locator('section[data-sec="live"]')
+    assert sec.is_visible()
+    label = sec.locator('label[for="recpause"]')
+    assert label.text_content().strip() == "How long live TV can stay paused"
+    assert settings.locator('section[data-sec="recording"] #recpause').count() == 0
+    assert "tuner is free" in sec.inner_text()
 
 
 def test_each_section_has_its_own_sub_tabs(settings):
-    settings.click('.nav-item[data-sec="plex"]')
+    settings.click('.nav-item[data-sec="sources"]')
     tabs = settings.eval_on_selector_all(
         "#settabs .tab", "els => els.map(e => e.textContent.trim())")
-    assert tabs == ["Server", "Guide", "Sources"]
+    assert tabs == ["Tuners", "Playlists and guides", "Plex server",
+                    "Keys for extra program details"]
 
     settings.click('.nav-item[data-sec="accounts"]')
     tabs = settings.eval_on_selector_all(
         "#settabs .tab", "els => els.map(e => e.textContent.trim())")
-    assert tabs == ["Sign-in", "People"]
+    assert tabs == ["Televisions", "Sign-in", "People"]
 
 
 def test_switching_sub_tab_switches_the_pane(settings):
-    settings.click('.nav-item[data-sec="plex"]')
+    settings.click('.nav-item[data-sec="sources"]')
+    settings.click('#settabs .tab[data-tab="server"]')
     assert settings.locator('section[data-tab="server"]').is_visible()
-    settings.click('#settabs .tab[data-tab="guide"]')
-    assert settings.locator('section[data-tab="guide"]').is_visible()
+    settings.click('#settabs .tab[data-tab="sources"]')
+    assert settings.locator('section[data-tab="sources"]').is_visible()
     assert not settings.locator('section[data-tab="server"]').is_visible()
 
 
@@ -80,6 +94,8 @@ def test_the_search_reaches_across_every_section(settings):
 
 
 def test_a_good_connection_gets_a_green_tick(settings):
+    settings.click('.nav-item[data-sec="sources"]')
+    settings.click('#settabs .tab[data-tab="server"]')
     settings.click("text=Test connection")
     _settled(settings)
     v = settings.locator("#plexverdict")
@@ -96,6 +112,8 @@ def test_a_bad_connection_gets_a_red_cross_and_says_why(settings):
     from app import db
     db.set_setting("plex_url", "http://127.0.0.1:1")
     settings.reload()
+    settings.click('.nav-item[data-sec="sources"]')
+    settings.click('#settabs .tab[data-tab="server"]')
     settings.click("text=Test connection")
     _settled(settings, timeout=30000)
     v = settings.locator("#plexverdict")
@@ -105,11 +123,13 @@ def test_a_bad_connection_gets_a_red_cross_and_says_why(settings):
 
 def test_the_verdict_box_is_not_drawn_before_there_is_a_verdict(settings):
     """It used to render as an empty bordered strip under the button."""
+    settings.click('.nav-item[data-sec="sources"]')
+    settings.click('#settabs .tab[data-tab="server"]')
     assert not settings.locator("#plexverdict").is_visible()
 
 
 def test_the_channel_list_offers_an_override_and_a_reset(settings):
-    settings.click('.nav-item[data-sec="channels"]')
+    settings.click('.nav-item[data-sec="guide"]')
     settings.click('#settabs .tab[data-tab="art"]')
     settings.wait_for_selector("#chlist .chrow", timeout=15000)
     row = settings.locator("#chlist .chrow").first
@@ -118,7 +138,7 @@ def test_the_channel_list_offers_an_override_and_a_reset(settings):
 
 
 def test_the_channel_list_is_searchable(settings):
-    settings.click('.nav-item[data-sec="channels"]')
+    settings.click('.nav-item[data-sec="guide"]')
     settings.click('#settabs .tab[data-tab="art"]')
     settings.wait_for_selector("#chlist .chrow", timeout=15000)
     before = settings.locator("#chlist .chrow").count()

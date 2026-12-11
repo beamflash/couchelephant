@@ -69,7 +69,7 @@ def settings(page):
 
 def test_the_preferred_language_is_changed_in_settings(settings):
     from app import db
-    settings.click('.nav-item[data-sec="plex"]')
+    settings.click('.nav-item[data-sec="guide"]')
     settings.click('#settabs .tab[data-tab="guide"]')
     settings.select_option("#preflang", "es")
     settings.click('section[data-tab="guide"] button.primary')
@@ -80,7 +80,7 @@ def test_the_preferred_language_is_changed_in_settings(settings):
 
 def test_a_channels_language_is_overridden_from_its_row(settings):
     from app import db
-    settings.click('.nav-item[data-sec="channels"]')
+    settings.click('.nav-item[data-sec="guide"]')
     settings.click('#settabs .tab[data-tab="language"]')
     row = settings.locator('.lgrow[data-vcn="41.1"]')
     assert "Not detected" in row.inner_text()
@@ -95,7 +95,7 @@ def test_a_channels_language_is_overridden_from_its_row(settings):
 
 
 def test_the_channel_language_list_can_be_searched(settings):
-    settings.click('.nav-item[data-sec="channels"]')
+    settings.click('.nav-item[data-sec="guide"]')
     settings.click('#settabs .tab[data-tab="language"]')
     settings.fill("#lgq", "41.1")
     visible = settings.eval_on_selector_all(

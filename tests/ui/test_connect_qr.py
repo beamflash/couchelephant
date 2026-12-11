@@ -21,7 +21,7 @@ def test_settings_televisions_shows_the_qr_and_says_how_to_scan(page, monkeypatc
     _home_address(monkeypatch)
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
-    page.click('.nav-item[data-sec="recording"]')
+    page.click('.nav-item[data-sec="accounts"]')
     page.click('#settabs .tab[data-tab="televisions"]')
     sec = page.locator('section[data-tab="televisions"]')
     assert sec.is_visible()
@@ -55,7 +55,7 @@ def test_with_no_address_settings_says_so_where_the_qr_would_be(page, monkeypatc
     # The browser reaches the server as localhost, which a phone cannot use.
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
-    page.click('.nav-item[data-sec="recording"]')
+    page.click('.nav-item[data-sec="accounts"]')
     page.click('#settabs .tab[data-tab="televisions"]')
     sec = page.locator('section[data-tab="televisions"]')
     sec.get_by_text("no home network address the apps can use").wait_for(timeout=15000)

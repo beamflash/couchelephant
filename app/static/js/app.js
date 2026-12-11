@@ -657,8 +657,11 @@ window.wireSettings = function (root) {
     f.addEventListener('submit', function (e) {
       e.preventDefault();
       if (f.dataset.verdict) { runCheck(f); return; }
-      var btn = f.querySelector('button'), tell = f.querySelector('.saved') ||
-        (f.parentElement && f.parentElement.querySelector('.saved'));
+      // A Save button can sit in another section and belong to this form by its
+      // form attribute, so the button that was pressed is the one to read.
+      var btn = e.submitter || f.querySelector('button'),
+          tell = (btn && btn.parentElement && btn.parentElement.querySelector('.saved')) ||
+        f.querySelector('.saved') || (f.parentElement && f.parentElement.querySelector('.saved'));
       var old = btn ? btn.textContent : '';
       if (btn) { btn.disabled = true; btn.textContent = 'Working...'; }
       fetch(f.action, {method: 'POST', body: new URLSearchParams(new FormData(f))})
@@ -1605,7 +1608,7 @@ window.wireSettings = function (root) {
   }
 
   if (window.wirePlexSignin) window.wirePlexSignin(root);
-  show('plex');
+  show('live');
 };
 
 (function () {

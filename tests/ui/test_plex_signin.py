@@ -57,6 +57,8 @@ def test_signing_in_shows_a_code_and_lands_on_the_guide(fresh, plextv_fake):
 def settings(page, plextv_fake, plex_url):
     plextv_fake.reset()
     page.goto("/settings")
+    page.click('.nav-item[data-sec="sources"]')
+    page.click('#settabs .tab[data-tab="server"]')
     page.wait_for_selector("#settingsplexsignin .psi-go")
     return page
 
@@ -135,6 +137,8 @@ def test_closing_the_overlay_stops_the_poll(page, plextv_fake, plex_url):
     db.set_setting("plex_token", "keep-me")
     page.goto("/")
     page.locator("#gearbtn").click()
+    page.click('.nav-item[data-sec="sources"]')
+    page.click('#settabs .tab[data-tab="server"]')
     page.wait_for_selector("#ovlbox .psi-go")
     page.locator("#ovlbox .psi-go").click()
     page.wait_for_selector(".psi-code")

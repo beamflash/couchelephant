@@ -1,4 +1,4 @@
-"""Settings, Recording: every tuner box, and what each tuner is doing."""
+"""Settings, Channel sources: every tuner box, and what each tuner is doing."""
 import os
 
 import pytest
@@ -17,8 +17,8 @@ def boxes(page, two_boxes, monkeypatch):
     db.set_setting("tuner_broadcast_ok", "0")
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
-    page.click('.nav-item[data-sec="recording"]')
-    page.click('#settabs .tab:has-text("CouchElephant DVR")')
+    page.click('.nav-item[data-sec="sources"]')
+    page.click('#settabs .tab:has-text("Tuners")')
     page.wait_for_selector("#tunerlist .tbox")
     yield page
     tuner.release(7)
@@ -77,8 +77,8 @@ def test_the_feeds_line_shows_under_the_tuners(page, two_boxes):
     def open_tuners():
         page.goto("/settings")
         page.wait_for_selector("#setnav .nav-item")
-        page.click('.nav-item[data-sec="recording"]')
-        page.click('#settabs .tab:has-text("CouchElephant DVR")')
+        page.click('.nav-item[data-sec="sources"]')
+        page.click('#settabs .tab:has-text("Tuners")')
         page.wait_for_selector("#tunerlist .tbox")
     db.set_setting("live_copies_max", "4")
     open_tuners()
