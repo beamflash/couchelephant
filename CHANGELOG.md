@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.70 - 2026-12-10
+
+### Changed
+
+- **Settings in sections.** Settings on Apple TV, iPad, iPhone and the web page
+  is now a short list of sections: This device, Live TV, Multiview, Guide,
+  Channel sources, Recording, Alerts, Televisions and sign-in, Backup, and Help
+  and about. Each shows only what exists on that device. Every setting has a
+  plain name and one line saying what it does, the same on every device. For
+  example, "Subtitles on other tiles" is now "Captions on the smaller tiles"
+  under Multiview. No setting changed what it does.
+
 ## 1.5.69 - 2026-12-10
 
 ### Changed
