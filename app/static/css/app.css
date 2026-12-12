@@ -1306,7 +1306,19 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
 .tvscrub[hidden]{display:none}
 .tvscrub button{padding:5px 12px}
 .tvscrubt{color:var(--dim);font-size:.85em;min-width:4.2em;text-align:center}
-.tvscrubwrap{display:flex;align-items:center;gap:10px;flex:1 1 220px;min-width:220px}
+.tvscrubwrap{position:relative;display:flex;align-items:center;gap:10px;flex:1 1 220px;min-width:220px}
+/* The preview over the place the pointer is on the bar: the picture at that
+   moment and its time, as other players show it. */
+.tvprev{position:absolute;bottom:calc(100% + 16px);transform:translateX(-50%);z-index:3;
+  display:flex;flex-direction:column;align-items:center;gap:6px;padding:5px;
+  background:var(--panel);border:2px solid var(--accent);border-radius:12px;
+  box-shadow:0 8px 28px rgba(0,0,0,.55);pointer-events:none}
+.tvprev[hidden]{display:none}
+.tvprev img{display:block;width:192px;height:108px;object-fit:cover;border-radius:8px;background:var(--bg)}
+.tvprev img[hidden]{display:none}
+.tvprev span{font-weight:600;font-size:.95em;padding:0 8px 2px;color:var(--text);
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:640px){.tvprev img{width:160px;height:90px}}
 .tvscrubtrack{position:relative;flex:1 1 auto;min-width:80px;height:12px;border-radius:6px;
   background:var(--panel2);border:1px solid var(--line);cursor:pointer}
 .tvscrubheld{position:absolute;top:0;bottom:0;background:var(--scrub-held);border-radius:6px}
@@ -1331,7 +1343,7 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
 .tvplayer .tvpbar button{white-space:nowrap;flex:0 0 auto}
 .tvplayer .tvptitle{flex:1 1 8em}
 /* On a phone our row takes two lines, so Skip ad rides higher. */
-@media(max-width:640px){.tvpic.live .tvpskip{bottom:130px;right:14px}}
+@media(max-width:640px){.tvpic.ownrow .tvpskip{bottom:130px;right:14px}}
 /* The guide over live TV: the guide page in a frame over the lower part of
    the picture, which plays on above it. */
 .tvpguidebox{position:absolute;left:0;right:0;bottom:0;height:60%;z-index:3;

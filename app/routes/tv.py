@@ -47,6 +47,7 @@ from .. import (
     recart,
     recorder,
     sync,
+    thumbs,
     tls,
     tuner,
 )
@@ -867,6 +868,35 @@ def recording_breaks(rec_id: int):
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
     return adskip.breaks_for(rec)
+
+
+_PICTURE = re.compile(r"^([0-9]{1,6})\.jpg$")
+
+
+@router.get("/api/tv/recordings/{rec_id}/previews")
+def recording_previews(rec_id: int):
+    """The small pictures along a recording, for the preview over a scrub
+    bar: how often there is one, how many there are so far, and where."""
+    rec = recorder.get(rec_id)
+    if not rec:
+        return JSONResponse({"ok": False, "error": "That recording is gone."},
+                            status_code=404)
+    return thumbs.index(rec)
+
+
+@router.get("/api/tv/recordings/{rec_id}/previews/{name}")
+def recording_preview(rec_id: int, name: str):
+    """One picture. Never made here: one that is not there yet is a 404."""
+    m = _PICTURE.match(name)
+    rec = recorder.get(rec_id) if m else None
+    if not rec:
+        return Response(status_code=404)
+    path = thumbs.picture_path(rec["uid"], int(m.group(1)))
+    if not os.path.isfile(path):
+        return Response(status_code=404, headers={"Cache-Control": "no-store"})
+    # A picture never changes; a new run of the copy gets new addresses (?r=).
+    return FileResponse(path, media_type="image/jpeg",
+                        headers={"Cache-Control": "private, max-age=86400"})
 
 
 @router.get("/api/tv/recordings/{rec_id}/now")

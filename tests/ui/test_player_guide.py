@@ -230,27 +230,40 @@ def test_live_tv_shows_one_bar_ours_and_no_native_controls(page):
     assert page.locator("#tvscrubtrack").get_attribute("aria-label") == "Program bar"
 
 
-def test_a_recording_keeps_the_native_controls_and_never_shows_our_row(page):
+def test_a_recording_has_our_row_too_with_its_length(page, tmp_path):
+    """Every player the same (owner, 12-12): a recording has our one row, not
+    the browser's, so it gets the same bar and the preview over it."""
     _live_page(page, rec=dict(LIVE, kind="recording", complete=True), at="start")
-    assert page.evaluate("document.getElementById('tvvideo').controls") is True
-    assert not page.locator("#tvscrub").is_visible()
-    assert page.locator(".tvplayer [role=slider]:visible").count() == 0
-    # Captions stay in the header on a recording.
-    assert page.evaluate("document.getElementById('tvpcc').parentNode.className") == "tvpbar"
+    page.wait_for_selector("#tvscrub:not([hidden])")
+    assert page.evaluate("document.getElementById('tvvideo').controls") is False
+    assert page.locator(".tvplayer [role=slider]:visible").count() == 1
+    assert page.evaluate("document.getElementById('tvpcc').parentNode.id") == "tvcslot"
+    _media(page, tmp_path, 100)
+    page.evaluate("document.getElementById('tvvideo').dispatchEvent(new Event('timeupdate'))")
+    assert page.locator("#tvscrubl").inner_text() == "0:00"
+    assert page.locator("#tvscrubr").inner_text() == "1:40"
+    assert _valuetext(page) == "0:00 of 1:40"
 
 
 def test_a_plex_recording_in_progress_is_a_recording_not_live(page):
-    _live_page(page, rec=_joined(recorded_by="plex"))
-    assert page.evaluate("document.getElementById('tvvideo').controls") is True
-    assert not page.locator("#tvscrub").is_visible()
+    asked = []
+
+    def now(route):
+        asked.append(route.request.url)
+        route.fulfill(json={"ok": True, "program": _program()})
+
+    _live_page(page, rec=_joined(recorded_by="plex"), answer=now)
+    page.wait_for_selector("#tvscrub:not([hidden])")
+    assert page.locator("#tvplive").is_visible()
+    assert asked and not any("live=1" in u for u in asked)
 
 
-def test_the_native_bar_comes_back_after_live_when_a_recording_opens(page):
+def test_one_row_after_live_when_a_recording_opens(page):
     _live_page(page)
     page.wait_for_selector("#tvscrub:not([hidden])")
     page.evaluate(f"CE.Player.play({json.dumps(dict(LIVE, kind='recording', complete=True))}, 'start')")
-    assert page.evaluate("document.getElementById('tvvideo').controls") is True
-    assert not page.locator("#tvscrub").is_visible()
+    assert page.evaluate("document.getElementById('tvvideo').controls") is False
+    assert page.locator("#tvscrub:visible").count() == 1
 
 
 def test_the_live_bar_spans_the_program_and_only_captured_time_is_blue(page):
@@ -608,8 +621,8 @@ def test_live_then_a_recording_then_live_again_restores_the_right_controls(page)
     assert state()[:2] == [False, True]
     assert page.locator(".tvplayer [role=slider]:visible").count() == 1
     page.evaluate(f"CE.Player.play({json.dumps(dict(LIVE, kind='recording', complete=True))}, 'start')")
-    assert state() == [True, False, "tvpbar"]
-    assert page.locator("#tvscrubtrack:visible").count() == 0
+    assert state() == [False, True, ""]
+    assert page.locator("#tvscrubtrack:visible").count() == 1
     page.evaluate(f"CE.Player.play({json.dumps(LIVE)}, 'live')")
     page.wait_for_selector("#tvscrub:not([hidden])")
     assert state()[:2] == [False, True]

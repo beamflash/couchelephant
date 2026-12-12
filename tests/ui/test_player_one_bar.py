@@ -1,7 +1,7 @@
 """One bar on live TV, in every player state: each test reaches the state by
 clicking or pressing, counts the bars in the page (exactly one program
 [role=slider], video.controls false), and saves a screenshot to look at.
-Recordings keep the native controls and show no program bar."""
+Recordings have the same one bar (owner, 12-12: every player the same)."""
 import os
 import pathlib
 
@@ -104,10 +104,6 @@ def test_live_full_screen(page):
 
 
 @pytest.mark.parametrize("complete", [True])
-def test_a_recording_keeps_the_native_controls_and_no_program_bar(page, complete):
+def test_a_recording_has_the_same_one_bar(page, complete):
     _live_page(page, rec=dict(LIVE, kind="recording", complete=complete), at="start")
-    assert page.evaluate("document.getElementById('tvvideo').controls") is True
-    assert page.locator(".tvplayer [role=slider]:visible").count() == 0
-    assert not page.locator("#tvscrub").is_visible()
-    SHOTS.mkdir(parents=True, exist_ok=True)
-    page.screenshot(path=str(SHOTS / "web-recording.png"))
+    _one_bar(page, "recording")

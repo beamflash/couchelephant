@@ -429,6 +429,16 @@ each recording some days after it is watched. One-off recordings have their
 own rule. Nothing is deleted unless you choose a rule, and nothing played in
 the last 6 hours is ever deleted.
 
+**Preview pictures.** For the picture over a player's scrub bar, each
+recording and each live channel gets one small picture (320 pixels wide)
+every 10 seconds, in a `thumbs` folder beside its other files, so it goes
+when the recording goes. They are made from the copy you watch while it
+comes in, a few at a time at the lowest priority, one keyframe each: about
+a minute of one processor core and 4 MB of disk for each hour of TV. A
+recording that plays on demand from its file gets the missing ones from the
+file. While the machine is busy, older recordings wait their turn; one still
+coming in never does.
+
 ## Plex's own options
 
 The options in the panel are read from Plex's recording template for that

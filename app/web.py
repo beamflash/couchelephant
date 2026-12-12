@@ -34,6 +34,7 @@ from . import (
     recorder,
     reportsend,
     sync,
+    thumbs,
     tunerbox,
     updates,
 )
@@ -372,6 +373,7 @@ async def shutdown():
     recorder.shutdown()
     recart.stop()
     adskip.shutdown()
+    thumbs.shutdown()
     plexrec.shutdown()
 
 
@@ -405,6 +407,7 @@ async def recorder_loop():
                 await asyncio.to_thread(handover.tidy)
                 await asyncio.to_thread(folders.tick)
                 await asyncio.to_thread(adskip.tick)
+                await asyncio.to_thread(thumbs.tick)
         except Exception as e:
             # One bad pass must not be the end of every recording after it,
             # and it must not pass unseen either.

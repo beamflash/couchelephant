@@ -23,7 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from xml.sax.saxutils import escape, quoteattr
 
-from app import adskip, auth, db, ratelimit, recorder, tunerbox
+from app import adskip, auth, db, ratelimit, recorder, thumbs, tunerbox
 from tests import demo_guide, fake_tuner
 
 
@@ -71,6 +71,8 @@ def ticking(stop=None, each=None):
             if each:
                 each()
             recorder.tick()
+            # The preview pictures over the players' bars.
+            thumbs.tick()
         except Exception as e:  # noqa: BLE001
             print("recorder:", e, flush=True)
         time.sleep(3)

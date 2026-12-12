@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- **A picture over the scrub bar.** While you move along the bar, a small
+  window over the cursor shows the picture at that moment and its time, on
+  the Apple TV, iPhone, iPad and the web page. The server makes one small
+  picture every 10 seconds of each recording and live channel as it comes in,
+  at the lowest priority, and keeps them beside the recording (about 4 MB an
+  hour of TV), so they go when the recording goes.
+- **The web player has one bar for everything.** A recording now has the
+  same row as live TV (play, the bar with its length, volume, captions,
+  audio, full screen), so it gets the preview too.
+
 ### Fixed
 
 - **The cursor stays where you put it.** After you moved along the bar and

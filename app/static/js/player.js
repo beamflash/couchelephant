@@ -13,8 +13,12 @@
   var guideBox = null, guideLoadedAt = 0;
   var pendingSwitch = null, recoveredEpoch = -1, bannerShownEpoch = -1, pendingSeek = null;
   var bannerTimer = null, bannerFadeTimer = null, wantedCc = false;
+  // Our row is the player's controls, live or recorded.
+  var ownRow = false;
   // A seek on its way: the bar stays on it until the video is there.
   var seekTo = null, seekSince = 0;
+  // The small pictures along the recording, and the track being dragged.
+  var previews = null, previewsAt = 0, dragF = null;
   var CC_KEY = 'ce.captions';
 
   // Captions on or off is kept in this browser, so the next video starts the
@@ -66,10 +70,14 @@
       '</div>' +
       '<div class="tvpic" id="tvpic">' +
         '<video id="tvvideo" controls playsinline></video>' +
-        // Live TV only: the one row of controls, in place of the browser's own.
+        // The one row of controls, in place of the browser's own.
         '<div class="tvscrub" id="tvscrub" role="group" aria-label="Player controls" hidden>' +
           '<button type="button" id="tvcplay" aria-label="Play">Play</button>' +
           '<div class="tvscrubwrap">' +
+            // The picture and time over the place the pointer is on the bar.
+            '<div class="tvprev" id="tvprev" aria-hidden="true" hidden>' +
+              '<img id="tvprevimg" alt="" hidden><span id="tvprevt"></span>' +
+            '</div>' +
             '<span class="tvscrubt" id="tvscrubl"></span>' +
             '<div class="tvscrubtrack" id="tvscrubtrack" role="slider" tabindex="0"' +
               ' aria-label="Program bar"></div>' +
@@ -157,7 +165,7 @@
       } else if (e.key === 'ArrowUp' && !typing && !guideBox.hidden) {
         e.preventDefault();
         closeGuide();
-      } else if (liveTune && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      } else if (ownRow && !e.ctrlKey && !e.metaKey && !e.altKey) {
         rowKey(e);
       }
     });
@@ -186,7 +194,30 @@
     ['play', 'playing', 'emptied', 'ended', 'volumechange'].forEach(function (n) {
       video.addEventListener(n, drawRow);
     });
-    el.querySelector('#tvscrubtrack').addEventListener('click', scrubSeek);
+    var track = el.querySelector('#tvscrubtrack');
+    // Hover shows the preview; a press drags the playhead with it and the
+    // release seeks there. A touch that is canceled seeks nowhere.
+    track.addEventListener('pointermove', function (e) {
+      var f = fractionAt(e);
+      if (dragF != null) { dragF = f; drawScrub(); }
+      showPreview(f);
+    });
+    track.addEventListener('pointerleave', function () { if (dragF == null) hidePreview(); });
+    track.addEventListener('pointerdown', function (e) {
+      if (e.button !== 0) return;
+      dragF = fractionAt(e);
+      try { track.setPointerCapture(e.pointerId); } catch (x) {}
+      showPreview(dragF);
+      drawScrub();
+    });
+    track.addEventListener('pointerup', function (e) {
+      if (dragF == null) return;
+      var f = fractionAt(e);
+      dragF = null;
+      hidePreview();
+      seekFraction(f);
+    });
+    track.addEventListener('pointercancel', function () { dragF = null; hidePreview(); drawScrub(); });
     el.querySelector('#tvcplay').addEventListener('click', togglePlay);
     el.querySelector('#tvcmute').addEventListener('click', toggleMute);
     el.querySelector('#tvcvol').addEventListener('input', function () {
@@ -535,7 +566,8 @@
       .then(CE.readJson).then(function (d) {
         if (!d.ok || !now || now.id !== asked || mine < nowApplied) return;
         nowApplied = mine;
-        scrub = d.scrub || null;
+        // A recording's bar is its own length, never a program window.
+        scrub = liveTune ? d.scrub || null : null;
         drawScrub();
         onNow = d.program;
         header(onNow.channel, onNow.title);
@@ -591,10 +623,22 @@
     video.currentTime = t;
     drawScrub();
   }
+  // h:mm:ss, the length of a recording and a place in it.
+  function stamp(s) {
+    s = Math.max(0, Math.round(s));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return (h ? h + ':' + ('0' + m).slice(-2) : m) + ':' + ('0' + (s % 60)).slice(-2);
+  }
+  // What the bar spans now, in its own units: program seconds on live TV
+  // with a window, else the video's seekable time.
+  function barSpan() {
+    if (scrub && scrub.duration > 0) return [0, scrub.duration];
+    return seekSpan();
+  }
   function drawScrub() {
     var bar = el.querySelector('#tvscrub');
-    bar.hidden = !liveTune;
-    if (!liveTune) return;
+    bar.hidden = !ownRow;
+    if (!ownRow) return;
     var track = el.querySelector('#tvscrubtrack');
     var min = 0, max, pos, held, left = '', right = '', text;
     if (scrub && scrub.duration > 0) {
@@ -617,7 +661,15 @@
       min = sp[0]; max = sp[1]; pos = shownTime();
       held = max > min ? [[min, max]] : [];
       text = elapsed(pos);
+      if (!liveTune) {
+        // A recording: its length, and what has been watched filled.
+        left = stamp(0); right = stamp(max);
+        held = max > 0 ? [[0, Math.min(max, pos)]] : [];
+        text = stamp(pos) + ' of ' + stamp(max);
+      }
     }
+    // Being dragged: the playhead follows the pointer.
+    if (dragF != null) pos = min + (max - min) * dragF;
     var span = Math.max(1, max - min);
     var pct = function (x) { return Math.max(0, Math.min(100, 100 * (x - min) / span)); };
     var html = '';
@@ -637,7 +689,7 @@
   }
   // The buttons of the row follow the video: play or pause, mute, full screen.
   function drawRow() {
-    if (!el || !liveTune) return;
+    if (!el || !ownRow) return;
     var play = el.querySelector('#tvcplay');
     var label = video.paused ? 'Play' : 'Pause';
     play.textContent = label;
@@ -710,7 +762,7 @@
     if (!el) return;
     var box = el.querySelector('#tvcaudiobox');
     var a = audioList();
-    box.hidden = !liveTune || a.tracks.length < 2;
+    box.hidden = !ownRow || a.tracks.length < 2;
     if (box.hidden) { closeAudioMenu(false); return; }
     var html = '';
     a.tracks.forEach(function (t, i) {
@@ -746,8 +798,9 @@
   }
   // Only what the copy holds can be played: a place outside it goes to the
   // nearest captured edge.
-  function seekProgram(p) {
-    if (!scrub || !scrub.captured.length) return;
+  // The video's time for a program second: the nearest held place.
+  function playerTimeFor(p) {
+    if (!scrub || !scrub.captured.length) return null;
     var best = null, dist = Infinity, pc = scrub.player_captured || [];
     scrub.captured.forEach(function (r, i) {
       var d = p < r[0] ? r[0] - p : p > r[1] ? p - r[1] : 0;
@@ -757,20 +810,92 @@
         best = pc[i] ? pc[i][0] + (at - r[0]) : at - scrub.player_offset;
       }
     });
-    holdSeek(Math.max(0, best));
+    return Math.max(0, best);
+  }
+  function seekProgram(p) {
+    var t = playerTimeFor(p);
+    if (t != null) holdSeek(t);
   }
   function seekRow(p) {
     if (scrub && scrub.duration > 0) { seekProgram(p); return; }
     var sp = seekSpan();
     holdSeek(Math.max(sp[0], Math.min(sp[1], p)));
   }
-  function scrubSeek(e) {
+  function fractionAt(e) {
     var box = el.querySelector('#tvscrubtrack').getBoundingClientRect();
-    if (!box.width) return;
-    var f = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
-    if (scrub && scrub.duration > 0) { seekRow(scrub.duration * f); return; }
-    var sp = seekSpan();
+    return box.width ? Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) : 0;
+  }
+  function seekFraction(f) {
+    var sp = barSpan();
     seekRow(sp[0] + (sp[1] - sp[0]) * f);
+  }
+
+  // ---------- the preview over the bar ----------
+
+  // Asked when a video opens and again while the recording grows.
+  function loadPreviews() {
+    if (!now || !now.id || playingCut) return;
+    var asked = now;
+    previewsAt = Date.now();
+    fetch('/api/tv/recordings/' + asked.id + '/previews').then(CE.readJson).then(function (d) {
+      if (now !== asked || !d || !d.ok) return;
+      previews = d;
+    }).catch(function () {});
+  }
+  function pictureUrl(n) {
+    return previews && n >= 0 && n < previews.count ? previews.url.replace('{n}', String(n)) : null;
+  }
+  // The pictures either side are fetched ahead, so a drag along the bar
+  // finds them already here.
+  var fetched = {};
+  function prefetch(n) {
+    for (var i = n - 3; i <= n + 3; i++) {
+      var u = pictureUrl(i);
+      if (u && !fetched[u]) { fetched[u] = 1; new Image().src = u; }
+    }
+  }
+  function showPreview(f) {
+    var box = el.querySelector('#tvprev');
+    var sp = barSpan();
+    if (!(sp[1] > sp[0])) { hidePreview(); return; }
+    var x = sp[0] + (sp[1] - sp[0]) * f, t, said;
+    if (scrub && scrub.duration > 0) {
+      t = playerTimeFor(x);
+      said = scrub.fallback ? elapsed(x) : clock(scrub.begins_at + x);
+    } else {
+      t = x;
+      said = liveTune ? elapsed(x) : stamp(x);
+    }
+    if (previews && !previews.done && Date.now() - previewsAt > 20000) loadPreviews();
+    var n = t == null || !previews ? -1 : Math.round(t / previews.every);
+    // Past the end of the list: it may have grown since it was read.
+    if (previews && !previews.done && n >= previews.count && Date.now() - previewsAt > 3000) loadPreviews();
+    var url = pictureUrl(n), img = el.querySelector('#tvprevimg');
+    if (url) {
+      if (img.getAttribute('src') !== url) {
+        img.onerror = function () { img.hidden = true; };
+        img.onload = function () { img.hidden = false; };
+        img.setAttribute('src', url);
+      }
+      // A picture already in hand shows at once; one on its way keeps the
+      // last one up rather than a blank.
+      if (img.complete && img.naturalWidth) img.hidden = false;
+      prefetch(n);
+    } else {
+      img.hidden = true;
+      img.removeAttribute('src');
+    }
+    el.querySelector('#tvprevt').textContent = said;
+    box.setAttribute('data-t', String(Math.round(t == null ? x : t)));
+    box.hidden = false;
+    // Centered over the place, kept inside the row.
+    var track = el.querySelector('#tvscrubtrack'), wrap = box.parentNode;
+    var half = box.offsetWidth / 2, at = track.offsetLeft + track.offsetWidth * f;
+    box.style.left = Math.max(half, Math.min(wrap.clientWidth - half, at)) + 'px';
+  }
+  function hidePreview() {
+    var box = el && el.querySelector('#tvprev');
+    if (box) box.hidden = true;
   }
   // The keys of the row, while it is the player on screen and no text is
   // being typed. Left and Right on the volume slider stay the slider's own.
@@ -861,11 +986,15 @@
     // A Plex recording in progress has no live copy of ours to scrub.
     liveTune = r.kind === 'live' || (at === 'live' && !r.complete && r.recorded_by !== 'plex');
     scrub = null;
-    // Decided once, here: live TV gets our row and no native controls, a
-    // recording keeps the native ones and never shows the row.
-    video.controls = !liveTune;
+    // Every video gets our row and no native controls: one bar, the same
+    // on live TV and on a recording, with the preview over it.
+    ownRow = true;
+    seekTo = null; dragF = null; previews = null; fetched = {};
+    hidePreview();
+    video.controls = false;
     el.querySelector('#tvpic').classList.toggle('live', liveTune);
-    placeCc(liveTune);
+    el.querySelector('#tvpic').classList.add('ownrow');
+    placeCc(true);
     drawScrub();
     drawRow();
     playingCut = at === 'cut' && !!r.cut_playlist;
@@ -890,6 +1019,7 @@
     report();
     whatIsOn();
     if (!playingCut) loadBreaks();
+    loadPreviews();
     beat = setInterval(function () {
       report();
       // Live TV paused longer than the limit set on the server plays on from
@@ -901,6 +1031,8 @@
       }
       // Once a minute, and every beat on live TV so the blue keeps growing.
       if (!(beat_n = (beat_n + 1) % 6) || liveTune) whatIsOn();
+      // New pictures as a recording or a channel grows.
+      if (beat_n % 3 === 0 && (!previews || !previews.done)) loadPreviews();
     }, 10000);
   }
 
@@ -922,9 +1054,11 @@
     if (hls) { hls.destroy(); hls = null; }
     video.pause(); video.removeAttribute('src'); video.load();
     now = null; playingCut = false; scrub = null; liveTune = false;
-    seekTo = null;
+    ownRow = false; seekTo = null; dragF = null; previews = null;
+    hidePreview();
     video.controls = true;
     el.querySelector('#tvpic').classList.remove('live');
+    el.querySelector('#tvpic').classList.remove('ownrow');
     placeCc(false);
     leaveFull();
     closeAudioMenu(false);

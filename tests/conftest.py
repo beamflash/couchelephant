@@ -47,6 +47,7 @@ from app import (  # noqa: E402
     recorder,
     reportconfig,  # noqa: E402
     sync,
+    thumbs,
     tunerbox,
 )
 
@@ -111,6 +112,7 @@ def clean_db(plex_url):
     recorder.shutdown()
     adskip.shutdown()
     plexrec.shutdown()
+    thumbs.shutdown()
     from app.guides import index as guide_index
     from app.guides import query as guide_query
     guide_query.clear_meta_cache()

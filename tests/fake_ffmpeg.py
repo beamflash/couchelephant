@@ -12,6 +12,12 @@ import time
 args = sys.argv[1:]
 if "lavfi" in args:                 # the hardware encoder probe
     sys.exit(1)
+if "image2" in args:                # one picture (thumbs.py): a tiny JPEG
+    if os.environ.get("FAKE_FFMPEG_PICTURE_SLOW"):
+        time.sleep(float(os.environ["FAKE_FFMPEG_PICTURE_SLOW"]))
+    with open(args[-1], "wb") as f:
+        f.write(b"\xff\xd8\xff\xe0" + b"\0" * 60 + b"\xff\xd9")
+    sys.exit(0)
 playlist = args[-1]
 out = os.path.dirname(playlist)
 if os.environ.get("FAKE_FFMPEG_FAIL"):
