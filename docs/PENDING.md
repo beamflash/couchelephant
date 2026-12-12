@@ -82,3 +82,10 @@ Known gaps, small:
   error line changing the layout, Go turning disabled while it sends, and the
   spinner swapping Go's label. Not checked on a real iPad yet.
 
+
+## Android apps: Google TV, tablets, phones, foldables (owner, 2026-12-12)
+
+Future, after the first Apple App Store release; nothing built until the owner
+says go. One native Android app with the same experience as the Apple apps,
+own player controls on Media3. Plan, test approach and risks:
+`docs/specs/2026-12-12-android-apps-plan.md`.
