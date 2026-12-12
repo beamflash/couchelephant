@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.5.77 - 2026-12-12
+
+### Added
+
+- **No Plex, and Plex gets the recordings too.** A server set up without Plex
+  can now hand finished recordings to a Plex server: Settings, Recording,
+  CouchElephant DVR, **Also send recordings to Plex**. CouchElephant stays the
+  guide and the recorder; Plex only receives each finished recording in the
+  library folder you pick for TV, movies and sports. Turn it off and new
+  recordings go to CouchElephant's own library again.
+- **Support by email.** support@beamflash.com is on the website, the help
+  pages and the privacy page.
+
+### Changed
+
+- **Finding the server.** Docker now uses host networking by default, so the
+  apps find the server by themselves. The Welcome page and Settings,
+  Televisions and sign-in show the address to type when they cannot.
+- **Alerts say what happened.** Save, Send a test and Find chat now answer in
+  place, and a new alert starts with every fault ticked.
+- **Quick Start guides** for the server (all three setups), Apple TV, iPhone
+  and iPad, alerts, and "Can't find the server?".
+
+### Fixed
+
+- **Schedules Direct lineups** show their name, not their ID, once added.
+- Pages that pointed to "Settings, Recording, Televisions" or "Settings,
+  Accounts" now name the real place: Settings, Televisions and sign-in.
+
 ## 1.5.75 - 2026-12-11
 
 ### Changed
