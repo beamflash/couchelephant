@@ -13,6 +13,8 @@
   var guideBox = null, guideLoadedAt = 0;
   var pendingSwitch = null, recoveredEpoch = -1, bannerShownEpoch = -1, pendingSeek = null;
   var bannerTimer = null, bannerFadeTimer = null, wantedCc = false;
+  // A seek on its way: the bar stays on it until the video is there.
+  var seekTo = null, seekSince = 0;
   var CC_KEY = 'ce.captions';
 
   // Captions on or off is kept in this browser, so the next video starts the
@@ -128,12 +130,10 @@
     // adds nothing, so the setting is laid on again once it plays.
     video.addEventListener('playing', function () { showCaptions(wantedCc); });
     el.querySelector('#tvpstart').addEventListener('click', function () {
-      pendingSeek = null;
-      video.currentTime = 0; video.play().catch(function () {});
+      holdSeek(0); video.play().catch(function () {});
     });
     el.querySelector('#tvplive').addEventListener('click', function () {
-      pendingSeek = null;
-      video.currentTime = liveEdge(); video.play().catch(function () {});
+      holdSeek(liveEdge()); video.play().catch(function () {});
     });
     document.addEventListener('keydown', function (e) {
       if (el.hidden) return;
@@ -167,7 +167,11 @@
       else report();
     });
     // Inside an ad break the Skip button shows. Nothing skips on its own.
-    video.addEventListener('seeked', function () { pendingSeek = null; });
+    video.addEventListener('seeked', function () {
+      pendingSeek = null;
+      // Landed: the video's own time is the truth again.
+      if (seekTo != null) { seekTo = null; drawScrub(); }
+    });
     video.addEventListener('timeupdate', function () {
       if (pendingSeek != null && video.currentTime >= 0.5) pendingSeek = null;
       drawScrub();
@@ -175,7 +179,7 @@
     });
     el.querySelector('#tvpskip').addEventListener('click', function () {
       var b = breakAt(video.currentTime);
-      if (b) video.currentTime = b.end;
+      if (b) holdSeek(b.end);
       showSkip();
     });
     video.addEventListener('pause', function () { pausedAt = Date.now(); drawRow(); });
@@ -570,6 +574,23 @@
     var a = n ? video.seekable.start(0) : 0, b = n ? video.seekable.end(n - 1) : 0;
     return isFinite(a) && isFinite(b) ? [a, b] : [0, 0];
   }
+  // The video's time as the bar draws it: the place a seek was sent to
+  // until the video is there (or 8 s have passed), so the playhead never
+  // flashes back to where it was.
+  function shownTime() {
+    if (seekTo != null) {
+      if ((!video.seeking && Math.abs((video.currentTime || 0) - seekTo) < 1.5) ||
+          Date.now() - seekSince > 8000) seekTo = null;
+      else return seekTo;
+    }
+    return video.currentTime || 0;
+  }
+  function holdSeek(t) {
+    pendingSeek = null;
+    seekTo = t; seekSince = Date.now();
+    video.currentTime = t;
+    drawScrub();
+  }
   function drawScrub() {
     var bar = el.querySelector('#tvscrub');
     bar.hidden = !liveTune;
@@ -577,7 +598,7 @@
     var track = el.querySelector('#tvscrubtrack');
     var min = 0, max, pos, held, left = '', right = '', text;
     if (scrub && scrub.duration > 0) {
-      pos = programPosition();
+      pos = programPosition(shownTime());
       // Past the program's end the next one is asked for, once.
       if ((pos > scrub.duration + 2 || pos < -2) && Date.now() - scrubAsked > 3000) whatIsOn();
       max = scrub.duration;
@@ -593,7 +614,7 @@
         ', ' + said;
     } else {
       var sp = seekSpan();
-      min = sp[0]; max = sp[1]; pos = video.currentTime || 0;
+      min = sp[0]; max = sp[1]; pos = shownTime();
       held = max > min ? [[min, max]] : [];
       text = elapsed(pos);
     }
@@ -736,16 +757,12 @@
         best = pc[i] ? pc[i][0] + (at - r[0]) : at - scrub.player_offset;
       }
     });
-    pendingSeek = null;
-    video.currentTime = Math.max(0, best);
-    drawScrub();
+    holdSeek(Math.max(0, best));
   }
   function seekRow(p) {
     if (scrub && scrub.duration > 0) { seekProgram(p); return; }
     var sp = seekSpan();
-    pendingSeek = null;
-    video.currentTime = Math.max(sp[0], Math.min(sp[1], p));
-    drawScrub();
+    holdSeek(Math.max(sp[0], Math.min(sp[1], p)));
   }
   function scrubSeek(e) {
     var box = el.querySelector('#tvscrubtrack').getBoundingClientRect();
@@ -774,8 +791,7 @@
       else seekRow(seekSpan()[0]);
     } else if (k === 'End') {
       e.preventDefault();
-      pendingSeek = null;
-      video.currentTime = liveEdge();
+      holdSeek(liveEdge());
     } else if (k === 'k' || (k === ' ' && t.tagName !== 'BUTTON')) {
       e.preventDefault();
       togglePlay();
@@ -906,6 +922,7 @@
     if (hls) { hls.destroy(); hls = null; }
     video.pause(); video.removeAttribute('src'); video.load();
     now = null; playingCut = false; scrub = null; liveTune = false;
+    seekTo = null;
     video.controls = true;
     el.querySelector('#tvpic').classList.remove('live');
     placeCc(false);

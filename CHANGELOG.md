@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The cursor stays where you put it.** After you moved along the bar and
+  pressed Select on the Apple TV (or let go on the iPhone and iPad), the
+  cursor flashed back to where the picture had been before it went to the
+  new place. It now stays on the place you chose until the picture is there,
+  and plays from it. The web player holds it the same way.
+
 ## 1.5.77 - 2026-12-12
 
 ### Added
