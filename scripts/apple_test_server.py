@@ -1304,6 +1304,10 @@ def main():
             return JSONResponse({"ok": True, "code": row["code"]})
         return await call_next(request)
 
+    # The preview pictures never wait for a quiet machine here: the host
+    # runs other suites beside this one, and the tests wait for pictures.
+    from app import thumbs
+    thumbs._busy = lambda: False
     threading.Thread(target=demo_world.ticking, daemon=True).start()
     if TEST_MODE1 and not NO_PLEX:
         _setup_mode1_routes(plex_url)
