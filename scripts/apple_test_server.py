@@ -1142,7 +1142,15 @@ def main():
             with db.tx() as c:
                 c.execute("INSERT INTO ad_breaks (recording_id, start_s, end_s, final) "
                           "VALUES (?, ?, ?, 0)", (rec_id, a, b))
-        recorder.tick()
+        # Recording, not just booked: the row turns "recording" a tick after
+        # the tuner's first bytes, and a live tune joins only then.
+        end = time.time() + 10
+        while time.time() < end:
+            recorder.tick()
+            row = recorder.get(rec_id)
+            if row is not None and row["state"] == "recording":
+                break
+            time.sleep(0.1)
         return {"ok": True, "id": str(rec_id)}
 
     @web.app.post("/test/end")
