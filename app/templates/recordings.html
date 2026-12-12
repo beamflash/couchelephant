@@ -1426,7 +1426,7 @@ window.passTab = 'sports';
   function badge(r) {
     if (r.state === 'recording') return '<span class="pill ce">Recording</span>';
     if (r.state === 'moving') return '<span class="pill warn">' + (CE.plex() ? 'Moving to Plex' : 'Saving') + '</span>';
-    if (r.state === 'in_plex') return CE.plex() && r.recorded_by !== 'plex' ? '<span class="pill plexsrc">In Plex</span>' : '';
+    if (r.state === 'in_plex') return CE.plexTakes() && r.recorded_by !== 'plex' ? '<span class="pill plexsrc">In Plex</span>' : '';
     return '';
   }
 
@@ -1468,7 +1468,7 @@ window.passTab = 'sports';
              (plexRow ? (live ? 'Yes, stop and delete it' : 'Yes, delete it')
               : live ? 'Yes, stop it and delete the recording and its file'
                    : 'Yes, delete the recording and its file' +
-                     (r.state === 'in_plex' && CE.plex() ? ', and from Plex' : '')) + '</button>' +
+                     (r.state === 'in_plex' && CE.plexTakes() ? ', and from Plex' : '')) + '</button>' +
              (plexRow && r.delete_in_plex_too
               ? '<button type="button" class="tiny danger sure" data-delplex="1">' +
                 esc(r.delete_in_plex_too) + '</button>' : '') +

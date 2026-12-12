@@ -629,6 +629,9 @@ DEFAULTS = {
     "report_consent": "",
     "plex_url": "",
     "plex_token": "",
+    # What Plex is here: "full" (a Plex house) or "library" (it only takes
+    # finished recordings). See guides.plex_role.
+    "plex_role": "",
     "timezone": "UTC",
     # The language the person wants TV in. Setup asks; an install that never
     # answered keeps English.
@@ -999,6 +1002,7 @@ def init() -> None:
     _reslot_airing_ids(conn)
     _timmyd_to_webhook(conn)
     _heal_tuner_boxes(conn)
+    _plex_role_from_keys(conn)
     _seed_guide_sources(conn)
     # After the migration and the backfill, not inside SCHEMA: on an existing
     # install the column does not exist until _migrate has run.
@@ -1151,6 +1155,15 @@ def _backfill_guide_indexes(conn):
     conn.execute(
         "INSERT OR REPLACE INTO settings (key, value) VALUES ('guide_index_backfill_v1', '1')"
     )
+
+
+def _plex_role_from_keys(conn):
+    """A server saved before the role existed is a Plex house: say so."""
+    have = dict(conn.execute("SELECT key, value FROM settings WHERE key IN "
+                             "('plex_url', 'plex_token', 'plex_role')").fetchall())
+    if have.get("plex_url") and have.get("plex_token") and not have.get("plex_role"):
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('plex_role', 'full')")
+    conn.commit()
 
 
 def _seed_guide_sources(conn):

@@ -244,3 +244,22 @@ def test_an_unreadable_lineups_answer_is_a_502_not_a_500(srv, client, monkeypatc
     assert r.json()["error"] == ("Schedules Direct sent an answer CouchElephant "
                                  "could not read.")
     assert _row() is None
+
+
+def test_an_added_lineup_shows_its_name_not_its_id(srv, client):
+    _signin(client)
+    client.post("/api/sd/headends", data={"country": "USA", "postal": "66101"})
+    assert client.put("/api/sd/lineups/USA-KS12345-X").json()["ok"]
+    got = client.get("/api/sd/lineups").json()
+    assert got["named"] == [{"id": "USA-KS12345-X", "name": "Local Broadcast Listings"}]
+    client.delete("/api/sd/lineups/USA-KS12345-X")
+    assert "USA-KS12345-X" not in (sd._settings(_row()).get("lineup_names") or {})
+
+
+def test_a_lineup_added_without_a_name_gets_it_on_the_next_read(srv, client):
+    _signin(client)
+    # Added with no search first (or before names were kept): the ID shows.
+    assert client.put("/api/sd/lineups/USA-KS12345-X").json()["ok"]
+    assert client.get("/api/sd/lineups").json()["named"][0]["name"] == "USA-KS12345-X"
+    sd.SdSource()._run(_row(), sd._settings(_row()))
+    assert client.get("/api/sd/lineups").json()["named"][0]["name"] == "Local Broadcast Listings"

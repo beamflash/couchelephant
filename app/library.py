@@ -26,7 +26,7 @@ def off_by_config(rec) -> bool:
     """True when nothing is set up to hand this recording to Plex: no Plex, or
     no Plex folder or section chosen for its kind. A handover that is set up
     and failing is not this: that one keeps retrying and never moves here."""
-    if not handover.plex_set_up():
+    if not handover.plex_connected():
         return True
     k = handover._kind(rec)
     return not ((db.get_setting(f"recorder_{k}_folder") or "").strip()

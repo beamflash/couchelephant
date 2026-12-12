@@ -15,6 +15,11 @@
     return !(w.CE_RECORDER && w.CE_RECORDER.plex === false);
   }
 
+  // Plex takes finished recordings: a Plex house, or "Also send recordings to Plex".
+  function plexTakes() {
+    return plex() || !!(w.CE_RECORDER && w.CE_RECORDER.plex_library);
+  }
+
   function coarse() {
     return !!(w.matchMedia && w.matchMedia('(pointer:coarse)').matches);
   }
@@ -301,7 +306,7 @@
     }).join('');
   }
 
-  w.CE = {esc: esc, plex: plex, coarse: coarse, fmtTime: fmtTime, fmtWhen: fmtWhen,
+  w.CE = {esc: esc, plex: plex, plexTakes: plexTakes, coarse: coarse, fmtTime: fmtTime, fmtWhen: fmtWhen,
           localizeTimes: localizeTimes, weekStart: weekStart,
           dayNames: dayNames,
           fmtDay: fmtDay, readJson: readJson, KIND_ICON: KIND_ICON,

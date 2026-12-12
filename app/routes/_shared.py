@@ -203,6 +203,8 @@ def page(request, name, **ctx):
     ctx.setdefault("settings", db.all_settings())
     # Plex words on a page follow this, so a house with no Plex never reads one.
     ctx.setdefault("plex", plex_set_up())
+    # Not a Plex house, but finished recordings go to a Plex server.
+    ctx.setdefault("plex_library", guides.plex_role() == "library")
     # The SD choice in setup and Settings only renders while SD is on.
     ctx.setdefault("sd_enabled", sd.available())
     ctx.setdefault("configured", house_configured())
@@ -217,6 +219,7 @@ def page(request, name, **ctx):
         "available": recorder.available(),
         "default": recorder.default_choice(),
         "plex": ctx["plex"],
+        "plex_library": ctx["plex_library"],
     })
     ctx.setdefault("version", VERSION)
     ctx.setdefault("asset_v", ASSET_V)

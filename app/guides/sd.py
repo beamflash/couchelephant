@@ -106,7 +106,15 @@ def lineup_slots(row) -> dict:
             "adds_left_today": max(0, MAX_ADDS - len(_recent_adds(s)))}
 
 
-def add_lineup(source_id, lineup_id) -> dict:
+def lineup_names(row) -> list[dict]:
+    """The lineups on the source, each with the name Schedules Direct gives
+    it. One whose name is not known yet shows its ID until the next read."""
+    s = _settings(row)
+    names = s.get("lineup_names") or {}
+    return [{"id": x, "name": str(names.get(x) or x)} for x in (s.get("lineups") or [])]
+
+
+def add_lineup(source_id, lineup_id, name: str = "") -> dict:
     """Add a lineup to the account. The limits are checked here first, so a
     refused add costs no request (and no strike against the account)."""
     from .sd_client import SdError
@@ -123,7 +131,11 @@ def add_lineup(source_id, lineup_id) -> dict:
         raise SdError(4100, "Schedules Direct allows 6 lineup adds a day. Try again tomorrow.",
                       "show")
     _client(s).add_lineup(lineup_id)
-    s = _save(source_id, lineups=have + [lineup_id], adds=adds + [time.time()])
+    names = dict(s.get("lineup_names") or {})
+    if name:
+        names[lineup_id] = name
+    s = _save(source_id, lineups=have + [lineup_id], adds=adds + [time.time()],
+              lineup_names=names)
     return lineup_slots({"settings": json.dumps(s)})
 
 
@@ -131,8 +143,9 @@ def remove_lineup(source_id, lineup_id) -> dict:
     row = db.one("SELECT * FROM guide_sources WHERE id = ?", (source_id,))
     s = _settings(row)
     _client(s).remove_lineup(lineup_id)
+    names = {k: v for k, v in (s.get("lineup_names") or {}).items() if k != lineup_id}
     s = _save(source_id, lineups=[x for x in (s.get("lineups") or []) if x != lineup_id],
-              adds=_recent_adds(s))
+              adds=_recent_adds(s), lineup_names=names)
     return lineup_slots({"settings": json.dumps(s)})
 
 
@@ -390,6 +403,13 @@ class SdSource(Source):
         mine = client.lineups()
         on_account = [x.get("lineup") for x in (mine.get("lineups") or [])
                       if isinstance(x, dict) and x.get("lineup")]
+        # The names come with every read, so a lineup added before names were
+        # kept gets its name here.
+        names = {x["lineup"]: str(x["name"]) for x in (mine.get("lineups") or [])
+                 if isinstance(x, dict) and x.get("lineup") and x.get("name")}
+        if names and names != {k: v for k, v in (s.get("lineup_names") or {}).items()
+                               if k in names}:
+            _save(sid, lineup_names={**(s.get("lineup_names") or {}), **names})
         wanted = s.get("lineups") or []
         use = [x for x in on_account if not wanted or x in wanted]
         seen = self._channels(client, sid, use)

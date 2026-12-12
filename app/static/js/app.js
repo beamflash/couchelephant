@@ -281,7 +281,7 @@
       bar.className = 'optbar ce';
       bar.innerHTML = '<i class="own ce"></i><span><b>CouchElephant records ' +
         'this.</b> You can watch it from the start while it is still recording. ' +
-        (CE.plex() ? 'When it has ended it goes into your Plex library.' : '') + '</span>';
+        (CE.plexTakes() ? 'When it has ended it goes into your Plex library.' : '') + '</span>';
     } else if (bar) {
       bar.className = 'optbar ' + v;
       bar.innerHTML = '<i class="own ' + v + '"></i>' + (v === 'ce' || !CE.plex()
@@ -1079,7 +1079,7 @@ window.wireSettings = function (root) {
       var lib = d.library || {}, hs = root.querySelector('#rechandsay');
       if (hs && d.available && !lib.mounted) {
         hs.textContent = 'There is no ' + lib.path + ' folder on this container, so ' +
-          'recordings are kept here' + (d.plex ? ' and not moved. Mount your Plex library there.' : '.');
+          'recordings are kept here' + (d.plex || d.plex_library ? ' and not moved. Mount your Plex library there.' : '.');
       } else if (hs && (lib.error || lib.plex_error)) {
         hs.textContent = lib.error || lib.plex_error;
       }
@@ -1160,7 +1160,7 @@ window.wireSettings = function (root) {
                  '<label class="row"><input type="checkbox" data-tvallow="' + r.id + '"' +
                  (r.allow_delete ? ' checked' : '') + '>' +
                  '<span>Allow delete. This television can then delete a recording ' +
-                 'for good, from CouchElephant' + (CE.plex() ? ' and from Plex' : '') + '.</span></label>' +
+                 'for good, from CouchElephant' + (CE.plexTakes() ? ' and from Plex' : '') + '.</span></label>' +
                  (tvlist.dataset.auth && tvlist.dataset.auth !== 'none'
                    ? '<label class="row"><input type="checkbox" data-tvallowset="' + r.id + '"' +
                      (r.allow_settings ? ' checked' : '') + '>' +
@@ -1626,8 +1626,62 @@ window.wireSettings = function (root) {
     });
   }
 
+  // ---- Also send recordings to Plex ----------------------------------
+  var plexlib = root.querySelector('#plexlib');
+  if (plexlib) {
+    var libOn = plexlib.querySelector('#plexlibon'), libBox = plexlib.querySelector('#plexlibbox'),
+        libSay = plexlib.querySelector('#plexlibverdict'), libForm = plexlib.querySelector('#plexlibform');
+    var connected = libOn.checked;
+    var libVerdict = function (kind, text) {
+      libSay.hidden = !text;
+      libSay.className = 'verdict ' + kind;
+      libSay.querySelector('.vtext').textContent = text || '';
+    };
+    // Back on this tab after the page reloads, so the folders are the next thing.
+    var again = function () {
+      location.href = '/settings#recording/recorder';
+      if (location.pathname === '/settings') location.reload();
+    };
+    var libPost = function (data) {
+      return fetch('/settings/plex-library', {method: 'POST', body: new URLSearchParams(data)})
+        .then(function (r) { return r.json(); });
+    };
+    libOn.addEventListener('change', function () {
+      if (libOn.checked) { libBox.hidden = false; return; }
+      if (!connected) { libBox.hidden = true; libVerdict('', ''); return; }
+      libOn.disabled = true;
+      libPost({on: '0'}).then(function (j) {
+        libOn.disabled = false;
+        if (j.ok) return again();
+        libOn.checked = true;
+        libVerdict('bad', j.detail || 'That did not work.');
+      }, function () { libOn.disabled = false; libOn.checked = true; libVerdict('bad', 'Could not reach CouchElephant itself.'); });
+    });
+    if (libForm) {
+      libForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var btn = libForm.querySelector('button');
+        btn.disabled = true;
+        libVerdict('busy', 'Checking the server...');
+        libPost({on: '1', plex_url: libForm.plex_url.value, plex_token: libForm.plex_token.value})
+          .then(function (j) {
+            btn.disabled = false;
+            if (!j.ok) { libVerdict('bad', j.detail || 'That did not work.'); return; }
+            libVerdict('ok', j.detail + ' Saved.');
+            setTimeout(again, 900);
+          }, function () { btn.disabled = false; libVerdict('bad', 'Could not reach CouchElephant itself.'); });
+      });
+    }
+  }
+
   if (window.wirePlexSignin) window.wirePlexSignin(root);
-  show('live');
+  // /settings#recording/recorder opens that tab, so a reload lands where it left.
+  var want = /^#([a-z]+)\/([a-z-]+)$/.exec(location.hash || '');
+  if (want && secs.some(function (x) { return x.dataset.sec === want[1] && x.dataset.tab === want[2]; })) {
+    show(want[1], want[2]);
+  } else {
+    show('live');
+  }
 };
 
 (function () {

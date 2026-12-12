@@ -53,7 +53,7 @@ def _library():
         except OSError:
             pass
     try:
-        if plex_set_up():
+        if guides.plex_connected():
             with web.Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
                 out["sections"] = [
                     {"key": str(d.get("key")), "title": d.get("title") or "",

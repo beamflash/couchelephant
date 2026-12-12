@@ -295,9 +295,9 @@ def _plex_roots() -> dict:
 def _learn_plex_roots() -> None:
     """Where Plex says each library folder is. That is the path to show for
     the fix: this container's /library does not exist on the NAS."""
-    from .guides import plex_set_up
+    from .guides import plex_connected
     from .plex import Plex
-    if not plex_set_up():
+    if not plex_connected():
         return
     found = {}
     try:

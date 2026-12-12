@@ -18,7 +18,7 @@ REMOVED = "[removed]"
 
 # A new setting is invisible to reports until it is added here on purpose.
 SETTINGS_ALLOW = (
-    "timezone", "preferred_language", "sync_minutes", "dry_run", "epg_provider",
+    "timezone", "preferred_language", "sync_minutes", "dry_run", "epg_provider", "plex_role",
     "sports_section", "shows_section", "movies_section",
     "recorder_default", "recorder_encoder", "recorder_lead_minutes",
     "live_pause_minutes", "live_start_early", "live_start_max_wait", "live_copies_max", "adskip_live", "adskip_final", "sports_overtime",

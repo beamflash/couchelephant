@@ -5,7 +5,7 @@ import traceback
 
 from . import db, expectations, health, language, notify, passes, paths, plexrec, teamcat, verify
 from .guides import index as guide_index
-from .guides import plex_set_up
+from .guides import plex_role, plex_set_up
 from .plex import Plex, PlexError, discover, is_starting, library_key
 
 LOGO_DIR = paths.logos_dir()
@@ -1499,7 +1499,9 @@ def full_sync() -> tuple[int, str]:
     """One pass over everything. Returns a short human-readable summary."""
     # No Plex at all means nothing to sync: no log row, no notice. A half-set
     # Plex (an address and no token) is a fault, and says so below.
-    if not db.get_setting("plex_url") and not db.get_setting("plex_token"):
+    # A Plex that only takes recordings has no guide to pull either.
+    if plex_role() == "library" or (not db.get_setting("plex_url")
+                                    and not db.get_setting("plex_token")):
         return 1, "Plex is not set up."
     started = _now()
     deadline = started + STARTUP_GRACE

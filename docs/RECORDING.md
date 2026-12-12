@@ -201,7 +201,8 @@ updates as you change the options.
 ## Who makes the recording
 
 Separate from who holds the rule is who records. With no Plex,
-CouchElephant always does. In a Plex house Plex does by default, and nothing
+CouchElephant always does, also when it [sends its recordings to a Plex
+server](#also-sending-recordings-to-plex-with-no-plex-house). In a Plex house Plex does by default, and nothing
 below applies to you unless you choose otherwise.
 
 Plex has one fault no client can work around: a recording cannot be played
@@ -233,13 +234,13 @@ A recording CouchElephant makes goes through these states:
 | finished | The broadcast ended. Still held by CouchElephant |
 | moving to Plex | Being copied into your Plex library |
 | in Plex | Plex has it. CouchElephant still lists it and still plays it |
+| missed | It did not record, with the reason |
 
 With no Plex, a recording stays `finished` and is filed in the CouchElephant
 library folder (`library/` inside the recordings folder, or the folder you
 choose in Settings, Recording), with the same folders and names the move into
 Plex uses. A Plex house with no Plex folder chosen for a kind of recording does
 the same.
-| missed | It did not record, with the reason |
 
 **It is given to Plex when it has ended and nobody is watching it.** Nobody
 watching means no player has reported in for three minutes; a paused player
@@ -289,6 +290,39 @@ What it does not do:
   below. In Mode 2 (CouchElephant records), if Plex still holds recording
   rules of its own, CouchElephant raises a notice so games are not recorded
   twice.
+
+### Also sending recordings to Plex, with no Plex house
+
+A house set up with **No Plex** can still hand its finished recordings to a
+Plex server, without Plex becoming anything else. In **Settings, Recording,
+CouchElephant DVR**, tick **Also send recordings to Plex** (it is off until
+you do). Sign in with Plex, or type the server's address and token and press
+**Connect**. The server only has to answer and have a TV or movie library; it
+needs no DVR. Then pick the folder and the Plex library for TV and sports and
+for movies, the same fields a Plex house uses, and press **Save**.
+
+| Stays as it was | Is added |
+| --- | --- |
+| The guide (Schedules Direct, XMLTV, playlists). Plex is never a guide source | Each finished recording moves into the Plex folder for its kind and Plex scans that library |
+| CouchElephant makes every recording. Plex is never offered as the recorder | The same move, retries, folder checks, notices and **Retry now** as a Plex house |
+| Passes are CouchElephant's. Nothing is booked in Plex | Deleting a recording that is in Plex asks Plex to delete it too |
+
+A kind with no folder or library chosen keeps filing into the CouchElephant
+library. Recordings already filed there before you turned it on move to Plex
+too, oldest first.
+
+Turning it off drops the server (its address and token). New recordings are
+filed in the CouchElephant library again. Recordings already in Plex stay
+there and keep playing; nothing in the Plex library is touched. A move that
+was under way stops and that recording is filed in the CouchElephant library.
+The folders you picked are kept for the next time.
+
+Inside, the setting is `plex_role`: `full` for a Plex house (guide, recorder
+and library) and `library` for this. Every Plex-house behavior asks for
+`full`; only the move and its folder checks also accept `library`. A database
+saved before the setting existed, with a Plex server in it, reads as `full`.
+To make Plex your guide and recorder instead, turn this off first, then use
+**Settings, Channel sources, Other server**.
 
 ### When Plex makes the recording (Mode 1)
 

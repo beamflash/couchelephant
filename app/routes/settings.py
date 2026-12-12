@@ -79,7 +79,8 @@ def _settings_ctx(tested: str, autherror: str, notified: str) -> dict:
         tested=tested, autherror=autherror, notified=notified,
         logos=sync.logo_coverage(), channels=_channel_rows(),
         users=auth.list_users(), dests=notify.destinations(),
-        catalog=notify.CATALOG, faults=notify.faults_for(plex_set_up()),
+        catalog=notify.CATALOG,
+        faults=notify.faults_for(plex_set_up(), guides.plex_connected()),
         activity=notify.ACTIVITY, cf_ready=cf_access.available(),
         plexrec_mode=plexrec.mode(), plexrec_why_off=recorder.why_unavailable(),
     )
@@ -197,6 +198,10 @@ def settings_save(plex_url: str = Form(""), plex_token: str = Form(""),
     # the form has no such box, and the saved choice stays.
     if dry_run is None and (plex_set_up() or plex_url):
         dry_run = "0"
+    # A first server saved here is a Plex house: the library-only role has its
+    # own route.
+    if not guides.plex_connected() and plex_url.strip() and plex_token.strip():
+        db.set_setting("plex_role", "full")
     apply({"plex_url": plex_url, "plex_token": plex_token, "timezone": timezone,
            "sync_minutes": sync_minutes, "dry_run": dry_run,
            "preferred_language": preferred_language or None})
@@ -603,7 +608,7 @@ def sd_lineups(request: Request):
     if no:
         return no
     return JSONResponse({"ok": True, "ids": list(sd._settings(row).get("lineups") or []),
-                         "lineups": sd.lineup_slots(row)})
+                         "named": sd.lineup_names(row), "lineups": sd.lineup_slots(row)})
 
 
 _HEADENDS = {}
@@ -659,8 +664,11 @@ def sd_lineup_add(request: Request, lineup_id: str):
         return no
     if not _SD_LINEUP.match(lineup_id):
         return _no("That is not a lineup.")
+    # The name from the search that offered it, as Schedules Direct gave it.
+    name = next((ln["name"] for _at, found in _HEADENDS.values() for ln in found
+                 if ln["id"] == lineup_id), "")
     try:
-        sd.add_lineup(row["id"], lineup_id)
+        sd.add_lineup(row["id"], lineup_id, name)
     except sd_client.SdError as e:
         return _sd_error(e)
     return _sd_changed(row["id"])
@@ -1282,7 +1290,8 @@ def recorder_status():
     every = tuner.allowed_boxes()
     boxes = [b for b in every if not tunerbox.is_m3u(b)]
     listed = _box_list()
-    out = {"ok": True, "plex": plex_set_up(), "available": recorder.available(),
+    out = {"ok": True, "plex": plex_set_up(), "plex_library": guides.plex_role() == "library",
+           "available": recorder.available(),
            "why": recorder.why_unavailable(),
            "paused": db.get_setting("recorder_paused") == "1",
            "tuner": {"url": (boxes[0]["address"] if boxes else ""),
@@ -1308,7 +1317,7 @@ def recorder_status():
         except OSError as e:
             out["library"]["error"] = f"Cannot read {handover.LIB_DIR}: {e}"
     try:
-        if plex_set_up():
+        if guides.plex_connected():
             with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
                 out["library"]["sections"] = [
                     {"key": str(d.get("key")), "title": d.get("title") or "",
@@ -1354,7 +1363,7 @@ def _inside_mount(plex_path: str) -> str | None:
 @router.get("/api/recorder/library-suggest")
 def recorder_library_suggest():
     """The library folders Plex reports, and whether each can be written here."""
-    if not plex_set_up():
+    if not guides.plex_connected():
         return JSONResponse({"ok": False, "error": "Plex is not set up."})
     try:
         with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
@@ -1630,7 +1639,7 @@ def settings_user_delete(request: Request, uid: int):
     return RedirectResponse("/settings", status_code=303)
 
 
-def _test_plex(url=None, token=None, timeout=None):
+def _test_plex(url=None, token=None, timeout=None, role=None):
     """Check a server, and say something useful when it does not answer.
 
     Each step is separate so the reason names the step that failed. A single
@@ -1643,16 +1652,17 @@ def _test_plex(url=None, token=None, timeout=None):
     """
     url = url if url is not None else db.get_setting("plex_url")
     token = token if token is not None else db.get_setting("plex_token")
+    role = role or guides.plex_role() or "full"
     if not url:
         return False, "No server address set. Fill in the address above and save."
     if not token:
         return False, "No token set. Paste the token above and save."
 
     with Plex(url, token, timeout=timeout) as plex:
-        return _probe(plex, url)
+        return _probe(plex, url, need_dvr=role == "full")
 
 
-def _probe(plex, url):
+def _probe(plex, url, need_dvr=True):
     try:
         info = plex.server_info()
     except PlexError as e:
@@ -1668,6 +1678,18 @@ def _probe(plex, url):
 
     name = info.get("friendlyName") or "the server"
     version = info.get("version") or "unknown version"
+    if not need_dvr:
+        # Only recordings go to it, so its libraries are what matter, not a DVR.
+        try:
+            libs = [d for d in plex.library_sections() if d.get("type") in ("show", "movie")]
+        except Exception as e:
+            return False, (f"Reached {name} (Plex {version}), but could not read its "
+                           f"libraries: {type(e).__name__}: {e}")
+        if not libs:
+            return False, (f"Reached {name} (Plex {version}), but it has no TV or movie "
+                           "library. Add one in Plex first.")
+        return True, (f"{name}, Plex {version}. "
+                      f"{len(libs)} {'library' if len(libs) == 1 else 'libraries'}.")
     try:
         dvrs = plex.dvrs()
     except Exception as e:
@@ -1717,8 +1739,7 @@ async def _save_and_sync(url, token, timezone=None, preferred_language=None):
     """Save a tested server and start the first guide pull. First run and
     Sign in with Plex both end here."""
     first_run = not db.get_setting("plex_url")
-    db.set_setting("plex_url", url)
-    db.set_setting("plex_token", token)
+    guides.save_plex(url, token, "full")
     if timezone is not None:
         db.set_setting("timezone", timezone)
     if preferred_language in language.LANGUAGES:
@@ -1795,20 +1816,20 @@ ADDRESS_TIMEOUT = 4.0       # per request to one address
 USE_CAP = 10.0              # all addresses together
 
 
-def _safe_test(url, token):
+def _safe_test(url, token, role="full"):
     try:
-        return _test_plex(url, token, ADDRESS_TIMEOUT)
+        return _test_plex(url, token, ADDRESS_TIMEOUT, role)
     except Exception as e:
         return False, f"Could not reach {url}. {type(e).__name__}"
 
 
-def _try_all(urls, token):
+def _try_all(urls, token, role="full"):
     """Test every address at once and answer in the order given. The first
     that passes in that order wins, not the fastest, so a local address still
     beats a relay. One that has not answered by the cap counts as failed."""
     miss = "Could not reach {}. It did not answer in time."
     pool = cf.ThreadPoolExecutor(max_workers=max(1, len(urls)))
-    futs = [pool.submit(_safe_test, u, token) for u in urls]
+    futs = [pool.submit(_safe_test, u, token, role) for u in urls]
     deadline = time.monotonic() + USE_CAP
 
     def settled():
@@ -1833,7 +1854,10 @@ def _try_all(urls, token):
 
 @router.post("/settings/plex/signin/{pin}/use")
 async def plex_signin_use(pin: int, server: str = Form(""), timezone: str = Form(""),
-                          preferred_language: str = Form("")):
+                          preferred_language: str = Form(""), role: str = Form("")):
+    library_only = role == "library"
+    if library_only and (no := _library_refused()):
+        return no
     token = _held_token(pin)
     if token is None:
         return JSONResponse({"ok": False, "tried": [],
@@ -1847,11 +1871,16 @@ async def plex_signin_use(pin: int, server: str = Form(""), timezone: str = Form
         return JSONResponse({"ok": False, "tried": [],
                              "detail": "Plex no longer lists that server."})
     urls, relay = _addresses(chosen.connections)
-    results = await asyncio.to_thread(_try_all, urls, chosen.access_token)
+    results = await asyncio.to_thread(_try_all, urls, chosen.access_token,
+                                      "library" if library_only else "full")
     answered_relay = False
     for url, (ok, detail) in zip(urls, results):
         if ok and url in relay:
             answered_relay = True      # reachable, but never saved
+        elif ok and library_only:
+            _save_library(url, chosen.access_token)
+            _mark_used(pin)
+            return JSONResponse({"ok": True, "detail": detail, "address": url})
         elif ok:
             await _save_and_sync(url, chosen.access_token,
                                  timezone if timezone in ZONES else None,
@@ -1884,6 +1913,48 @@ def _addresses(conns):
             if plain not in urls:
                 urls.append(plain)
     return urls, relay
+
+
+# ---------- also send recordings to Plex (the library role) ----------
+
+def _library_refused():
+    """A Plex house already sends its recordings to Plex."""
+    if plex_set_up():
+        return JSONResponse({"ok": False, "detail": "This install already uses Plex "
+                             "for its guide and recordings."}, status_code=409)
+    return None
+
+
+def _save_library(url, token):
+    """Plex takes finished recordings and nothing else. No guide pull, no
+    preview mode: neither means anything for this role."""
+    guides.save_plex(url, token, "library")
+    # Where Plex keeps each library, for the folder fix commands.
+    folders.rescan_soon(rescan=False)
+
+
+@router.post("/settings/plex-library")
+async def settings_plex_library(on: str = Form("1"), plex_url: str = Form(""),
+                                plex_token: str = Form("")):
+    """Turn "Also send recordings to Plex" on with a server, or off. Off drops
+    the server; recordings already in Plex stay there and new ones are filed
+    in CouchElephant's own library again."""
+    if (no := _library_refused()):
+        return no
+    if on not in ("1", "true", "on"):
+        guides.forget_plex()
+        return JSONResponse({"ok": True, "detail": "Recordings stay in CouchElephant now."})
+    url = plex_url.strip().rstrip("/")
+    token = plex_token.strip()
+    if token.startswith("*"):
+        token = db.get_setting("plex_token") or ""     # the dots: keep the saved one
+    if not url or not token:
+        return JSONResponse({"ok": False, "detail": "Both the address and the token are needed."})
+    ok, detail = await asyncio.to_thread(_test_plex, url, token, None, "library")
+    if not ok:
+        return JSONResponse({"ok": False, "detail": detail})
+    _save_library(url, token)
+    return JSONResponse({"ok": True, "detail": detail})
 
 
 @router.post("/settings/test")

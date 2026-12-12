@@ -215,11 +215,11 @@ def test_the_preferred_address_wins_even_if_another_answers_first(client, tv, pl
     real = routes._test_plex
     other = plex_url.replace("127.0.0.1", "localhost")
 
-    def slow_first(url, token, timeout=None):
+    def slow_first(url, token, timeout=None, role=None):
         if url == plex_url:
             time.sleep(0.5)
         seen[url] = True
-        return real(url, token, timeout)
+        return real(url, token, timeout, role)
     monkeypatch.setattr(routes, "_test_plex", slow_first)
     pin = _approved(client, tv, [fake.server("Den", "cid-1", [
         (plex_url, True, False), (other, False, False)])])

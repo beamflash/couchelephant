@@ -19,7 +19,7 @@ import zoneinfo
 import httpx
 
 from . import db, folders, ondemand, paths, recorder
-from .guides import plex_set_up
+from .guides import plex_connected
 from .plex import Plex, PlexError
 
 log = logging.getLogger("couchelephant.handover")
@@ -238,7 +238,7 @@ def hand_over(rec) -> None:
         raise HandoverError("The recorded file is missing.")
     # Ask Plex how it numbers this episode: the guide is sometimes one off.
     number = None
-    if (plex_set_up() and k == "shows" and rec["season"] is not None
+    if (plex_connected() and k == "shows" and rec["season"] is not None
             and rec["episode"] is not None):
         try:
             with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
@@ -358,7 +358,7 @@ def due(now: int) -> list:
     'moving' is in the list for a restart: a move this process is not running
     was cut off, and starts again from the copy check.
     """
-    if not plex_set_up():
+    if not plex_connected():
         return []           # no Plex, so the recording stays in our library
     rows = db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
@@ -383,6 +383,12 @@ def tick(now: int | None = None, wait: bool = False) -> int | None:
         if _worker and _worker.is_alive():
             return
         from . import library
+        if not plex_connected():
+            # Plex was removed or turned off mid-move. No worker is running, so
+            # the copy is done with: it is ours again, for our own library.
+            with db.tx() as c:
+                c.execute("UPDATE recordings SET state = 'finished' WHERE state = 'moving' "
+                          "AND kind = 'recording' AND recorded_by = 'couchelephant'")
         # Nothing set up to hand a recording to Plex means it is filed in our
         # own library. A handover that is set up and failing stays here and
         # retries: it is never moved there instead.
@@ -390,7 +396,7 @@ def tick(now: int | None = None, wait: bool = False) -> int | None:
         for r in waiting:
             # Nothing is set up and there is no file for our library to take
             # either: say what is missing, as the handover always has.
-            if (library.off_by_config(r) and plex_set_up()
+            if (library.off_by_config(r) and plex_connected()
                     and not os.path.exists(recorder.broadcast_path(r["uid"]))):
                 why = why_unavailable(r)
                 if why and r["error"] != why:
@@ -440,7 +446,7 @@ def send_positions(now: int | None = None) -> None:
         "AND position > 60 AND watched_at IS NOT NULL AND watched_at <= ?",
         (now - RESUME_QUIET_SECONDS,))
         if abs((r["position"] or 0) - (r["plex_position"] or 0)) >= 5]
-    if not rows or not plex_set_up():
+    if not rows or not plex_connected():
         return
     try:
         with Plex(db.get_setting("plex_url"), db.get_setting("plex_token")) as plex:
@@ -518,7 +524,7 @@ def delete(rec) -> None:
         raise HandoverError("This recording is Plex's, not CouchElephant's to remove here.")
     if rec["state"] == "moving":
         raise HandoverError("This recording is being moved to Plex. Try again in a minute.")
-    if rec["state"] == "in_plex" and plex_set_up():
+    if rec["state"] == "in_plex" and plex_connected():
         k = _kind(rec)
         section = (db.get_setting(f"recorder_{k}_section") or "").strip()
         try:

@@ -56,12 +56,14 @@
         slots(d.lineups);
         var list = $('sdmine');
         list.textContent = '';
-        d.ids.forEach(function (id) {
+        (d.named || d.ids.map(function (id) { return {id: id, name: id}; })).forEach(function (ln) {
           var row = document.createElement('div');
           row.className = 'tbox';
-          row.dataset.id = id;
+          row.dataset.id = ln.id;
+          // The name people know it by; the ID is only on hover.
           var name = document.createElement('b');
-          name.textContent = id;
+          name.textContent = ln.name;
+          name.title = ln.id;
           var rm = document.createElement('button');
           rm.type = 'button'; rm.className = 'tiny danger';
           rm.dataset.act = 'sd-remove'; rm.textContent = 'Remove';

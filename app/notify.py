@@ -109,10 +109,14 @@ FAULTS = [
 # Faults that only a Plex house can have, so a house with no Plex is not offered them.
 PLEX_FAULTS = frozenset({health.EPG_REFRESH_OFF, health.EPG_STALE,
                          health.PLEX_UNREACHABLE, health.FOLDER_BLOCKED})
+# The ones a house that only sends recordings to Plex can have too.
+HANDOVER_FAULTS = frozenset({health.FOLDER_BLOCKED})
 
 
-def faults_for(plex: bool) -> list:
-    return [f for f in FAULTS if plex or f[0] not in PLEX_FAULTS]
+def faults_for(plex: bool, connected: bool = False) -> list:
+    """`plex` is a Plex house; `connected` is any Plex that takes recordings."""
+    return [f for f in FAULTS if plex or f[0] not in PLEX_FAULTS
+            or (connected and f[0] in HANDOVER_FAULTS)]
 
 
 PASS_BOOKED = "pass_booked"

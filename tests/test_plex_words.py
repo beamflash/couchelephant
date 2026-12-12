@@ -7,8 +7,11 @@ from tests.test_no_plex_start import _guide_source
 
 PAGES = ["/", "/guide", "/recordings", "/passes", "/settings", "/welcome"]
 
-# The one Plex word a no-Plex house may see: the optional way to add it later.
-ALLOWED = ["Add Plex (optional)"]
+# The Plex words a no-Plex house may see: the optional ways to add it later,
+# and the option to also send recordings to one (off until you turn it on).
+ALLOWED = ["Add Plex (optional)", "Also send recordings to Plex",
+           "it moves into your Plex library and Plex scans it",
+           "Sign in with Plex", "Pick your server from your Plex account"]
 
 TAG = re.compile(r"<[^>]+>")
 HIDDEN = re.compile(r"<(script|style)\b.*?</\1>|<!--.*?-->", re.S | re.I)

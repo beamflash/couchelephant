@@ -439,13 +439,19 @@
         <h2>Plex server</h2>
         <p class="dim">The server CouchElephant rides on.</p>
         {% else %}
-        {# The one place a house with no Plex can turn it on later. #}
+        {# Where a house with no Plex can make Plex its guide and recorder later.
+           Sending only the recordings is in Recording, CouchElephant DVR. #}
         <h2>Add Plex (optional)</h2>
-        <p class="dim">Hand finished recordings to a media server you already run.</p>
+        <p class="dim">Use its guide and DVR next to your own guides and tuners.</p>
         {% endif %}
         {% if tested %}
           <div class="banner {{ 'ok' if tested.startswith('OK') else 'bad' }}">{{ tested }}</div>
         {% endif %}
+        {% if plex_library %}
+        <p id="plexlibnote">Your recordings already go to this server. To use its guide
+          and DVR as well, first turn off <b>Also send recordings to Plex</b> in
+          <b>Recording, CouchElephant DVR</b>.</p>
+        {% else %}
         {% if plex %}
         <div class="setblock" data-find="sign in with plex account servers">
           <div id="settingsplexsignin" data-plex-signin data-after="reload">
@@ -493,6 +499,7 @@
             <span class="vtext"></span>
           </div>
         </div>
+        {% endif %}
       </section>
 
       <section data-sec="sources" data-tab="keys" data-tab-label="Keys for extra program details" hidden>
@@ -567,6 +574,46 @@
           <button type="button" id="recpausebtn">Pause recordings</button>
           <span class="help" id="recpausesay" hidden>Recordings are paused. Nothing new records until you resume.</span>
         </div>
+        {% if not plex %}
+        {# Also send recordings to Plex: Plex takes finished recordings and
+           nothing else. CouchElephant stays the guide and the recorder. #}
+        <div class="setblock" id="plexlib" data-find="also send recordings to plex library server move">
+          <label class="row">
+            <input type="checkbox" id="plexlibon" {{ 'checked' if plex_library }}>
+            <span>Also send recordings to Plex</span>
+          </label>
+          <span class="help">When a recording ends,
+            it moves into your Plex library and Plex scans it.
+            CouchElephant stays your guide and your recorder.</span>
+          <div id="plexlibbox"{{ '' if plex_library else ' hidden' }}>
+            {% if plex_library %}
+            <p id="plexlibon-say">Sending to <b>{{ settings.plex_url }}</b>. Pick the
+              folders below.</p>
+            {% else %}
+            <div data-plex-signin data-after="/settings#recording/recorder" data-role="library"
+                 id="plexlibsignin" style="margin-top:10px">
+              <button class="psi-go" type="button">Sign in with Plex</button>
+              <div class="psi-out" hidden></div>
+              <span class="help">Pick your server from your Plex account, or type
+                its address and token below.</span>
+            </div>
+            <form id="plexlibform" autocomplete="off" style="margin-top:10px">
+              <div class="field">
+                <label for="plexliburl">Address</label>
+                <input id="plexliburl" name="plex_url" placeholder="http://192.168.1.10:32400">
+              </div>
+              <div class="field">
+                <label for="plexlibtoken">Token</label>
+                <input id="plexlibtoken" name="plex_token" type="password" placeholder="Token">
+              </div>
+              <div class="row"><button class="primary" id="plexlibsave">Connect</button></div>
+            </form>
+            {% endif %}
+            <div class="verdict" id="plexlibverdict" hidden>
+              <span class="vmark" aria-hidden="true"></span><span class="vtext"></span></div>
+          </div>
+        </div>
+        {% endif %}
         <form method="post" action="/settings/recorder" class="setform" id="recform"
               style="margin-top:14px">
           {% if plex %}
@@ -624,7 +671,7 @@
               Plex finds its own ad markers if its library's "Ad detection" is set to "For all items".{% endif %}</span>
           </div>
 
-          {% if plex %}
+          {% if plex or plex_library %}
           {% if settings.recorder_shows_folder and not settings.recorder_shows_section %}
           <p class="help" id="rechalf-shows">Shows are saved in the CouchElephant library because no Plex library is chosen.</p>
           {% endif %}
@@ -632,7 +679,7 @@
           <p class="help" id="rechalf-movies">Movies are saved in the CouchElephant library because no Plex library is chosen.</p>
           {% endif %}
           {% endif %}
-          {% if plex %}
+          {% if plex or plex_library %}
           <h3>Moving a finished recording into Plex</h3>
           <p class="dim" id="rechandsay">When a recording has ended and nobody is watching
             it, it is copied into your Plex library and Plex is asked to scan it.</p>

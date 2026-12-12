@@ -75,8 +75,49 @@ class Busy(Exception):
     """A guide run is already going."""
 
 
+# What Plex is to this install. "full" is a Plex house: Plex is a guide, a
+# recorder and the library. "library" only takes finished recordings, in a
+# house CouchElephant otherwise runs alone.
+PLEX_ROLES = ("full", "library")
+
+
+def plex_role() -> str:
+    """'full', 'library', or '' with no Plex. A server saved before the role
+    existed (an old database, an old export) is a Plex house."""
+    if not (db.get_setting("plex_url") and db.get_setting("plex_token")):
+        return ""
+    role = db.get_setting("plex_role") or ""
+    return role if role in PLEX_ROLES else "full"
+
+
 def plex_set_up() -> bool:
-    return bool(db.get_setting("plex_url") and db.get_setting("plex_token"))
+    """A Plex house. Everything that makes Plex a guide, a recorder or the
+    owner of passes asks this, so the library role never turns any of it on."""
+    return plex_role() == "full"
+
+
+def plex_connected() -> bool:
+    """A Plex server takes finished recordings: a Plex house, or a house that
+    only sends it recordings. The handover and its folders ask this."""
+    return plex_role() != ""
+
+
+def save_plex(url: str, token: str, role: str) -> None:
+    """Every save of a Plex server goes through here. The role is written
+    first: a loop that sees the address and token before the role would take a
+    library-only server for a Plex house and add it as a guide source."""
+    assert role in PLEX_ROLES, role
+    db.set_setting("plex_role", role)
+    db.set_setting("plex_url", url)
+    db.set_setting("plex_token", token)
+
+
+def forget_plex() -> None:
+    """Drop the server. The token goes first, so nothing in between reads a
+    half-removed Plex as a house."""
+    db.set_setting("plex_token", "")
+    db.set_setting("plex_url", "")
+    db.set_setting("plex_role", "")
 
 
 class Source:

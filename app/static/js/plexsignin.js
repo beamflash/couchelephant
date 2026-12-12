@@ -80,7 +80,15 @@
       }
       say('ok', j.detail + (landing === 'guide' ? ' Taking you to the guide...' : ' Saved.'));
       setTimeout(function () {
-        if (landing === 'guide') location.href = '/'; else location.reload();
+        if (landing === 'guide') { location.href = '/'; return; }
+        if (landing && landing.charAt(0) === '/') {
+          // A page and a tab, like /settings#recording/recorder. A change of
+          // hash alone does not load the page, so reload when it is this one.
+          location.href = landing;
+          if (location.pathname === landing.split('#')[0]) location.reload();
+          return;
+        }
+        location.reload();
       }, 1300);
     }
 
@@ -88,7 +96,8 @@
       say('busy', 'Checking the server...');
       var btns = list.querySelectorAll('button');
       btns.forEach(function (b) { b.disabled = true; });
-      var body = new URLSearchParams({server: id, timezone: zone(), preferred_language: lang()});
+      var body = new URLSearchParams({server: id, timezone: zone(), preferred_language: lang(),
+                                      role: box.getAttribute('data-role') || ''});
       api('/settings/plex/signin/' + pin + '/use', {method: 'POST', body: body}, 30000)
         .then(function (j) {
           if (gone()) return;

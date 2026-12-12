@@ -66,7 +66,7 @@
     if (cantPlay(r) && r.state === 'recording' && CE.plex()) return '<span class="pill plexsrc">Plex is recording</span>';
     if (r.state === 'recording') return '<span class="pill ce">Recording</span>';
     if (r.state === 'moving') return '<span class="pill warn">' + (CE.plex() ? 'Moving to Plex' : 'Saving') + '</span>';
-    if (r.state === 'in_plex') return CE.plex() && r.recorded_by !== 'plex' ? '<span class="pill plexsrc">In Plex</span>' : '';
+    if (r.state === 'in_plex') return CE.plexTakes() && r.recorded_by !== 'plex' ? '<span class="pill plexsrc">In Plex</span>' : '';
     if (r.state === 'failed') return '<span class="pill bad">Did not record</span>';
     return '';
   }

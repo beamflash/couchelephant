@@ -6,7 +6,8 @@
 Starts a brand new install on scratch storage, with a fake tuner box, a fake
 Plex serving the invented demo guide, a fake Schedules Direct, and fake
 Discord and Telegram. It walks the three setups in a browser (Plex records;
-CouchElephant records into Plex; no Plex with Schedules Direct), then the QR
+CouchElephant records into Plex; no Plex with Schedules Direct, then also
+sending its recordings to Plex), then the QR
 code, letting an app in, and alerts. Every address, login and token is
 invented and nothing leaves this machine. Where a picture shows what to type,
 the field holds an example like 192.168.1.10 for the picture, and the fake's
@@ -236,6 +237,31 @@ def main():
         page.wait_for_selector(".gprog", timeout=30000)
         shot(page, "qs-noplex-06-guide", pause=1500, height=780)
         account_routes._configured, account_routes.setup_done = real
+
+        # ---- 3b. No Plex, but also send recordings to a Plex server ----
+        page.set_viewport_size({"width": 1280, "height": 1100})
+        page.goto("/settings")
+        page.wait_for_selector("#setnav .nav-item", timeout=20000)
+        page.click('.nav-item[data-sec="recording"]')
+        page.click("#plexlibon")
+        page.fill("#plexliburl", plex_url)
+        page.fill("#plexlibtoken", "invented-token")
+        page.click("#plexlibsave")
+        page.wait_for_selector("#plexlibon-say", timeout=30000)
+        page.wait_for_function("() => document.querySelectorAll('#recss option').length > 1"
+                               " && document.querySelectorAll('#recsf option').length > 1",
+                               timeout=20000)
+        for sel, value in (("#recsf", "tv"), ("#recss", "2"), ("#recmf", "films"), ("#recms", "1")):
+            page.select_option(sel, value)
+        with page.expect_response(lambda r: "/settings/recorder" in r.url):
+            page.click("#recform button.primary")
+        # The picture shows an invented address, not the fake's.
+        page.evaluate("document.querySelector('#plexlibon-say b').textContent ="
+                      " 'http://192.168.1.10:32400'")
+        shot(page.locator(".settings-window"), "qs-noplex-07-plex")
+        # Off again, so the pictures after this show a house with no Plex.
+        desk.request.post("/settings/plex-library", form={"on": "0"})
+        page.set_viewport_size({"width": 1280, "height": 1500})
 
         # ---- the QR code and the address, in Settings ----
         def televisions():

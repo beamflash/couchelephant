@@ -5,8 +5,11 @@ import time
 
 from app import db
 
-# The one optional way to add Plex later.
-ALLOWED = ["Add Plex (optional)"]
+# The Plex words a no-Plex house may see: the optional ways to add it later,
+# and the option to also send recordings to one (off until you turn it on).
+ALLOWED = ["Add Plex (optional)", "Also send recordings to Plex",
+           "it moves into your Plex library and Plex scans it",
+           "Sign in with Plex", "Pick your server from your Plex account"]
 
 
 def _no_plex_house():
