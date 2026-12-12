@@ -840,6 +840,28 @@ def test_the_schedule_and_what_is_awaited_are_open_to_a_television(client, tuner
     assert client.post("/api/tv/schedule/retry", data={"airing_id": "nope"}).status_code in (400, 404)
 
 
+def test_a_recorded_schedule_row_names_its_recording_and_an_aged_out_one_has_no_details(client, tuner):
+    """A row that has recorded opens the recording, not the guide, which
+    forgets a broadcast soon after it airs."""
+    now = int(time.time())
+    with db.tx() as c:
+        cur = c.execute("INSERT INTO recordings (uid, kind, state, title, show_title, "
+                        "channel_vcn, channel_title, begins_at, ends_at, airing_id) "
+                        "VALUES (?, 'recording', 'finished', 'Old One', 'Old One', '9.1', "
+                        "'KMBC', ?, ?, 'long-gone')", ("c" * 32, now - 9000, now - 7200))
+        rec_id = cur.lastrowid
+    rows = client.get("/api/tv/schedule?limit=50").json()["rows"]
+    row = next(r for r in rows if r["id"] == f"ce:{rec_id}")
+    assert row["recording_id"] == rec_id
+    assert client.get("/api/tv/program?airing_id=long-gone").status_code == 404
+    rec = next(r for r in client.get("/api/tv/recordings").json()["recorded"] if r["id"] == rec_id)
+    assert rec["guide_airing_id"] is None
+    # One still in the guide says which airing its Details open.
+    live = recorder.book(_airing("a9", "g9", "5.1", now + 3600))
+    rec = client.get(f"/api/tv/recordings/{live}").json()["recording"]
+    assert rec["guide_airing_id"] == "a9"
+
+
 def test_the_pass_secret_is_made_once_even_when_asked_at_the_same_time(client, tuner):
     import threading
     path = os.path.join(os.path.dirname(db.DB_PATH), "stream.secret")

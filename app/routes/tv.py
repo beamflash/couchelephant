@@ -639,6 +639,9 @@ def recording_json(request: Request, rec) -> dict:
         "category": _category(rec),
         "season": rec["season"], "episode": rec["episode"],
         "airing_id": rec["airing_id"],
+        # The broadcast as the guide holds it now, or None once it has aged
+        # out, so the apps offer Program details only when it would open.
+        "guide_airing_id": _guide_airing(rec),
         # How long a player may stay paused on live TV before it carries on.
         "pause_limit": recorder.pause_limit() if rec["kind"] == "live" else None,
         # Holes in the recording from a tuner that stopped answering.
@@ -646,6 +649,18 @@ def recording_json(request: Request, rec) -> dict:
         "gap_note": [f"{g['seconds']} seconds missing at {_clock(g['at'])}, "
                      "the tuner stopped answering" for g in _gaps(rec)],
     }
+
+
+def _guide_airing(rec):
+    """The recording's broadcast in today's guide, if it is still there."""
+    if not rec["channel_vcn"] or not rec["begins_at"]:
+        return None
+    live = pass_routes._live_airing_id(rec["airing_id"], rec["channel_vcn"], rec["begins_at"])
+    if not live:
+        return None
+    shown = db.one("SELECT 1 FROM airings a JOIN programs p ON p.guid = a.program_guid "
+                   "WHERE a.id = ? AND " + SHOWN, (live,))
+    return live if shown else None
 
 
 def _gaps(rec) -> list[dict]:
@@ -1741,8 +1756,23 @@ def tv_schedule(request: Request, offset: int = 0, limit: int = 40,
     for r in rows:
         r = dict(r)
         r["channel"] = _channel(request, r["vcn"], titles.get(r["vcn"], ""))
+        r["recording_id"] = _schedule_recording(r)
         out.append(r)
     return {"ok": True, "rows": out, "more": more}
+
+
+def _schedule_recording(r) -> int | None:
+    """The recording a schedule row stands for, so a row that has recorded
+    (or is recording) opens that recording, not the guide, which forgets a
+    broadcast soon after it airs."""
+    rid = str(r.get("id") or "")
+    if rid.startswith("ce:") and rid[3:].isdigit():
+        return int(rid[3:])
+    if r.get("status") == "failed" or not rid:
+        return None
+    row = db.one("SELECT id FROM recordings WHERE plex_grab_id = ? AND kind = 'recording' "
+                 "LIMIT 1", (rid,))
+    return row["id"] if row else None
 
 
 @router.get("/api/tv/schedule/failure")

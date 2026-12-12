@@ -614,6 +614,27 @@ def main():
                        '[{"at": 3850, "seconds": 12}]' if gaps else None))
         return {"ok": True}
 
+    @web.app.post("/test/seed-aged-out")
+    def _seed_aged_out(title: str, ago: int = 7200):
+        """Test only: a finished recording whose broadcast has left the guide,
+        as every recording's does a while after it airs. Its airing id names
+        nothing, so opening the guide entry for it says "That broadcast is no
+        longer in the guide." It began `ago` seconds ago and ran an hour, so
+        by default it is the first of what already aired in the Agenda.
+        It was left ten minutes in, so opening it asks where to start.
+        One per title; returns the recording's id."""
+        now = int(time.time())
+        uid = hashlib.md5(("aged-" + title).encode()).hexdigest()
+        with db.tx() as c:
+            c.execute("DELETE FROM recordings WHERE uid = ?", (uid,))
+            cur = c.execute("""INSERT INTO recordings (uid, kind, state, title, show_title, section,
+                                   channel_vcn, channel_title, begins_at, ends_at, airing_id,
+                                   position)
+                               VALUES (?, 'recording', 'finished', ?, ?, 'shows', '9.1', ?, ?, ?, ?, 600)""",
+                            (uid, title, title, demo_guide.CHANNELS["9.1"][1],
+                             now - ago, now - ago + 3600, "aged-out-" + uid[:8]))
+        return {"ok": True, "id": cur.lastrowid}
+
     _long_seed = [0]
 
     @web.app.post("/test/seed-long")
