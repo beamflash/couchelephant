@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.75 - 2026-12-11
+
+### Changed
+
+- **Apple TV: a player of our own.** Live TV, recordings still being made and
+  finished recordings on Apple TV now play with CouchElephant's own controls
+  instead of Apple's stock player, the way YouTube TV and Sling do it. The bar
+  shows the program's start and end times from the first second of a tune,
+  with the recorded part filled in, a LIVE mark and a pause mark. Play/Pause
+  and Select pause and play in every state, from the moment a channel starts.
+  Above the bar: Skip ad, Go to live, Start from beginning, Info, Subtitles,
+  Guide and Multiview. Captions sit above the bar while it is up.
+
+### Fixed
+
+- **Apple TV: Play/Pause on live TV.** Apple's stock player would not pause a
+  live channel in its first minute or so, and kept the remote's Play/Pause to
+  itself. With our own player that can no longer happen.
+
 ## 1.5.74 - 2026-12-11
 
 ### Changed
