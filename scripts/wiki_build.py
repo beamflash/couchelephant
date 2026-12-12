@@ -254,6 +254,7 @@ MAIN_HTML = """\
 <nav class="ce-tabs">
   <a class="ce-tab" href="/">Home</a>
   <a class="ce-tab active" href="/wiki/" aria-current="page">Help</a>
+  <a class="ce-tab" href="/#help">Support</a>
 </nav>
 </div>
 {% endblock %}
