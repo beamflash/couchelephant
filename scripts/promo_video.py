@@ -178,9 +178,10 @@ def record():
         page.wait_for_selector("select.sfval", timeout=20000)
         page.wait_for_timeout(500)
         page.select_option("select.sfval", "Football")
-        page.wait_for_function(
-            "() => /program/.test(document.getElementById('sfcount').textContent)",
-            timeout=25000)
+        for _ in range(100):
+            if page.evaluate("() => /program/.test(document.getElementById('sfcount').textContent)"):
+                break
+            page.wait_for_timeout(250)
         page.wait_for_timeout(2200)
         save(ctx, page, "filter", work)
 
@@ -351,7 +352,7 @@ def cards():
         <div {au(("fade", .5, .5))} style="font-size:30px;margin-bottom:26px">Recording now</div>
         <div style="position:relative;height:22px;border-radius:11px;background:var(--panel2);border:1px solid var(--line)">
           <div data-a style="--w:100%;position:absolute;left:0;top:0;bottom:0;border-radius:11px;
-            background:linear-gradient(90deg,#8a5a05,var(--accent));animation-name:grow;animation-duration:3.2s;animation-delay:.5s;animation-timing-function:linear"></div></div>
+            background:linear-gradient(90deg,#10594f,var(--accent));animation-name:grow;animation-duration:3.2s;animation-delay:.5s;animation-timing-function:linear"></div></div>
         <div style="position:relative;height:150px">
           <div {au(("up", .5, 1.0))} style="position:absolute;left:0;top:18px"><div class="chip hot" style="font-size:25px;padding:10px 20px">Start from beginning</div>
             <div class="dim" style="font-size:22px;margin-top:8px">the whole game, from the first play</div></div>

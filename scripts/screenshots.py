@@ -338,9 +338,11 @@ def main():
         page.select_option("#sfroot .sffield", "genre")
         page.wait_for_selector("select.sfval", timeout=20000)
         page.select_option("select.sfval", "Football")
-        page.wait_for_function(
-            "() => /program/.test(document.getElementById('sfcount').textContent)",
-            timeout=25000)
+        # Polled from here: the page's CSP forbids the eval wait_for_function uses.
+        for _ in range(100):
+            if page.evaluate("() => /program/.test(document.getElementById('sfcount').textContent)"):
+                break
+            page.wait_for_timeout(250)
         page.wait_for_timeout(600)
         shot(page, "smart-filter")
 
@@ -357,12 +359,12 @@ def main():
         page.wait_for_timeout(1200)
         # The demo Plex cannot name a tuner, and its refusal prints here. That is
         # the demo's gap, not the product's, so the sentence is blanked.
-        page.evaluate("document.getElementById('rectunersay').textContent = ''")
+        page.evaluate("document.getElementById('tunersay').textContent = ''")
         shot(page, "settings-recorder")
         page.click('.nav-item[data-sec="accounts"]')
         page.wait_for_timeout(300)
         shot(page, "settings-accounts")
-        page.click('.nav-item[data-sec="channels"]')
+        page.click('.nav-item[data-sec="guide"]')
         page.click('#settabs .tab[data-tab="art"]')
         page.wait_for_selector("#chlist .chrow", timeout=20000)
         shot(page, "settings-artwork")
@@ -384,10 +386,16 @@ def main():
         # ---- first run ----
         db.set_setting("plex_url", "")
         db.set_setting("plex_token", "")
-        page.goto("/")
+        # Welcome only opens on a house with nothing set up; the demo has a
+        # guide source, so say it is new for this one picture.
+        from app.routes import account as account_routes
+        real_configured, real_done = account_routes._configured, account_routes.setup_done
+        account_routes._configured = account_routes.setup_done = lambda: False
+        page.goto("/welcome")
         page.wait_for_selector("#wsignin .psi-go", timeout=20000)
         page.wait_for_timeout(500)
         shot(page, "first-run")
+        account_routes._configured, account_routes.setup_done = real_configured, real_done
         db.set_setting("plex_url", plex_url)
         db.set_setting("plex_token", "demo")
 
