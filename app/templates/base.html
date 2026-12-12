@@ -28,12 +28,28 @@
   } catch (e) { /* private mode: the dark default in the markup stands */ }
 })();
 </script>
+<script>
+/* The launch intro plays once per browser session, on the first page. Off for
+   anyone who turned it off, and for automated browsers unless a test asks. */
+(function () {
+  try {
+    if (window.top !== window) return;
+    if (sessionStorage.getItem('ce-intro-seen')) return;
+    sessionStorage.setItem('ce-intro-seen', '1');
+    if (localStorage.getItem('ce-intro') === 'off') return;
+    if (navigator.webdriver && !localStorage.getItem('ce-intro-test')) return;
+    document.documentElement.classList.add('ce-intro-on');
+  } catch (e) { /* no storage: no intro */ }
+})();
+</script>
 <link rel="stylesheet" href="/static/css/app.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/css/intro.css?v={{ asset_v }}">
 {# Versioned, or a deploy never reaches the browser. The scripts carry the
    whole UI, so a cached copy means shipping a fix nobody can see. That is
    exactly what happened to the setting tooltips. #}
 <script>window.CE_RECORDER = {{ recorder_info|default({'available': false, 'default': 'plex', 'plex': true})|tojson }};</script>
 <script src="/static/js/ce.js?v={{ asset_v }}"></script>
+<script src="/static/js/intro.js?v={{ asset_v }}" defer></script>
 <script src="/static/js/report.js?v={{ asset_v }}"></script>
 <script src="/static/js/update.js?v={{ asset_v }}" defer></script>
 <script src="/static/js/sources.js?v={{ asset_v }}"></script>
@@ -56,6 +72,18 @@
   <path d="M21 12a9 9 0 0 1-9 9 9 9 0 0 1-7.5-4"/>
   <path d="M3 12a9 9 0 0 1 9-9 9 9 0 0 1 7.5 4"/>
   <path d="M19.5 3v4h-4"/><path d="M4.5 21v-4h4"/></svg>{% endmacro %}
+<div id="ce-intro" aria-hidden="true">
+  <div class="ci-line"></div><div class="ci-glow"></div>
+  <div class="ci-stage">
+    <img class="ci-mark" src="/static/mark.png" alt="">
+    <svg class="ci-waves" viewBox="0 0 822 536" aria-hidden="true">
+      <path class="ci-arc ci-a1" d="M757.2 147.8A95 95 0 0 1 757.2 282.2"/>
+      <path class="ci-arc ci-a2" d="M757.2 147.8A95 95 0 0 1 757.2 282.2"/>
+      <path class="ci-arc ci-a3" d="M757.2 147.8A95 95 0 0 1 757.2 282.2"/>
+    </svg>
+    <img class="ci-word" src="/static/wordmark.png" alt="">
+  </div>
+</div>
 <div id="updatebar" class="updatebar" hidden role="status"></div>
 <div class="topbar">
 <header>

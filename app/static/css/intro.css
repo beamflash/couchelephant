@@ -1,0 +1,45 @@
+/* The launch intro, from the timings in clients/apple/art/intro/make.py.
+   Only drawn when the head script puts ce-intro-on on <html>; the animations
+   wait for .go so the sound and the picture start together. */
+#ce-intro{display:none;position:fixed;inset:0;z-index:100000;background:#040c15;overflow:hidden;
+  cursor:pointer;--mw:min(58vw,103vh);--mh:calc(var(--mw) * .5336)}
+@media(max-aspect-ratio:1/1){#ce-intro{--mw:84vw}}
+html.ce-intro-on #ce-intro{display:block}
+#ce-intro .ci-line{position:absolute;left:12.5vw;width:75vw;top:50%;height:max(2px,.3vh);margin-top:-1px;
+  background:#2bb5a8;opacity:0;transform:scaleX(0)}
+#ce-intro .ci-glow{position:absolute;left:-10vw;width:120vw;top:-50vh;height:200vh;opacity:0;transform:scaleY(0);
+  background:radial-gradient(ellipse at center,rgba(43,181,168,.9) 0,rgba(43,181,168,0) 68%)}
+#ce-intro .ci-stage{position:absolute;left:50%;top:calc(50% - var(--mh) * .124);width:var(--mw);height:var(--mh);
+  transform:translate(-50%,-50%)}
+#ce-intro .ci-mark{position:absolute;inset:0;width:100%;height:100%;opacity:0;transform:scale(.92)}
+#ce-intro .ci-waves{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#ce-intro .ci-arc{fill:none;stroke:#2bb5a8;stroke-width:calc(var(--mw) * .0108);vector-effect:non-scaling-stroke;
+  opacity:0;transform-box:view-box;transform-origin:690px 215px}
+#ce-intro .ci-word{position:absolute;left:24%;width:52.07%;top:calc(100% + var(--mh) * .0553);opacity:0}
+
+#ce-intro.go{animation:ci-out .35s linear 2.45s forwards}
+#ce-intro.go .ci-line{animation:ci-line .22s cubic-bezier(.215,.61,.355,1) both}
+#ce-intro.go .ci-glow{animation:ci-open .38s cubic-bezier(.215,.61,.355,1) .22s both,ci-glow .38s linear .22s both}
+#ce-intro.go .ci-mark{animation:ci-mark .5s cubic-bezier(.215,.61,.355,1) .35s both}
+#ce-intro.go .ci-arc{animation:ci-grow .7s cubic-bezier(.215,.61,.355,1) both,ci-fade .7s linear both}
+#ce-intro.go .ci-a1{animation-delay:.95s}
+#ce-intro.go .ci-a2{animation-delay:1.15s}
+#ce-intro.go .ci-a3{animation-delay:1.35s}
+#ce-intro.go .ci-word{animation:ci-word .6s cubic-bezier(.215,.61,.355,1) 1.45s both}
+@keyframes ci-line{0%{opacity:1;transform:scaleX(0)}99%{opacity:1;transform:scaleX(1)}100%{opacity:0;transform:scaleX(1)}}
+@keyframes ci-open{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes ci-glow{from{opacity:.27}to{opacity:0}}
+@keyframes ci-mark{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
+@keyframes ci-grow{from{transform:scale(1)}to{transform:scale(3.34)}}
+@keyframes ci-fade{from{opacity:.86}to{opacity:0}}
+@keyframes ci-word{from{opacity:0;transform:translateY(calc(var(--mh) * .0414))}to{opacity:1;transform:none}}
+@keyframes ci-out{to{opacity:0}}
+
+/* Reduced motion: the mark and the name fade in, then out. Nothing moves. */
+@media(prefers-reduced-motion:reduce){
+  #ce-intro .ci-line,#ce-intro .ci-glow,#ce-intro .ci-waves{display:none}
+  #ce-intro.go{animation:ci-out .3s linear 1.3s forwards}
+  #ce-intro.go .ci-mark{animation:ci-plain .4s linear both}
+  #ce-intro.go .ci-word{animation:ci-plain .4s linear .1s both}
+  @keyframes ci-plain{from{opacity:0;transform:none}to{opacity:1;transform:none}}
+}
