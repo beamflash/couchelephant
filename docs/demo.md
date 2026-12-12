@@ -16,9 +16,12 @@ One container (`Dockerfile.demo`) and Caddy in front of it for HTTPS.
 
 - The app, the same code as the shipping image, with demo mode switched on
   (`COUCHELEPHANT_DEMO=1`, see `app/demo.py`).
-- The invented world the Apple tests use (`tests/demo_world.py`): a fake Plex
-  holding an invented week and a half of guide, a fake HDHomeRun that sends a
-  moving test pattern on all eight channels, and the finished recordings.
+- The invented world the Apple tests use (`tests/demo_world.py`): a fake
+  HDHomeRun that sends a moving test pattern on all eight channels, an invented
+  day and a half of guide written as an XMLTV file, and the finished recordings.
+  The demo is a house with no Plex: CouchElephant is the guide and the recorder,
+  and nothing in the apps or the web pages mentions Plex. A reset also drops
+  the Plex settings an older demo left in its data volume.
 - `scripts/demo_server.py` starts it all. It is a separate entry point, not a
   mode of the normal image, because the fakes live in `tests/` and the shipping
   image carries none of it. The app-side policy (the lock, the pairing page,

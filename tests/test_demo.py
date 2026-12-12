@@ -330,9 +330,9 @@ RESET_SCRIPT = """
             open(os.path.join(out, "index.m3u8"), "w").write(
                 "#EXTM3U\\n#EXT-X-TARGETDURATION:4\\n#EXTINF:4.0,\\nseg00000.ts\\n#EXT-X-ENDLIST\\n")
         demo_world._make_one = stub
-    plex, tuner = demo_world.start_fakes(2)
+    tuner = demo_world.start_fakes(2)
     db.init()
-    conf = s.settings(plex, tuner)
+    conf = s.settings()
 
     def look():
         n = lambda q: db.one(q)["n"]
@@ -349,7 +349,7 @@ RESET_SCRIPT = """
                             for r in db.query("SELECT uid FROM recordings WHERE state='finished'")),
         }
 
-    demo_world.reset(conf, s.MEDIA, "reviewer", os.environ["DEMO_CODE"])
+    demo_world.reset(conf, s.MEDIA, tuner, "reviewer", os.environ["DEMO_CODE"])
     from app import paths
     ident = (paths.install_id(), db.get_setting("report_install_id") or "made")
     first = look()
@@ -385,7 +385,7 @@ RESET_SCRIPT = """
     t2 = threading.Thread(target=lambda: [during.append(demo.RESETTING.is_set()) or time.sleep(0.01)
                                          for _ in range(200)])
     t2.start()
-    demo_world.reset(conf, s.MEDIA, "reviewer", os.environ["DEMO_CODE"])
+    demo_world.reset(conf, s.MEDIA, tuner, "reviewer", os.environ["DEMO_CODE"])
     stop.set(); t.join(); t2.join()
     second = look()
     print(json.dumps({
@@ -425,6 +425,97 @@ def test_reset_puts_the_content_back_and_keeps_who_is_in(tmp_path, stub):
     assert got["seed_moved"]
     # The server is the same server to the apps: its install id survived.
     assert got["same_identity"] and got["report_consent_gone"]
+
+
+NO_PLEX_SCRIPT = """
+    import json, os, re, sys
+    os.environ["DEMO_HOST"] = "demo.test"
+    sys.argv = ["demo_server.py"]
+    sys.path.insert(0, "scripts")
+    import demo_server as s
+    from tests import demo_world
+    from app import db, guides
+    from app.web import app
+    from fastapi.testclient import TestClient
+    from urllib.parse import quote
+    def stub(media_dir, spec):
+        out = os.path.join(media_dir, spec[0])
+        os.makedirs(out, exist_ok=True)
+        open(os.path.join(out, "seg00000.ts"), "wb").write(b"\\x47" + b"\\0" * 187)
+        open(os.path.join(out, "index.m3u8"), "w").write(
+            "#EXTM3U\\n#EXT-X-TARGETDURATION:4\\n#EXTINF:4.0,\\nseg00000.ts\\n#EXT-X-ENDLIST\\n")
+    demo_world._make_one = stub
+    tuner = demo_world.start_fakes(2)
+    db.init()
+    # A data volume from the days the demo was a Plex house.
+    for k, v in {"plex_url": "http://127.0.0.1:1", "plex_token": "demo", "tuner_url": tuner}.items():
+        db.set_setting(k, v)
+    demo_world.reset(s.settings(), s.MEDIA, tuner, "reviewer", os.environ["DEMO_CODE"])
+
+    async def shim(scope, receive, send):
+        if scope["type"] == "http":
+            scope = {**scope, "client": ("172.29.0.2", 4321)}
+        await app(scope, receive, send)
+    c = TestClient(shim, base_url="https://testserver")
+    c.headers.update({"Host": "demo.test", "Origin": "https://demo.test",
+                      "X-Forwarded-For": "8.8.8.8", "X-Forwarded-Proto": "https"})
+    key = c.post("/api/tv/pair/code", data={"code": os.environ["DEMO_CODE"], "name": "x"}).json()["key"]
+    app_c = TestClient(shim, base_url="https://testserver")
+    app_c.headers.update({**c.headers, "Authorization": "Bearer " + key})
+    said = []
+    def walk(where, v):
+        if isinstance(v, dict):
+            for x in v.values():
+                walk(where, x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(where, x)
+        elif isinstance(v, str) and "plex" in v.lower():
+            said.append(where + ": " + v[:80])
+    guide = app_c.get("/api/tv/guide").json()
+    first = quote(next(p for ch in guide["channels"] for p in ch["programs"])["id"])
+    for path in ("/api/tv/hello", "/api/tv/home", "/api/tv/guide", "/api/tv/recordings",
+                 "/api/tv/schedule", "/api/tv/settings", "/api/tv/tuners",
+                 "/api/tv/search?q=lantern", "/api/tv/program?airing_id=" + first,
+                 "/api/tv/record/options?airing_id=" + first,
+                 "/api/tv/passes/options?kind=series&title=Marrowbrook",
+                 "/api/tv/passes/options?kind=team"):
+        r = app_c.get(path)
+        assert r.status_code == 200, path
+        walk(path, r.json())
+    # The web pages, as the reviewer signed in sees them.
+    c.post("/login", data={"username": "reviewer", "password": os.environ["DEMO_CODE"]})
+    for path in ("/home", "/guide", "/recordings"):
+        page = re.sub(r"<script.*?</script>|<style.*?</style>|<[^>]+>", " ",
+                      c.get(path).text, flags=re.S)
+        if "plex" in page.lower():
+            said.append(path)
+    n = lambda q: db.one(q)["n"]
+    print(json.dumps({
+        "role": guides.plex_role(), "said": said,
+        "sources": [r["kind"] for r in db.query("SELECT kind FROM guide_sources")],
+        "left": [r["key"] for r in db.query("SELECT key FROM settings WHERE key IN "
+                                           "('plex_url', 'plex_token', 'tuner_url')")],
+        "boxes": n("SELECT COUNT(*) n FROM tuner_boxes"),
+        "unlinked": n("SELECT COUNT(*) n FROM channels WHERE guide_channel_id IS NULL"),
+        "airings": n("SELECT COUNT(*) n FROM airings"),
+        "teams": n("SELECT COUNT(*) n FROM programs WHERE teams LIKE '%Gulls%'"),
+        "pictures": n("SELECT COUNT(*) n FROM programs WHERE art IS NOT NULL"),
+        "network": db.one("SELECT title FROM channels WHERE vcn = '5.1'")["title"],
+    }))
+"""
+
+
+def test_the_demo_is_a_house_with_no_plex(tmp_path):
+    """The reviewer sees CouchElephant as the guide and the recorder: no Plex
+    in the settings, the guide or anything the apps and pages say, even on a
+    data volume from the days the demo was a Plex house."""
+    got = json.loads(_run(NO_PLEX_SCRIPT, tmp_path))
+    assert got["role"] == "" and got["left"] == [] and got["sources"] == ["xmltv"]
+    assert got["said"] == []
+    assert got["boxes"] == 1 and got["unlinked"] == 0 and got["airings"] > 100
+    assert got["teams"] > 0 and got["pictures"] > 0
+    assert got["network"] == "5.1 KQCCDT (Heron TV)"
 
 
 def test_the_nightly_reset_waits_for_the_next_four_oclock(tmp_path):

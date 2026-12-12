@@ -4,8 +4,9 @@
     DEMO_CODE=k7m3xq9ntw4h2p python scripts/demo_server.py
 
 The same app, with everything it talks to replaced by the invented world the
-Apple tests use (tests/demo_world.py): an invented guide on a fake Plex, a fake
-tuner sending a test pattern, finished recordings with ad breaks, a scheduled
+Apple tests use (tests/demo_world.py). It is a house with no Plex: CouchElephant
+is the guide (an invented XMLTV file) and the recorder, with a fake tuner
+sending a test pattern, finished recordings with ad breaks, a scheduled
 recording and a season pass. Unlike scripts/apple_test_server.py there is no
 fake Firestore and no /test routes, sign-in is on, and the app's demo mode
 (app/demo.py) locks everything that is not the apps' own use.
@@ -102,12 +103,13 @@ PORT = int(os.environ.get("PORT", "8710"))
 RESET_HOUR = int(os.environ.get("DEMO_RESET_HOUR", "4"))
 
 
-def settings(plex_url, tuner_url):
+def settings():
+    # No Plex: CouchElephant records everything and setup is finished.
     return {
-        "plex_url": plex_url, "plex_token": "demo", "dry_run": "0",
-        "auth_mode": "local", "away_mode": "1",
+        "dry_run": "0", "auth_mode": "local", "away_mode": "1",
+        "setup_done": "1", "recorder_default": "couchelephant",
         "timezone": os.environ.get("DEMO_TIMEZONE", "America/Los_Angeles"),
-        "tuner_url": tuner_url, "recorder_encoder": "software",
+        "recorder_encoder": "software",
         "trusted_proxies": os.environ.get("DEMO_TRUSTED_PROXIES", "172.16.0.0/12"),
         # A live channel nobody has touched for five minutes (the shortest the
         # setting takes) gives its tuner back, so an abandoned session cannot
@@ -173,12 +175,12 @@ def main():
         print("viewing copies made in", MEDIA, flush=True)
         return
     import uvicorn
-    plex_url, tuner_url = demo_world.start_fakes(int(os.environ.get("DEMO_TUNERS", "3")))
+    tuner_url = demo_world.start_fakes(int(os.environ.get("DEMO_TUNERS", "3")))
     db.init()
-    conf = settings(plex_url, tuner_url)
+    conf = settings()
 
     def do_reset():
-        demo_world.reset(conf, MEDIA, demo.REVIEW_USER, demo.code())
+        demo_world.reset(conf, MEDIA, tuner_url, demo.REVIEW_USER, demo.code())
 
     do_reset()
     print(f"demo seeded, resets daily at {RESET_HOUR:02d}:00, port {PORT}", flush=True)

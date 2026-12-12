@@ -1,8 +1,10 @@
 """The invented world the Apple tests and the public demo both run in.
 
 Both run the app with everything it talks to replaced: the invented guide
-(demo_guide) on a fake Plex, a fake HDHomeRun that sends a moving test pattern,
-and recordings that were never made from anybody's television. The pieces that
+(demo_guide), a fake HDHomeRun that sends a moving test pattern, and recordings
+that were never made from anybody's television. The public demo is a house
+with no Plex: CouchElephant is the guide (an XMLTV file made here) and the
+recorder. The pieces that
 both need live here, so the two entry points cannot drift apart:
 
   scripts/apple_test_server.py   the clicking tests' server (sign-in off)
@@ -12,15 +14,17 @@ Nothing here picks where files go. The caller sets the COUCHELEPHANT_* paths
 before this is imported, as the test suite does.
 """
 import hashlib
+import json
 import os
 import shutil
 import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from xml.sax.saxutils import escape, quoteattr
 
-from app import adskip, auth, db, ratelimit, recorder
-from tests import demo_guide, fake_plex, fake_tuner
+from app import adskip, auth, db, ratelimit, recorder, tunerbox
+from tests import demo_guide, fake_tuner
 
 
 def longest_on_now():
@@ -175,28 +179,115 @@ def seed_pass(title, n=3, lost=0, section="tv", after=7200):
     return {"pass_id": pid, "booked": len(made)}
 
 
-# ---------- the fakes ----------
+# ---------- the tuner and the guide ----------
+
+TUNER_NAME = "Living room tuner"
+GUIDE_NAME = "Demo guide"
+# What an older demo (a Plex house) left in its settings. A reset drops them,
+# so a data volume from before comes back as a house with no Plex.
+PLEX_SETTINGS = ("plex_url", "plex_token", "plex_role", "tuner_url")
+
 
 def start_fakes(tuners=None):
-    """Start the fake Plex and the fake tuner on localhost. Returns their
-    addresses. `tuners` says how many tuners the box has, which is also the
-    most streams that can run at once."""
-    plex_url, _ = fake_plex.start()
+    """Start the fake tuner on localhost and return its address. `tuners`
+    says how many tuners the box has, which is also the most streams at once."""
     fake_tuner.LINEUP[:] = [(vcn, call) for vcn, (call, _) in demo_guide.CHANNELS.items()]
+    fake_tuner.STATE.name = TUNER_NAME
     tuner_url, _ = fake_tuner.start()
     if tuners:
         fake_tuner.STATE.total = tuners
-    return plex_url, tuner_url
+    return tuner_url
 
 
-def reanchor(anchor=None):
-    """Lay the invented guide out again from the top of this hour. The fake
-    Plex reads its lists at every request, so swapping them is enough. A
-    long-running demo does this at every reset, so the guide never runs out."""
+def _xmltv_id(vcn):
+    return f"{demo_guide.CHANNELS[vcn][0]}.demo"
+
+
+def _stamp(t):
+    return time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t))
+
+
+def guide_xml(anchor):
+    """The invented guide as an XMLTV file, laid out from `anchor`. The same
+    shows, films, games and pictures demo_guide makes, so the demo looks as it
+    always did. Returns (the file's text, {program key: teams})."""
+    def media(vcn, begins, premiere=False, **_):
+        return {"vcn": vcn, "at": begins, "premiere": premiere}
+
+    sports, shows, movies, team_tags = demo_guide.build(anchor, media)
+    out = ['<?xml version="1.0" encoding="UTF-8"?>\n<tv generator-info-name="CouchElephant demo">\n']
+    for vcn, (call, _title) in demo_guide.CHANNELS.items():
+        out.append(f'<channel id="{_xmltv_id(vcn)}"><display-name>{call}</display-name>'
+                   f'<display-name>{vcn}</display-name></channel>\n')
+    # dd_progid style keys: the first ten characters name the series, so a
+    # season pass follows a show across its episodes.
+    series_no, teams = {}, {}
+    for kind, items in (("SP", sports), ("EP", shows), ("MV", movies)):
+        for n, item in enumerate(items):
+            show = item.get("grandparentTitle")
+            s_no = series_no.setdefault((kind, show or item["title"]), len(series_no) + 1)
+            key = f"{kind}{s_no:08d}{n:04d}"
+            if item["guid"] in team_tags:
+                teams[key] = [{"id": None, "name": t["tag"]} for t in team_tags[item["guid"]]]
+            cats = [g["tag"] for g in item.get("Genre", [])]
+            cats += ["Sports"] if kind == "SP" else ["Movie"] if kind == "MV" else []
+            body = f"<title>{escape(show or item['title'])}</title>"
+            if show:
+                body += f"<sub-title>{escape(item['title'])}</sub-title>"
+            body += f"<desc>{escape(item.get('summary') or '')}</desc>"
+            body += f"<date>{item.get('year') or 2026}</date>"
+            body += "".join(f"<category>{escape(c)}</category>" for c in cats)
+            if item.get("thumb"):
+                body += f"<icon src={quoteattr(item['thumb'])}/>"
+            body += f'<episode-num system="dd_progid">{key}</episode-num>'
+            if item.get("contentRating"):
+                body += f"<rating><value>{escape(item['contentRating'])}</value></rating>"
+            minutes = item["duration"] // 60_000
+            for m in item["Media"]:
+                extra = "<premiere/>" if m["premiere"] else ""
+                out.append(f'<programme start="{_stamp(m["at"])}" '
+                           f'stop="{_stamp(m["at"] + minutes * 60)}" '
+                           f'channel="{_xmltv_id(m["vcn"])}">{body}{extra}</programme>\n')
+    out.append("</tv>\n")
+    return "".join(out), teams
+
+
+def set_up_house(tuner_url, guide_path, anchor=None):
+    """A house with no Plex: the fake tuner as a box of its own, its channels
+    named as the guide shows them, and the invented guide as an XMLTV source.
+    Lays the guide out from the top of this hour, so a long-running demo has a
+    fresh one at every reset."""
+    from app import guides
+    from app.guides import index as guide_index
+    from app.guides import keys
     anchor = anchor or int(time.time()) // 3600 * 3600
-    fake_plex.LIVE_AT = anchor
-    (fake_plex.SPORTS_ITEMS, fake_plex.SHOW_ITEMS,
-     fake_plex.MOVIE_ITEMS, fake_plex.TEAM_TAGS) = demo_guide.build(anchor, fake_plex._media)
+    tunerbox.add_typed(tuner_url)
+    tunerbox.sync_channels()
+    with db.tx() as c:
+        for vcn, (_call, title) in demo_guide.CHANNELS.items():
+            c.execute("UPDATE channels SET title = ? WHERE vcn = ?", (title, vcn))
+        guide_index.sync_channel_metadata(c, list(demo_guide.CHANNELS))
+        guide_index.rebuild_channels_fts(c)
+    text, teams = guide_xml(anchor)
+    tmp = guide_path + ".part"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, guide_path)
+    with db.tx() as c:
+        sid = c.execute("INSERT INTO guide_sources (kind, name, settings, enabled, added_at) "
+                        "VALUES ('xmltv', ?, ?, 1, ?)",
+                        (GUIDE_NAME, json.dumps({"location": guide_path, "hours": 24}),
+                         int(time.time()))).lastrowid
+    ok, detail = guides.refresh(sid)
+    if not ok:
+        raise RuntimeError(f"the demo guide would not load: {detail}")
+    # XMLTV has no teams and one picture; the demo's games have both.
+    with db.tx() as c:
+        for key, t in teams.items():
+            c.execute("UPDATE programs SET teams = ? WHERE guid = ?",
+                      (db.js(t), keys.make_xmltv(sid, key)))
+        c.execute("UPDATE programs SET art = thumb WHERE source_id = ? AND art IS NULL", (sid,))
+    guide_index.bump_meta_version()
     return anchor
 
 
@@ -391,28 +482,27 @@ def wipe():
 _reset_lock = threading.Lock()
 
 
-def reset(settings, media_dir, review_user=None, review_password=None):
+def reset(settings, media_dir, tuner_url, review_user=None, review_password=None):
     """The demo as it was on its first day, for its content. `settings` is what
-    the demo sets (the fake servers' addresses and the like). One reset at a
-    time. While it runs the demo answers 503 to everything but /healthz."""
+    the demo sets, `tuner_url` the fake tuner's address. One reset at a time.
+    While it runs the demo answers 503 to everything but /healthz."""
     from app import demo
-    from app import sync as guide_sync
     with _reset_lock:
         demo.RESETTING.set()
         try:
             wipe()
-            anchor = reanchor()
-            # Settings are never emptied, and only what a visitor can set is
-            # dropped: install_id (what the apps know the server by) and the
-            # rest stay as they are. What the demo writes is written again below.
+            # Settings are never emptied, and only what a visitor can set (and
+            # an older demo's Plex) is dropped: install_id (what the apps know
+            # the server by) and the rest stay as they are. What the demo
+            # writes is written again below.
+            drop = VISITOR_SETTINGS + PLEX_SETTINGS
             with db.tx() as c:
-                keep = ",".join("?" * len(VISITOR_SETTINGS))
-                c.execute(f"DELETE FROM settings WHERE key IN ({keep})", VISITOR_SETTINGS)
+                c.execute(f"DELETE FROM settings WHERE key IN ({','.join('?' * len(drop))})",
+                          drop)
             for k, v in settings.items():
                 db.set_setting(k, v)
-            ok, detail = guide_sync.full_sync()
-            if not ok:
-                raise RuntimeError(f"the demo guide would not sync: {detail}")
+            data = os.path.dirname(os.environ["COUCHELEPHANT_DB"])
+            anchor = set_up_house(tuner_url, os.path.join(data, "demo-guide.xml"))
             make_logos()
             ensure_media(media_dir)
             seed_recordings(media_dir)

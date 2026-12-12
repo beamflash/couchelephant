@@ -1,7 +1,7 @@
 # The public demo for the App Store reviewer (docs/demo.md).
 #
 # Not the shipping image: it carries the invented world the Apple tests use
-# (the fake Plex, the fake tuner, the invented guide), and the viewing copies of
+# (the fake tuner, the invented guide), and the viewing copies of
 # the demo's recordings, made here once so a start is quick. Build from the
 # repository root:
 #
@@ -29,8 +29,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
-COPY tests/__init__.py tests/demo_guide.py tests/demo_world.py tests/fake_plex.py \
-     tests/fake_tuner.py ./tests/
+COPY tests/__init__.py tests/demo_guide.py tests/demo_world.py tests/fake_tuner.py ./tests/
 COPY scripts/demo_server.py ./scripts/
 
 USER demo
