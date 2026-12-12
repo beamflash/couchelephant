@@ -1,18 +1,28 @@
 # Changelog
 
-## Unreleased
+## 1.5.78 - 2026-12-12
 
 ### Added
 
 - **A picture over the scrub bar.** While you move along the bar, a small
   window over the cursor shows the picture at that moment and its time, on
-  the Apple TV, iPhone, iPad and the web page. The server makes one small
+  the Apple TV, live TV on the iPhone and iPad, and the web page. The server makes one small
   picture every 10 seconds of each recording and live channel as it comes in,
   at the lowest priority, and keeps them beside the recording (about 4 MB an
   hour of TV), so they go when the recording goes.
 - **The web player has one bar for everything.** A recording now has the
   same row as live TV (play, the bar with its length, volume, captions,
   audio, full screen), so it gets the preview too.
+
+- **A launch intro.** A short teal power-on, the elephant, the signal and
+  the name, with a soft chime, when the app or web page first opens. Any
+  press or click skips it, and Settings turns it off (on the web, under
+  This browser). It follows reduced motion and the iPhone silent switch.
+- **Recordings open from every list.** In the Recordings tab, a finished or
+  recording show opens to play, resume or start over, instead of "That
+  broadcast is no longer in the guide". A long press on any recording, on
+  Home or in Recordings, offers Resume, Start from beginning, Join live,
+  Details and Delete.
 
 ### Fixed
 
