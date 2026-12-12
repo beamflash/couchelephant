@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: CouchElephant</title>
+<meta name="description" content="What the CouchElephant apps, server and website collect, where it goes, and how to have it deleted.">
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/site.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 var(--font)}
+main{max-width:720px;margin:0 auto;padding:32px 16px 64px}
+a{color:var(--accent-ink)}
+h1{text-align:center;margin:0 0 6px;font-size:1.6rem;line-height:1.25}
+.sub{text-align:center;color:var(--dim);font-size:.9em;margin:0 auto 32px;max-width:36em}
+.promo{display:block;width:100%;height:auto;aspect-ratio:16/9;margin:0 0 24px;border-radius:16px;
+  background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow-lg)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;margin:0 0 20px}
+.card h2{margin:0 0 8px;font-size:1.1rem}
+.card p{margin:8px 0}
+.big{display:block;text-align:center;background:var(--accent);color:var(--on-accent);font-weight:700;
+  font-size:1.25rem;padding:16px 20px;border-radius:10px;text-decoration:none;margin:12px 0 8px}
+.big:hover{filter:brightness(1.08)}
+.note{color:var(--dim);font-size:.9rem;margin:4px 0}
+.also{display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0 0;padding:0;list-style:none}
+.also a{color:var(--text)}
+pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;
+  font:.85rem/1.5 var(--mono);margin:8px 0}
+.alt{border-color:var(--accent)}
+footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
+[hidden]{display:none!important}
+.card ul{margin:8px 0;padding-left:20px}
+.card li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="ce-topbar">
+<header class="ce-header">
+  <a class="ce-brand" href="/">
+    <img class="mark" src="/brand/mark.png" alt="">
+    <span class="ce-brand-text">
+      <img class="wordmark darkonly" src="/brand/wordmark.png" alt="CouchElephant">
+      <img class="wordmark lightonly" src="/brand/wordmark-light.png" alt="CouchElephant">
+      <span class="ce-tagline">A CouchElephant never forgets.</span>
+    </span>
+  </a>
+  <div class="ce-right">
+    <a class="ce-source" href="https://github.com/beamflash/couchelephant"><svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg><span>Source</span></a>
+  </div>
+</header>
+<nav class="ce-tabs">
+  <a class="ce-tab" href="/">Home</a>
+  <a class="ce-tab" href="/wiki/">Help</a>
+</nav>
+</div>
+<main id="page">
+<h1>Privacy</h1>
+<p class="sub">Effective December 12, 2026. CouchElephant is made by Beamflash. This page covers the CouchElephant apps for iPhone, iPad, Apple TV and Mac, the CouchElephant server, and this website.</p>
+
+<section class="card">
+  <h2>The short version</h2>
+  <ul>
+    <li>No ads, no tracking, no analytics, and no account with us.</li>
+    <li>Your server runs on your own computer. Your guide, recordings and settings stay there.</li>
+    <li>We only get something when you choose to send it: a problem report, or an email to support.</li>
+  </ul>
+</section>
+
+<section class="card">
+  <h2>The apps</h2>
+  <p>The apps talk to your own CouchElephant server, on your network or at the address you give them. What you watch, your recordings and your guide pass between the app and your server, not through us.</p>
+  <p>The apps keep their settings on the device: the server address, a sign-in key for your server, and your choices. Deleting the app deletes them.</p>
+  <p><b>Problem reports.</b> When you press Report a problem, or say yes after a crash, the app sends a report. It holds your message, the reply email if you type one, the app and system versions, the device model, and recent logs from the app and your server. Before it leaves your device, the report is encrypted so only we can read it. It is stored in Google Cloud (Firestore), which Google runs for us. Nothing is sent unless you send it.</p>
+  <p><b>Purchases.</b> The free trial and the unlock are handled by Apple through the App Store. We do not see your name, card or Apple Account. Apple tells the app only whether it is unlocked.</p>
+</section>
+
+<section class="card">
+  <h2>The server</h2>
+  <p>The server is free, open source software that runs on your computer. It sends nothing to us. It connects only to the services you set it up to use:</p>
+  <ul>
+    <li>Your tuners, your IPTV provider, and Plex if you connect it.</li>
+    <li>Schedules Direct, if you use it for the guide, with the account you give it.</li>
+    <li>Discord, Telegram, Notifiarr or your own webhook, if you set up alerts.</li>
+    <li>ESPN's public schedule, to see when a game runs over time. No information about you is sent.</li>
+    <li>GitHub, to check for a new version. Only your server's internet address is seen.</li>
+  </ul>
+  <p>Problem reports from the server's web pages work the same way as in the apps: only when you send one, and encrypted first.</p>
+</section>
+
+<section class="card">
+  <h2>This website</h2>
+  <p>couchelephant.app has no cookies, analytics or ads. Cloudflare serves it and keeps the usual short-lived server logs. Downloads come from GitHub.</p>
+</section>
+
+<section class="card">
+  <h2>How long we keep things, and how to remove them</h2>
+  <p>We keep problem reports and support emails only as long as we need them to fix the problem. To see or delete what we hold about you, email <a href="mailto:support@beamflash.com">support@beamflash.com</a>. We answer within 30 days.</p>
+  <p>We do not sell or share your information, except with the services named above that store it for us. CouchElephant is not meant for children under 13, and we do not knowingly collect anything from them.</p>
+</section>
+
+<section class="card">
+  <h2>Changes</h2>
+  <p>If this changes, the new version goes on this page with a new date.</p>
+  <p>Questions: <a href="mailto:support@beamflash.com">support@beamflash.com</a></p>
+</section>
+
+<footer>
+  <p>Free and open source (MIT). Plex is optional. CouchElephant is not made by or affiliated with Plex.</p>
+  <p><a href="/privacy">Privacy</a></p>
+</footer>
+</main>
+</body>
+</html>
