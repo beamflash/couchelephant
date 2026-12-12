@@ -173,6 +173,29 @@ def test_a_copy_made_again_starts_its_pictures_again(fake):
     assert _pictures(rec["uid"]) == ["00000.jpg"]
 
 
+def test_a_live_copy_that_ended_and_grows_again_starts_over(fake):
+    """A live channel whose copy closed, taken up again: a new copy that
+    grows. Its pictures must not stay "done" from the closed one."""
+    rec = _row(kind="live", state="recording")
+    _fake_copy(rec["uid"], segments=1, run="closed", closed=True)
+    thumbs.make_some(rec)
+    assert thumbs.index(rec)["done"] is True
+    _fake_copy(rec["uid"], segments=6, run="again")
+    thumbs.make_some(rec)
+    got = thumbs.index(rec)
+    assert got["run"] == "again" and got["done"] is False and got["count"] == 3
+
+
+def test_a_finished_recording_s_pictures_stay_when_its_copy_is_made_again(fake):
+    rec = _row()
+    _fake_copy(rec["uid"], segments=6, run="first", closed=True)
+    thumbs.make_some(rec)
+    before = os.path.getmtime(thumbs.picture_path(rec["uid"], 1))
+    _fake_copy(rec["uid"], segments=6, run="second", closed=True)
+    assert thumbs.make_some(rec) == 0
+    assert os.path.getmtime(thumbs.picture_path(rec["uid"], 1)) == before
+
+
 def test_a_picture_that_cannot_be_made_is_tried_twice_then_left(fake, monkeypatch):
     rec = _row()
     _fake_copy(rec["uid"], segments=3, closed=True)

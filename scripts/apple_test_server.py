@@ -651,7 +651,8 @@ def main():
         uid = "10ad" * 8
         vdir = recorder.view_dir(uid)
         if ondemand:
-            plex_file = os.path.join(SCRATCH, "long.ts")
+            # One file per length: a later seed may ask for a longer one.
+            plex_file = os.path.join(SCRATCH, f"long-{seconds}.ts")
             from app import ondemand
             ondemand.forget(uid)
             shutil.rmtree(recorder.rec_dir(uid), ignore_errors=True)

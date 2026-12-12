@@ -159,15 +159,18 @@ def _drop(path: str) -> None:
 
 # ---------- one recording ----------
 
-def _start(rec, run: str) -> dict | None:
+def _start(rec, run: str, complete: bool) -> dict | None:
     """The folder and its state, made fresh when the copy started again
-    (its times may have moved). None when the recording's folder is gone:
-    it is never made again for a recording removed a moment ago."""
+    (its times may have moved). Pictures of a finished recording are kept
+    when its copy is only being made again; a copy that is growing again
+    (a live channel taken up after it ended) starts them over. None when
+    the recording's folder is gone: it is never made again for a recording
+    removed a moment ago."""
     uid = rec["uid"]
     if not os.path.isdir(recorder.rec_dir(uid)):
         return None
     state = _read_state(uid)
-    if state.get("run") != run and not state.get("done"):
+    if state.get("run") != run and not (state.get("done") and complete):
         shutil.rmtree(thumbs_dir(uid), ignore_errors=True)
         state = {"run": run, "count": 0, "done": False, "failed": {}}
     try:
@@ -201,7 +204,7 @@ def make_some(rec, limit: int = BATCH, stop=lambda: False) -> int:
         run = _read_state(uid).get("run") or "file"
         complete = True
         v0 = ondemand.start_offset(rec, src)
-    state = _start(rec, run)
+    state = _start(rec, run, complete)
     if state is None:
         return 0
     # A picture is made once its moment is in the copy.
