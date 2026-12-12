@@ -30,11 +30,14 @@ curl -fsSL https://couchelephant.app/install.sh | sudo sh
 
 ```bash
 docker run -d --name couchelephant --restart unless-stopped \
-  -p 8710:8710 \
+  --network host \
   -v /opt/couchelephant/data:/data \
   -e TZ=UTC \
   ghcr.io/beamflash/couchelephant:latest
 ```
+
+Host networking lets the apps find the server by themselves, and lets the
+server find HDHomeRun tuners. The web page is on port 8710.
 
 The image is built for `linux/amd64` and `linux/arm64`, so the same tag works
 on an ordinary server and on a Pi. Pin a version if you would rather choose
@@ -47,11 +50,13 @@ shares that count.
 
 There is a `docker-compose.yml` in the repository that does the same thing.
 
-**Letting the apps find it.** On Docker's default bridge network the container
-cannot announce itself on your home network, so the apps will not list it; it
-says so once in its log. Either type its address in the app, or run it with
-host networking (`--network host` in place of `-p 8710:8710`), and the apps
-list it by name.
+**Bridge network instead.** If you cannot use host networking, use
+`-p 8710:8710` in place of `--network host`. On Docker's bridge network the
+container cannot announce itself on your home network, so the apps will not
+list it; it says so once in its log. Add `-e COUCHELEPHANT_ADDRESS=192.168.1.20`
+(this machine's address) so the Welcome page and the QR code show the right
+address, and type that address in the app. See
+[Can't find the server?](https://couchelephant.app/wiki/cant-find-the-server/).
 
 ### On Unraid
 
@@ -139,7 +144,7 @@ In a Plex house that moves recordings into Plex:
 
 ```bash
 docker run -d --name couchelephant --restart unless-stopped \
-  -p 8710:8710 \
+  --network host \
   -v /opt/couchelephant/data:/data \
   -v /opt/couchelephant/recordings:/recordings \
   -v /path/to/your/plex/media:/library \

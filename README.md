@@ -298,7 +298,7 @@ The second way is Docker.
 
 ```bash
 docker run -d --name couchelephant --restart unless-stopped \
-  -p 8710:8710 \
+  --network host \
   -v /opt/couchelephant/data:/data \
   -e TZ=UTC \
   ghcr.io/beamflash/couchelephant:latest
@@ -322,8 +322,11 @@ Open `http://your-host:8710`. The Welcome page asks whether you use Plex.
   address has to work from inside the container, so `127.0.0.1` only works if
   Plex runs in it too.
 
-For Docker with no Plex, add `--network host` so it can find your tuners, and
-mount a folder for recordings (see [docs/INSTALL.md](docs/INSTALL.md)).
+Host networking lets the apps and the server find each other, and lets the
+server find your tuners. If you must use Docker's bridge network, use
+`-p 8710:8710` instead, set `COUCHELEPHANT_ADDRESS` to this machine's address,
+and type that address in the app. With no Plex, mount a folder for recordings
+too (see [docs/INSTALL.md](docs/INSTALL.md)).
 
 **In a Plex house, preview mode is on for a new install.** Rules work out
 which airing they would choose and show it, but nothing is written to your

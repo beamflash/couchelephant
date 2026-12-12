@@ -10,11 +10,14 @@ services:
     image: ghcr.io/beamflash/couchelephant:latest
     container_name: couchelephant
     restart: unless-stopped
-    # The apps find the server by itself only with host networking. Remove
-    # "ports" and uncomment the next line to allow it.
-    # network_mode: host
-    ports:
-      - "8710:8710"
+    # Host networking lets the apps find the server by themselves, and lets
+    # the server find HDHomeRun tuners. The web page is on port 8710.
+    network_mode: host
+    # Bridge network instead: remove network_mode and uncomment "ports". On
+    # bridge the apps cannot find the server by themselves, so set
+    # COUCHELEPHANT_ADDRESS below and type that address in the app.
+    # ports:
+    #   - "8710:8710"
     volumes:
       # The database, your channel artwork, and any snapshots you schedule.
       - ./data:/data
@@ -25,6 +28,9 @@ services:
       # The container's clock. Guide times are stored as UTC and shown in the
       # timezone you pick in Settings, so this only affects the log.
       - TZ=UTC
+      # Bridge network only: this machine's address on your home network, so
+      # the QR code and the Welcome page show the address the apps should type.
+      # - COUCHELEPHANT_ADDRESS=192.168.1.20
       # Plex houses that move recordings into Plex: run as the user Plex runs
       # as, so CouchElephant can write the folders Plex makes in your library. On Unraid that is usually 99 and 100.
       # Leave both out to run as root, as before.
