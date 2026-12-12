@@ -60,3 +60,29 @@ def test_with_no_address_settings_says_so_where_the_qr_would_be(page, monkeypatc
     sec = page.locator('section[data-tab="televisions"]')
     sec.get_by_text("no home network address the apps can use").wait_for(timeout=15000)
     assert not page.locator("#connectqr").is_visible()
+
+
+def test_settings_televisions_shows_the_address_to_type(page, monkeypatch):
+    _home_address(monkeypatch)
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="accounts"]')
+    page.click('#settabs .tab[data-tab="televisions"]')
+    addr = page.locator("#appaddress")
+    assert addr.is_visible()
+    assert "192.168.1.20:8710" in addr.inner_text()
+    # What a person types: no http:// in front.
+    assert "http://" not in addr.inner_text()
+
+
+def test_the_welcome_page_shows_the_address_to_type_with_or_without_plex(page, monkeypatch):
+    _home_address(monkeypatch)
+    from app import db
+    db.set_setting("plex_url", "")
+    db.set_setting("plex_token", "")
+    page.goto("/")
+    page.wait_for_selector("#wsignin")
+    assert page.locator("#wapps").is_visible()
+    assert page.locator("#wappaddr").inner_text() == "192.168.1.20:8710"
+    page.click("#wpick-none")
+    assert page.locator("#wapps").is_visible()

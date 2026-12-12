@@ -269,7 +269,7 @@ the disk, can.
 
 **Deleting.** CouchElephant deletes a recording only when a person asks it
 to, from a television whose own **Allow delete** setting is on (Settings,
-Recording, Televisions), or from the web app as an administrator. Before the
+Televisions and sign-in), or from the web app as an administrator. Before the
 move to Plex that removes CouchElephant's files. After it, Plex is asked to
 delete its library entry and the file is removed from the library folder. If
 Plex does not answer, nothing is deleted.

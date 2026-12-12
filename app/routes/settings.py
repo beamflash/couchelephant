@@ -41,7 +41,7 @@ from ..guides import index as guide_index
 from ..guides import linking, plex_set_up, sd, sd_client, xmltv
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
-from .tv import device_for
+from .tv import app_address, device_for
 
 router = APIRouter()
 log = logging.getLogger("couchelephant.settings")
@@ -88,14 +88,16 @@ def _settings_ctx(tested: str, autherror: str, notified: str) -> dict:
 @router.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, tested: str = "", autherror: str = "",
                   notified: str = ""):
-    return page(request, "settings.html", **_settings_ctx(tested, autherror, notified))
+    return page(request, "settings.html", app_address=app_address(request),
+                **_settings_ctx(tested, autherror, notified))
 
 
 @router.get("/partial/settings", response_class=HTMLResponse)
 def settings_partial(request: Request, tested: str = "", autherror: str = "",
                      notified: str = ""):
     """The settings window on its own, for the overlay the gear opens."""
-    return page(request, "_settings.html", **_settings_ctx(tested, autherror, notified))
+    return page(request, "_settings.html", app_address=app_address(request),
+                **_settings_ctx(tested, autherror, notified))
 
 
 # What each setting may hold. The web forms and the television apps both save

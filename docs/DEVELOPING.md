@@ -210,6 +210,24 @@ remade whenever the interface changes.
 The first set was photographed from a live install. They were stale inside a
 day and nobody could remake them, which is the whole argument for this.
 
+### Remaking the Quick Start pictures in the wiki
+
+The wiki's Quick Start pages use pictures from a brand new install. With the
+wiki cloned next to this repository (`../ce-wiki-pages`):
+
+```bash
+./scripts/test.sh --quickstart && ./scripts/quickstart_apple_shots.sh
+```
+
+The first writes the web pictures (`qs-server-*`, `qs-apps-approve-*`,
+`qs-alerts-*`) from `scripts/quickstart_shots.py`: a fresh database, a fake
+tuner box, playlist, Plex, Discord and Telegram, and invented addresses. The
+second runs the `OnboardingTests` and `OnboardingTVTests` classes in the
+funtimes VM against the Apple test server and copies their `qs-tv-*`,
+`qs-iphone-*` and `qs-ipad-*` attachments. It takes the VM's Xcode lock and
+waits while another job holds it. Pass another folder to either with
+`QS_OUT=...` or as the Apple script's first argument.
+
 ### Running it without Docker
 
 ```bash

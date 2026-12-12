@@ -653,7 +653,23 @@ window.wireSettings = function (root) {
     show();
   })();
 
-  root.querySelectorAll('form.setform').forEach(function (f) {
+  // The alerts list is drawn by the server: a saved destination, a test's
+  // answer and a found chat all come back on the page the save redirects to.
+  // Put that section in place of this one, so you see what happened.
+  function freshAlerts(html) {
+    var sel = 'section[data-sec="notify"][data-tab="dests"]';
+    var fresh = new DOMParser().parseFromString(html, 'text/html').querySelector(sel);
+    var old = root.querySelector(sel);
+    if (!fresh || !old) return;
+    fresh = document.importNode(fresh, true);
+    fresh.hidden = old.hidden;
+    old.replaceWith(fresh);
+    secs[secs.indexOf(old)] = fresh;
+    fresh.querySelectorAll('form.setform').forEach(wireForm);
+  }
+
+  root.querySelectorAll('form.setform').forEach(wireForm);
+  function wireForm(f) {
     f.addEventListener('submit', function (e) {
       e.preventDefault();
       if (f.dataset.verdict) { runCheck(f); return; }
@@ -666,6 +682,9 @@ window.wireSettings = function (root) {
       if (btn) { btn.disabled = true; btn.textContent = 'Working...'; }
       fetch(f.action, {method: 'POST', body: new URLSearchParams(new FormData(f))})
         .then(function (r) {
+          if (r.ok && f.action.indexOf('/settings/notify/') !== -1) {
+            return r.text().then(freshAlerts);
+          }
           if (tell) {
             tell.className = 'saved on' + (r.ok ? '' : ' bad');
             tell.textContent = r.ok ? 'Saved' : 'Failed';
@@ -681,7 +700,7 @@ window.wireSettings = function (root) {
           if (btn) { btn.disabled = false; btn.textContent = old; }
         });
     });
-  });
+  }
 
   // ---- Use away from home -------------------------------------------
   //

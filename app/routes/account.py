@@ -10,6 +10,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from .. import auth, db, exposure, folders, guides, language, ratelimit, recorder, tunerbox
 from ._shared import ZONES, current_user, house_configured, page, setup_done
 from .settings import _may_change, _save_and_sync, _test_plex, _writable
+from .tv import app_address
 
 router = APIRouter()
 log = logging.getLogger("couchelephant")
@@ -24,7 +25,7 @@ def welcome(request: Request):
     if _configured() or setup_done():
         return RedirectResponse("/", status_code=303)
     return page(request, "welcome.html", zones=ZONES, nav="",
-                languages=language.LANGUAGES)
+                languages=language.LANGUAGES, app_address=app_address(request))
 
 
 @router.post("/welcome")

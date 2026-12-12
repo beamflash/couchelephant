@@ -270,6 +270,15 @@ def lan_url(request: Request):
     return f"{scheme}://{host}" + (f":{port}" if port else "")
 
 
+def app_address(request: Request):
+    """What a person types in the app: "192.168.1.20:8710", or the whole
+    https:// address when away is on. None when there is no usable address."""
+    url = lan_url(request)
+    if url is None:
+        return None
+    return url[len("http://"):] if url.startswith("http://") else url
+
+
 NO_ADDRESS = ("This server has no home network address the apps can use. "
               "Type its address in the app instead.")
 
@@ -2171,7 +2180,7 @@ def tv_recording_delete(request: Request, rec_id: int, in_plex: str = Form("")):
     if not _may_delete(request):
         return JSONResponse({"ok": False, "error":
                              "This television is not allowed to delete. Turn it on "
-                             "under Settings, Recording, Televisions."}, status_code=403)
+                             "under Settings, Televisions and sign-in."}, status_code=403)
     rec = recorder.get(rec_id)
     if not rec or rec["kind"] != "recording":
         return JSONResponse({"ok": False, "error": "That recording is gone."},

@@ -71,10 +71,12 @@
   </div>
   <div class="field">
     <label>Send these faults</label>
+    {# A new destination starts with every fault ticked: one saved with none
+       would pass its test and then never say anything. #}
     {% for code, label in faults %}
       <label class="tiny" style="display:block;font-weight:400">
         <input type="checkbox" name="events" value="{{ code }}"
-               {{ 'checked' if d and code in d.event_list }}> {{ label }}</label>
+               {{ 'checked' if (code in d.event_list if d else true) }}> {{ label }}</label>
     {% endfor %}
   </div>
   <div class="field">
@@ -851,6 +853,8 @@
                onerror="this.style.display='none';this.nextElementSibling.textContent=this.dataset.fail"
                data-fail="This server has no home network address the apps can use. Type its address in the app instead.">
           <span class="help">Scan with your iPhone or iPad camera</span>
+          {% if app_address %}<p id="appaddress">Or type this address in the app:
+            <b><code>{{ app_address }}</code></b></p>{% endif %}
         </div>
         <form method="post" action="/settings/announce" class="setform">
           <div class="field" data-find="announce find server apps home network discovery">

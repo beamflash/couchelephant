@@ -206,9 +206,10 @@ def _add_webhook(page, name, url):
     form.locator('input[name="name"]').fill(name)
     form.locator('input[name="webhook"]').fill(url)
     form.locator('input[name="events"][value="epg_stale"]').check()
-    form.locator("button.primary").click()
-    # The window saves in place; reload to see what the server kept.
-    page.wait_for_selector(".saved.on")
+    # The alerts section redraws itself from the answer; reload anyway to see
+    # what the server kept.
+    with page.expect_response(lambda r: "/settings/notify/save" in r.url):
+        form.locator("button.primary").click()
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="notify"]')

@@ -181,12 +181,12 @@ not in this repository; they come from Apple's TestFlight for now.
 The first run lists every CouchElephant on your home network by name; pick
 yours. If none shows after a few seconds, or the app was not allowed to look
 for devices on your network, type the address instead. You can also scan the
-QR code under **Settings, Recording, Televisions** with an iPhone or iPad
+QR code under **Settings, Televisions and sign-in** with an iPhone or iPad
 camera. The server announces itself unless you turn off **Let the apps find
 this server on the home network** in that same place. If the server's address
 changes later, a paired app finds it again by itself. With sign-in on the
 app shows a six-letter code, and you type that code under **Settings,
-Recording, Televisions** to let that device in. A phone is listed there too,
+Televisions and sign-in** to let that device in. A phone is listed there too,
 with the same per-device settings as a television.
 
 The **Home** tab in the web app shows the same three lists and plays in a

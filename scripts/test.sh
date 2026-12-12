@@ -19,6 +19,8 @@ scripts/test.sh [options] [pytest args...]
   --ui        only the browser suite
   --shots     remake docs/images/*.png from the demo guide, then stop
   --video     record the web clips for the site's promo video, then stop
+  --quickstart  remake the wiki Quick Start web pictures into $QS_OUT
+              (default ../ce-wiki-pages/images), then stop
   --build     rebuild the test image first
   -h, --help  this
 
@@ -34,6 +36,7 @@ for a in "$@"; do
     --unit)    WHAT=unit ;;
     --shots)   WHAT=shots ;;
     --video)   WHAT=video ;;
+    --quickstart) WHAT=quickstart ;;
     --ui)      WHAT=ui ;;
     --build)   BUILD=1 ;;
     -h|--help) usage; exit 0 ;;
@@ -84,6 +87,20 @@ if [ "$WHAT" = shots ]; then
       bash -c 'ln -sfn /out /work/docs-images && mkdir -p /work/docs && \
                rm -rf /work/docs/images && ln -sfn /out /work/docs/images && \
                python3 scripts/screenshots.py'
+  exit $?
+fi
+
+if [ "$WHAT" = quickstart ]; then
+  # Writes only to the folder named by QS_OUT: the wiki clone's images.
+  OUTDIR="${QS_OUT:-../ce-wiki-pages/images}"
+  mkdir -p "$OUTDIR"
+  OUTDIR=$(cd "$OUTDIR" && pwd)
+  docker run --rm --name "ce-quickstart-$$" \
+    -v "$PWD:/src:ro" "${LISTMOUNT[@]}" -v "$OUTDIR:/out" -w /work \
+    --tmpfs /work:exec,size=2g --ipc=host \
+    -e HOME=/work/home -e PYTHONPATH=/work -e QS_OUT=/out \
+    "$IMAGE" bash -c "$BOOT" -- \
+      bash -c "python3 scripts/quickstart_shots.py; rc=\$?; chown -R $(id -u):$(id -g) /out; exit \$rc"
   exit $?
 fi
 

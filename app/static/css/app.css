@@ -894,6 +894,9 @@ body.signin .pt-nav{display:none}
 .signin-card .sub{text-align:center}
 .signin-card .field{max-width:none}
 .signin-card button.primary{width:100%;padding:10px}
+/* Welcome's Plex or No Plex: two halves of one choice, side by side. */
+#wchoose{flex-wrap:nowrap}
+#wchoose button{flex:1;width:auto;padding:10px}
 
 /* ---- settings window ----
    Sections down the left, sub-tabs across the top of each, content scrolling

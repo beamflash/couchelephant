@@ -1258,6 +1258,31 @@ def main():
             ).fetchone()
         return {"ok": True, "id": row["id"]}
 
+    # Test only: sign-in on and off, and a person letting the newest waiting
+    # device in, for the pairing tests and the Quick Start pictures. Answered
+    # before the sign-in gate, which would otherwise refuse them once it is on.
+    @web.app.middleware("http")
+    async def _pairing_controls(request, call_next):
+        from fastapi.responses import JSONResponse
+        path = request.url.path
+        if path == "/test/signin":
+            on = request.query_params.get("on") == "1"
+            db.set_setting("auth_mode", "local" if on else "none")
+            if not on:
+                with db.tx() as c:
+                    c.execute("DELETE FROM tv_devices WHERE approved_at IS NULL")
+            return JSONResponse({"ok": True, "on": on})
+        if path == "/test/approve-newest":
+            row = db.one("SELECT id, code FROM tv_devices WHERE approved_at IS NULL "
+                         "AND code IS NOT NULL ORDER BY created_at DESC LIMIT 1")
+            if not row:
+                return JSONResponse({"ok": False, "error": "nobody is waiting"}, status_code=404)
+            with db.tx() as c:
+                c.execute("UPDATE tv_devices SET approved_at = ? WHERE id = ?",
+                          (int(time.time()), row["id"]))
+            return JSONResponse({"ok": True, "code": row["code"]})
+        return await call_next(request)
+
     threading.Thread(target=demo_world.ticking, daemon=True).start()
     if TEST_MODE1 and not NO_PLEX:
         _setup_mode1_routes(plex_url)

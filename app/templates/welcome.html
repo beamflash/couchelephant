@@ -87,7 +87,7 @@
       <tr>
         <td class="dim">Sign-in</td>
         <td>Nobody is asked to sign in. That suits a box on your own network. Under
-          <b>Settings, Accounts</b> you can switch to accounts kept here, or hand the
+          <b>Settings, Televisions and sign-in</b> you can switch to accounts kept here, or hand the
           question to <b>Cloudflare Access</b>, before this is reachable from anywhere
           else.</td>
       </tr>
@@ -184,6 +184,15 @@
         <button type="button" id="nskip3">Skip and finish</button></div>
     </div>
   </div>
+
+  {% if app_address %}
+  <div class="setblock" id="wapps">
+    <h3>The apps</h3>
+    <p class="dim" style="margin:0">The iPhone, iPad and Apple TV apps list this server
+      by name. If an app does not list it, type this address in the app:
+      <b><code id="wappaddr">{{ app_address }}</code></b></p>
+  </div>
+  {% endif %}
 </div>
 
 <script>
