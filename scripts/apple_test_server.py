@@ -1145,13 +1145,19 @@ def main():
         # Recording, not just booked: the row turns "recording" a tick after
         # the tuner's first bytes, and a live tune joins only then.
         end = time.time() + 10
+        state = None
         while time.time() < end:
             recorder.tick()
             row = recorder.get(rec_id)
-            if row is not None and row["state"] == "recording":
-                break
+            state = row["state"] if row is not None else None
+            if state == "recording":
+                return {"ok": True, "id": str(rec_id)}
             time.sleep(0.1)
-        return {"ok": True, "id": str(rec_id)}
+        # Never got there: fail loudly, not a quiet "ok" the test trips over later.
+        from starlette.responses import JSONResponse
+        return JSONResponse({"ok": False, "id": str(rec_id),
+                             "error": f"recording {rec_id} is {state}, not recording, after 10 s"},
+                            status_code=500)
 
     @web.app.post("/test/end")
     def _end(id: int, why: str = ""):
