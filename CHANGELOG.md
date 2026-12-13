@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.5.81 - 2026-12-13
+
+### Fixed
+
+- **Live TV stopping during hourly guide syncs.** `sync_guide()` previously held
+  one SQLite write transaction open across Plex HTTP section fetches, tens of
+  thousands of upserts, FTS5 rebuilds, and `ANALYZE`, causing live viewer
+  keepalives to time out with `database is locked` so the idle reaper ended
+  active channels. Guide syncs now fetch all sections before opening a write
+  transaction, commit upserts in 500-program batches, and run search index
+  rebuilds and `ANALYZE` in separate short transactions (for Plex, XMLTV, and
+  Schedules Direct). `sync_recordings()` and `detect_languages()` also finish
+  network and CPU work before opening a write transaction.
+- **Live keepalive, cleanup, and device auth resilience.** Live viewer
+  heartbeats are now tracked in memory if SQLite is briefly busy so an active
+  stream is never reaped as idle, `_end_live()` and `cancel()` delete the
+  database row before stopping capture or removing files so a failed delete
+  cannot leave an auto-restarting session, and paired device auth tolerates a
+  deferred `last_seen` update during transient database locks.
+
 ## 1.5.80 - 2026-12-13
 
 ### Fixed

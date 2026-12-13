@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import socket
+import sqlite3
 import time
 import urllib.parse
 import zoneinfo
@@ -85,9 +86,16 @@ def device_for(request: Request):
     row = db.one("SELECT * FROM tv_devices WHERE key_hash = ? AND approved_at IS NOT NULL",
                  (_hash(header[7:].strip()),))
     if row and (row["last_seen"] or 0) < int(time.time()) - 300:
-        with db.tx() as c:
-            c.execute("UPDATE tv_devices SET last_seen = ? WHERE id = ?",
-                      (int(time.time()), row["id"]))
+        try:
+            with db.tx() as c:
+                c.execute("UPDATE tv_devices SET last_seen = ? WHERE id = ?",
+                          (int(time.time()), row["id"]))
+        except sqlite3.OperationalError as e:
+            msg = str(e).lower()
+            if "locked" in msg or "busy" in msg:
+                log.warning("device last_seen deferred: %s", e)
+            else:
+                raise
     return row
 
 

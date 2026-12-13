@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import threading
 import time
@@ -1839,6 +1840,8 @@ def cancel(rec_id: int) -> None:
     if not rec:
         return
     with _lock:
+        with db.tx() as c:
+            c.execute("DELETE FROM recordings WHERE id = ?", (rec_id,))
         job = _jobs.pop(rec_id, None)
         if job and rec["kind"] == "recording":
             live_job = _live_follower_for(job)
@@ -1851,8 +1854,6 @@ def cancel(rec_id: int) -> None:
     from . import library
     library.remove_file(rec)        # a filed recording's file is not in rec_dir
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
-    with db.tx() as c:
-        c.execute("DELETE FROM recordings WHERE id = ?", (rec_id,))
 
 
 def cancel_if_waiting(rec_id: int) -> bool:
@@ -2030,14 +2031,22 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
 # was closed or put away, and its tuner goes back after LIVE_IDLE_SECONDS.
 # A player that never says (an older app) is held as if paused.
 _live_paused: dict[int, bool] = {}
+# Most recent in-memory keepalive per recording when a SQLite lock defers the write.
+_live_seen: dict[int, int] = {}
+
+
+def _last_watched(rec) -> int:
+    return max(rec["watched_at"] or 0, _live_seen.get(rec["id"], 0))
 
 
 def watching(rec_id: int, position: float | None = None,
              paused: bool | None = None) -> None:
-    """A player says it is on this recording, and where."""
+    """A player says it is on this channel or recording, and where."""
+    now = int(time.time())
     if paused is not None:
         _live_paused[rec_id] = paused
-    cols = {"watched_at": int(time.time())}
+    _live_seen[rec_id] = now
+    cols = {"watched_at": now}
     if position is not None:
         cols["position"] = max(0.0, float(position))
         rec = get(rec_id)
@@ -2045,12 +2054,21 @@ def watching(rec_id: int, position: float | None = None,
             length = (rec["stops_at"] or 0) - (rec["starts_at"] or 0)
             # The last couple of minutes is credits; a player may stop before the end.
             if length > 0 and position >= max(length * 0.95, length - 120):
-                cols["watched_through_at"] = cols["watched_at"]
-    _set(rec_id, **cols)
+                cols["watched_through_at"] = now
+    try:
+        _set(rec_id, **cols)
+    except sqlite3.OperationalError as e:
+        msg = str(e).lower()
+        if position is None and ("locked" in msg or "busy" in msg):
+            log.warning("live %s keepalive deferred: %s", rec_id, e)
+            return
+        raise
+    _live_seen.pop(rec_id, None)
 
 
 def watched_recently(rec, within: int = 180) -> bool:
-    return bool(rec["watched_at"]) and rec["watched_at"] > int(time.time()) - within
+    last = _last_watched(rec)
+    return bool(last) and last > int(time.time()) - within
 
 
 # ---------- the loop ----------
@@ -2079,7 +2097,7 @@ def tidy_keep(now: int | None = None) -> list[int]:
         # filed in the library yet, so it is not ours to delete.
         if not library.off_by_config(rec) and not library._filed(rec):
             continue
-        if (rec["watched_at"] or 0) > now - IN_USE_SECONDS or ondemand.running(rec["uid"]):
+        if _last_watched(rec) > now - IN_USE_SECONDS or ondemand.running(rec["uid"]):
             continue
         try:
             handover.delete(rec)
@@ -2388,11 +2406,11 @@ def _close_idle_live(now):
         if rec["id"] in _kept:
             continue                # its followers keep it; it ends with them
         idle = held if _live_paused.get(rec["id"], True) else LIVE_IDLE_SECONDS
-        last = rec["watched_at"] or 0
+        last = _last_watched(rec)
         if rec["state"] == "failed":
             # Its player read the words and left; a late start that landed
             # after the player went has no one to close it.
-            idle, last = FAILED_LIVE_SECONDS, max(last, rec["ended_at"] or 0)
+            idle, last = FAILED_LIVE_SECONDS, max(rec["watched_at"] or 0, rec["ended_at"] or 0)
         if last < now - idle:
             _end_live(rec, WHY_IDLE)
 
@@ -2419,6 +2437,8 @@ def reclaim_silent_hold(vcn: str) -> bool:
                             "AND live_source IS NULL AND state IN ('scheduled', 'recording') "
                             "AND COALESCE(watched_at, 0) < ? ORDER BY watched_at", (quiet,)):
             if rec["id"] in _kept or str(rec["tuner_box"] or "") not in boxes:
+                continue
+            if _live_seen.get(rec["id"], 0) >= quiet:
                 continue
             log.info("live %s on %s: paused and quiet, its tuner goes to %s",
                      rec["id"], rec["channel_vcn"], vcn)
@@ -2533,6 +2553,9 @@ def _followers(rec_id: int) -> list:
                     (rec_id,))
 
 
+_ending: set[int] = set()
+
+
 def _end_live(rec, why: str | None = None, force: bool = False):
     """A live session leaves nothing behind: no row, no files. `why` is kept
     for its player when the server ended it.
@@ -2550,25 +2573,31 @@ def _end_live(rec, why: str | None = None, force: bool = False):
             job.converter = None
         shutil.rmtree(view_dir(rec["uid"]), ignore_errors=True)
         _live_paused.pop(rec["id"], None)
+        _live_seen.pop(rec["id"], None)
         _kept.add(rec["id"])
         if why:
             _ended_why[rec["id"]] = (why, now)
         return
-    _kept.discard(rec["id"])         # first, so its followers do not end it again
+    _ending.add(rec["id"])
+    try:
+        for f in followers:
+            _end_live(f, why, force=True)
+        with db.tx() as c:
+            c.execute("DELETE FROM recordings WHERE id = ?", (rec["id"],))
+    finally:
+        _ending.discard(rec["id"])
+    _kept.discard(rec["id"])
     _joined.discard(rec["id"])
-    for f in followers:
-        _end_live(f, why, force=True)
     _live_paused.pop(rec["id"], None)
+    _live_seen.pop(rec["id"], None)
     if why:
         _ended_why[rec["id"]] = (why, now)
     job = _jobs.pop(rec["id"], None)
     if job:
         job.stop()
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
-    with db.tx() as c:
-        c.execute("DELETE FROM recordings WHERE id = ?", (rec["id"],))
     source = rec["live_source"]
-    if source in _kept and not _followers(source):
+    if source in _kept and source not in _ending and not _followers(source):
         held = get(source)
         if held:
             _end_live(held, why, force=True)
@@ -2683,6 +2712,9 @@ def shutdown() -> None:
         _jobs.clear()
         _kept.clear()
         _joined.clear()
+        _live_paused.clear()
+        _live_seen.clear()
+        _ending.clear()
         _start_rows.clear()
         _start_canceled.clear()
         _refused_live.clear()

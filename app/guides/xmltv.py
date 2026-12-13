@@ -303,10 +303,12 @@ def _parse(stream, source_id, offset_hours, now, rebuild_index: bool = True):
             (source_id, stamp)).fetchone()[0]
         if rebuild_index:
             guide_index.rebuild_channel_genres(c, now=now)
-            guide_index.rebuild_programs_fts(c)
-            if counts["programs"] > 500 or counts["airings"] > 500:
-                c.execute("ANALYZE")
     if rebuild_index:
+        with db.tx() as c:
+            guide_index.rebuild_programs_fts(c)
+        if counts["programs"] > 500 or counts["airings"] > 500:
+            with db.tx() as c:
+                c.execute("ANALYZE")
         guide_index.bump_meta_version()
     return counts, stamp
 
@@ -350,15 +352,18 @@ def tidy(source_id: int, stamp: int | None = None, now: int | None = None) -> di
             "DELETE FROM programs WHERE source_id = ? AND guid NOT IN "
             "(SELECT program_guid FROM airings)", (source_id,)).rowcount
         guide_index.rebuild_channel_genres(c, now=now)
-        guide_index.rebuild_programs_fts(c)
-        if (
+        need_analyze = (
             a > 500
             or p > 500
             or c.execute(
                 "SELECT COUNT(*) FROM programs WHERE source_id = ?", (source_id,)
             ).fetchone()[0]
             > 500
-        ):
+        )
+    with db.tx() as c:
+        guide_index.rebuild_programs_fts(c)
+    if need_analyze:
+        with db.tx() as c:
             c.execute("ANALYZE")
     guide_index.bump_meta_version()
     return {"airings": a, "programs": p}

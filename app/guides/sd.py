@@ -565,10 +565,12 @@ class SdSource(Source):
                           (sid, st, day, newmd5[(st, day)], vcns[st]))
             if rebuild_index:
                 guide_index.rebuild_channel_genres(c, now=now)
-                guide_index.rebuild_programs_fts(c)
-                if len(progs) > 500 or len(airs) > 500:
-                    c.execute("ANALYZE")
         if rebuild_index:
+            with db.tx() as c:
+                guide_index.rebuild_programs_fts(c)
+            if len(progs) > 500 or len(airs) > 500:
+                with db.tx() as c:
+                    c.execute("ANALYZE")
             guide_index.bump_meta_version()
         return sorted({a[1][3:] for a in airs})
 
@@ -593,8 +595,14 @@ class SdSource(Source):
             c.execute("DELETE FROM sd_programs WHERE 'sd:' || program_id NOT IN "
                       "(SELECT guid FROM programs)")
             guide_index.rebuild_channel_genres(c, now=now)
+            need_analyze = (
+                c.execute("SELECT COUNT(*) FROM programs WHERE source_id = ?", (sid,)).fetchone()[0]
+                > 500
+            )
+        with db.tx() as c:
             guide_index.rebuild_programs_fts(c)
-            if c.execute("SELECT COUNT(*) FROM programs WHERE source_id = ?", (sid,)).fetchone()[0] > 500:
+        if need_analyze:
+            with db.tx() as c:
                 c.execute("ANALYZE")
         guide_index.bump_meta_version()
         for g in gone:

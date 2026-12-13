@@ -59,7 +59,13 @@ def _int_or_none(v):
         return None
 
 
-def _upsert_program(c, m, section, now):
+_UNSET = object()
+GUIDE_BATCH = 500
+
+
+def _upsert_program(c, m, section, now, source_id=_UNSET):
+    if source_id is _UNSET:
+        source_id = _plex_source_id(c)
     teams = [{"id": t.get("id"), "name": t.get("tag")} for t in (m.get("Team") or [])]
     genres = [g.get("tag") for g in (m.get("Genre") or [])]
     mask = guide_index.normalize_genre_mask(genres, section or "", m.get("type") or "")
@@ -99,7 +105,7 @@ def _upsert_program(c, m, section, now):
          m.get("thumb") or m.get("grandparentThumb"), m.get("art"),
          m.get("originallyAvailableAt"), m.get("year"), m.get("contentRating"),
          _int_or_none(m.get("duration")), _int_or_none(m.get("parentIndex")),
-         _int_or_none(m.get("index")), mask, now, _plex_source_id(c)),
+         _int_or_none(m.get("index")), mask, now, source_id),
     )
     return mask
 
@@ -199,16 +205,23 @@ def sync_guide(plex: Plex, provider: str, shows, sports, movies=None) -> dict[st
     # bug this module spends the rest of its length defending against.
     seen = set()
     channels_seen = set()
-    with db.tx() as c:
+    fetched = [
+        (label, list(plex.section_all(provider, section, type=itype) or []))
         for section, label, itype in ((shows, "shows", 4), (sports, "sports", 4),
-                                      (movies, "movies", 1)):
-            if not section:
-                continue
-            for m in plex.section_all(provider, section, type=itype):
-                mask = _upsert_program(c, m, label, now)
+                                      (movies, "movies", 1))
+        if section
+    ]
+    source_id = _plex_source_id(db.connect())
+    items = [(label, m) for label, section_items in fetched for m in section_items]
+    for i in range(0, len(items), GUIDE_BATCH):
+        batch = items[i:i + GUIDE_BATCH]
+        with db.tx() as c:
+            for label, m in batch:
+                mask = _upsert_program(c, m, label, now, source_id=source_id)
                 _upsert_airings(c, m, now, seen, channels_seen, section=label, genre_mask=mask)
                 counts["programs"] += 1
                 counts["airings"] += len(m.get("Media") or [])
+    with db.tx() as c:
         # Drop anything that fell out of the guide window.
         # Plex's own airings only: another source's rows are not Plex's to drop.
         _prune(c, "airings", "id", seen,
@@ -220,8 +233,10 @@ def sync_guide(plex: Plex, provider: str, shows, sports, movies=None) -> dict[st
                 guide_index.sync_channel_metadata(c, vcns)
                 guide_index.rebuild_channels_fts(c)
         guide_index.rebuild_channel_genres(c, now=now)
+    with db.tx() as c:
         guide_index.rebuild_programs_fts(c)
-        if counts["programs"] > 500 or counts["airings"] > 500:
+    if counts["programs"] > 500 or counts["airings"] > 500:
+        with db.tx() as c:
             c.execute("ANALYZE")
     guide_index.bump_meta_version()
     return counts
@@ -252,20 +267,21 @@ def detect_languages() -> int:
         guids.add(r["program_guid"])
         texts.setdefault(r["channel_vcn"], []).append(r["summary"])
     have = {r["vcn"]: r["language"] for r in db.query("SELECT vcn, language FROM channels")}
-    changed = 0
-    with db.tx() as c:
-        for vcn, t in texts.items():
-            now_lang = language.detect(t)
-            if now_lang is None or now_lang == have.get(vcn):
-                continue
-            # A language already found is only overturned by a clear verdict, so
-            # a borderline channel cannot flip between syncs and have its
-            # bookings made and canceled with it.
-            if have.get(vcn) and language.detect(t, decisive=True) != now_lang:
-                continue
-            c.execute("UPDATE channels SET language = ? WHERE vcn = ?", (now_lang, vcn))
-            changed += 1
-    return changed
+    updates = []
+    for vcn, t in texts.items():
+        now_lang = language.detect(t)
+        if now_lang is None or now_lang == have.get(vcn):
+            continue
+        # A language already found is only overturned by a clear verdict, so
+        # a borderline channel cannot flip between syncs and have its
+        # bookings made and canceled with it.
+        if have.get(vcn) and language.detect(t, decisive=True) != now_lang:
+            continue
+        updates.append((now_lang, vcn))
+    if updates:
+        with db.tx() as c:
+            c.executemany("UPDATE channels SET language = ? WHERE vcn = ?", updates)
+    return len(updates)
 
 
 LOGO_MAX_AGE = 30 * 86400   # re-check a logo roughly monthly
@@ -1387,6 +1403,13 @@ def sync_recordings(plex: Plex) -> int:
     """
     now = _now()
     subs = plex.subscriptions()
+    # Some server versions carry Setting on the list itself. Only ask for the
+    # detail when it does not, and fetch all missing details before opening a
+    # SQLite write transaction.
+    details = {
+        str(s.get("key")): (s if s.get("Setting") else (plex.subscription(str(s.get("key"))) or s))
+        for s in subs
+    }
     # WHAT THIS PULL SAW, not what has a recent timestamp. Pruning on
     # `updated_at < now` reads as the same thing and is not: two pulls inside
     # one second keep every row the first one wrote. A subscription this app
@@ -1400,9 +1423,7 @@ def sync_recordings(plex: Plex) -> int:
         for s in subs:
             key = str(s.get("key"))
             seen_subs.add(key)
-            # Some server versions carry Setting on the list itself. Only ask
-            # for the detail when it does not, rather than one request each.
-            detail = s if s.get("Setting") else (plex.subscription(key) or s)
+            detail = details[key]
             settings = {st.get("id"): st.get("value") for st in (detail.get("Setting") or [])}
             # Plex titles a rule by its template, "All Episodes", which says
             # nothing about what it follows. The program is on the body, under
