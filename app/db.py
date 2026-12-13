@@ -329,6 +329,7 @@ CREATE TABLE IF NOT EXISTS recordings (
     source        TEXT,
     pass_id       INTEGER,
     pass_uid      TEXT,
+    expectation_id INTEGER,
     -- Where the player was, in seconds, and when a player last said it was
     -- here. The second one is what "nobody is watching" is measured from.
     position      REAL DEFAULT 0,
@@ -878,6 +879,7 @@ MIGRATIONS = [
     # expectation carries the matchup, which is what the schedule shows in
     # place of the guide's generic title. See `expectations.stand_in`.
     ("our_grabs", "expectation_id", "INTEGER"),
+    ("recordings", "expectation_id", "INTEGER"),
     # The program's description, kept like its name: the guide forgets it.
     ("recordings", "summary", "TEXT"),
     # The resume position Plex last took. CE keeps playing a recording after
@@ -994,6 +996,7 @@ def init() -> None:
     for k, v in DEFAULTS.items():
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
     _backfill_uids(conn)
+    _backfill_recording_stand_ins(conn)
     from . import recart
     recart.migrate(conn)
     _strip_recurring_only_prefs(conn)
@@ -1335,6 +1338,52 @@ def _backfill_uids(conn):
             "SELECT id FROM destinations WHERE uid IS NULL OR uid = ''").fetchall():
         conn.execute("UPDATE destinations SET uid = ? WHERE id = ?",
                      (uuid.uuid4().hex, r["id"]))
+
+
+def _backfill_recording_stand_ins(conn):
+    """Link pre-upgrade CouchElephant-recorder stand-ins to their expectations."""
+    rows = conn.execute(
+        """SELECT id, pass_id, airing_id, channel_vcn, begins_at
+             FROM recordings
+            WHERE kind = 'recording' AND recorded_by = 'couchelephant'
+              AND source = 'pass' AND state IN ('scheduled', 'recording')
+              AND expectation_id IS NULL
+              AND (teams IS NULL OR teams = '' OR teams = '[]')"""
+    ).fetchall()
+    for r in rows:
+        if r["pass_id"] is None or r["begins_at"] is None:
+            continue
+        act = conn.execute(
+            """SELECT reason FROM pass_actions
+                WHERE pass_id = ? AND action = 'scheduled'
+                  AND reason LIKE 'stand-in for %'
+                  AND (airing_id = ? OR (channel_vcn = ? AND begins_at = ?))
+                ORDER BY id DESC LIMIT 1""",
+            (r["pass_id"], r["airing_id"], r["channel_vcn"], r["begins_at"]),
+        ).fetchone()
+        if not act:
+            continue
+        rest = act["reason"][len("stand-in for "):]
+        label = (rest.split(": the guide", 1)[0] if ": the guide" in rest
+                 else rest.split(":", 1)[0]).strip().casefold()
+        candidates = conn.execute(
+            """SELECT id, title, subtitle, expected_at
+                 FROM expectations
+                WHERE pass_id = ? AND expected_at IS NOT NULL
+                  AND ABS(expected_at - ?) <= ?""",
+            (r["pass_id"], r["begins_at"], 48 * 3600),
+        ).fetchall()
+        if not candidates:
+            continue
+        matched = [
+            e for e in candidates
+            if (e["subtitle"] or "").strip().casefold() == label
+            or (e["title"] or "").strip().casefold() == label
+        ]
+        chosen = min(matched or candidates,
+                     key=lambda e: abs(e["expected_at"] - r["begins_at"]))
+        conn.execute("UPDATE recordings SET expectation_id = ? WHERE id = ?",
+                     (chosen["id"], r["id"]))
 
 
 def get_setting(key: str, default: str | None = None) -> str | None:

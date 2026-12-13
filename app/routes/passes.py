@@ -140,7 +140,8 @@ _FAILED_SQL = """
          'failed' AS status, NULL AS subscription,
          COALESCE(live.id, pa.airing_id) AS fail_airing_id, pa.reason AS error,
          pa.pass_id AS fail_pass_id, f.n AS attempts,
-         f.first_at AS first_at, pa.created_at AS last_at
+         f.first_at AS first_at, pa.created_at AS last_at,
+         NULL AS stand_in
   FROM pass_actions pa
   JOIN (SELECT channel_vcn, begins_at, MAX(id) AS mx FROM pass_actions
         WHERE airing_id IS NOT NULL AND dry_run = 0
@@ -173,7 +174,8 @@ _GRABS_SQL = """
          g.channel_vcn AS channel_vcn, g.begins_at AS begins_at,
          g.ends_at AS ends_at, g.status AS status, g.subscription AS subscription,
          NULL AS fail_airing_id, NULL AS error, NULL AS fail_pass_id,
-         0 AS attempts, NULL AS first_at, NULL AS last_at
+         0 AS attempts, NULL AS first_at, NULL AS last_at,
+         NULL AS stand_in
   FROM plex_grabs g
 """
 
@@ -194,8 +196,11 @@ _OURS_SQL = """
                       WHEN 'in_plex' THEN 'in Plex'
                       ELSE 'complete' END AS status,
          NULL AS subscription, r.airing_id AS fail_airing_id, r.error AS error,
-         r.pass_id AS fail_pass_id, 0 AS attempts, NULL AS first_at, NULL AS last_at
-  FROM recordings r WHERE r.kind = 'recording'
+         r.pass_id AS fail_pass_id, 0 AS attempts, NULL AS first_at, NULL AS last_at,
+         COALESCE(e.subtitle, e.title) AS stand_in
+  FROM recordings r
+  LEFT JOIN expectations e ON e.id = r.expectation_id
+  WHERE r.kind = 'recording'
 """
 
 
@@ -294,9 +299,22 @@ def _schedule_rows(limit=None, offset=0, start=None, end=None):
             continue
         if str(g["id"]).startswith("ce:"):
             name = pass_names.get(g["fail_pass_id"])
-            out.append({
-                "id": g["id"], "title": g["title"] or "",
-                "parent": g["parent_title"] if g["parent_title"] != g["title"] else "",
+            airing_id = (_live_airing_id(g["fail_airing_id"], g["channel_vcn"],
+                                         g["begins_at"]) if g["begins_at"] else None)
+            title = g["title"] or ""
+            parent = g["parent_title"] if g["parent_title"] != title else ""
+            stand_in = g.get("stand_in")
+            if airing_id:
+                live = db.one("""SELECT p.title, p.grandparent_title, p.teams
+                                   FROM airings a JOIN programs p ON p.guid = a.program_guid
+                                  WHERE a.id = ?""", (airing_id,))
+                if live and live["teams"] and live["teams"] != "[]":
+                    title = live["title"]
+                    parent = live["grandparent_title"] or parent
+                    stand_in = None
+            row = {
+                "id": g["id"], "title": title,
+                "parent": parent,
                 "vcn": g["channel_vcn"] or "",
                 "logo": bool(logos.get(g["channel_vcn"])),
                 "b": g["begins_at"], "e": g["ends_at"], "status": g["status"],
@@ -305,10 +323,12 @@ def _schedule_rows(limit=None, offset=0, start=None, end=None):
                 "reason": (f"recorded by CouchElephant, for the {name} pass" if name
                            else "recorded by CouchElephant"),
                 "pass_id": g["fail_pass_id"],
-                "airing_id": _live_airing_id(g["fail_airing_id"], g["channel_vcn"],
-                                             g["begins_at"]) if g["begins_at"] else None,
+                "airing_id": airing_id,
                 "error": g["error"] or "",
-            })
+            }
+            if stand_in:
+                row.update(_stand_in_note(stand_in, title, ours=True))
+            out.append(row)
             continue
         w = why.get((g["channel_vcn"], g["begins_at"]))
         stand_in = None
@@ -352,7 +372,7 @@ def _schedule_rows(limit=None, offset=0, start=None, end=None):
     return out
 
 
-def _stand_in_note(matchup: str, listed_as: str) -> dict:
+def _stand_in_note(matchup: str, listed_as: str, ours: bool = False) -> dict:
     """What a stand-in row says, and the note behind its info icon.
 
     The matchup is the title, because that is the game being recorded. The
@@ -360,16 +380,24 @@ def _stand_in_note(matchup: str, listed_as: str) -> dict:
     its own recordings list, and a person who finds "NFL Football" there
     should be able to tell it is this game.
     """
-    return {
-        "title": matchup,
-        "listed_as": listed_as or "",
-        "stand_in_note": (
+    if ours:
+        note = (
+            f"The guide lists this slot as \"{listed_as}\" because the "
+            f"broadcaster has not named the teams yet. The league's schedule "
+            f"puts {matchup} here, so CouchElephant booked the slot. When the "
+            f"guide names the game, CouchElephant moves the recording onto it.")
+    else:
+        note = (
             f"The guide lists this slot as \"{listed_as}\" because the "
             f"broadcaster has not named the teams yet. The league's schedule "
             f"puts {matchup} here, so CouchElephant booked the slot. Plex shows "
             f"the generic name until its guide catches up. When the guide names "
             f"the game, CouchElephant moves the recording onto it, and Plex "
-            f"shows the real title."),
+            f"shows the real title.")
+    return {
+        "title": matchup,
+        "listed_as": listed_as or "",
+        "stand_in_note": note,
     }
 
 
@@ -509,6 +537,10 @@ def api_expectations():
     # and the schedule shows it; listing it here too would draw it twice.
     held = {r["expectation_id"] for r in db.query(
         "SELECT expectation_id FROM our_grabs WHERE expectation_id IS NOT NULL")}
+    held |= {r["expectation_id"] for r in db.query(
+        "SELECT expectation_id FROM recordings "
+        "WHERE kind = 'recording' AND recorded_by = 'couchelephant' "
+        "AND state IN ('scheduled', 'recording') AND expectation_id IS NOT NULL")}
     return JSONResponse({"ok": True, "rows": [
         dict(e, when=expectations.render_when(e["expected_at"], e["precision"], tz))
         for e in expectations.waiting() if e["id"] not in held]})
@@ -1070,6 +1102,8 @@ async def api_rule_edit(rule_id: int, networks: str = Form(""),
     # moment it has to run.
     fixed = adrift = 0
     try:
+        rec_out = await asyncio.to_thread(sync.check_recorder_bookings)
+        fixed += rec_out["repaired"]
         if plex_set_up():
             with _plex() as plex:
                 # Our copy of Plex's schedule is as old as the last sync. Refresh
@@ -1077,7 +1111,8 @@ async def api_rule_edit(rule_id: int, networks: str = Form(""),
                 # scheduled nothing for, and gets canceled and made again.
                 await asyncio.to_thread(sync.sync_recordings, plex)
                 out = await asyncio.to_thread(sync.check_bookings, plex)
-            fixed, adrift = out["repaired"], out["drifted"]
+            fixed += out["repaired"]
+            adrift = out["drifted"]
     except Exception:
         # The settings belong to the pass and are already saved. Plex being
         # unreachable for a moment must not fail the save, and the next sync

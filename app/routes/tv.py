@@ -2157,6 +2157,7 @@ async def tv_pass_edit(pass_id: int, recorder_choice: str = Form("", alias="reco
         done = await asyncio.to_thread(passes.run_passes)
     made = len([d for d in done if d["action"] == "scheduled"])
     try:
+        await asyncio.to_thread(sync.check_recorder_bookings)
         # The recordings Plex already holds for this pass take the new padding
         # now, and not at the next sync.
         if plex_set_up():

@@ -3,7 +3,19 @@ import os
 import time
 import traceback
 
-from . import db, expectations, health, language, notify, passes, paths, plexrec, teamcat, verify
+from . import (
+    db,
+    expectations,
+    health,
+    language,
+    notify,
+    passes,
+    paths,
+    plexrec,
+    recorder,
+    teamcat,
+    verify,
+)
 from .guides import index as guide_index
 from .guides import plex_role, plex_set_up
 from .plex import Plex, PlexError, discover, is_starting, library_key
@@ -653,7 +665,7 @@ def _label(row) -> str:
     return row["title"] or "a recording"
 
 
-def _would_choose(row, passes_by_id=None, stand_in=False):
+def _would_choose(row, passes_by_id=None, stand_in=False, skip_rec_id=None):
     """The broadcast the pass that made this booking would choose today.
 
     Its own choice, not merely the first airing left in the guide. A pass
@@ -710,12 +722,19 @@ def _would_choose(row, passes_by_id=None, stand_in=False):
                 ours = [a for a in allowed if passes.airing_language(a) == want]
                 fallback = not ours
                 allowed = ours or allowed
+            rec_sql = ("SELECT channel_vcn, begins_at FROM recordings WHERE pass_id = ? "
+                       "AND kind = 'recording' AND state IN ('scheduled', 'recording') "
+                       "AND recorded_by = 'couchelephant' ")
+            if skip_rec_id is not None:
+                rec_sql += "AND id != ?"
+                rec_args = (row["pass_id"], skip_rec_id)
+            else:
+                rec_sql += "AND COALESCE(airing_id, '') != ?"
+                rec_args = (row["pass_id"], row["airing_id"])
             have = list(db.query(
                 "SELECT channel_vcn, begins_at FROM our_grabs WHERE pass_id = ? "
                 "AND airing_id != ?", (row["pass_id"], row["airing_id"]))) + list(db.query(
-                "SELECT channel_vcn, begins_at FROM recordings WHERE pass_id = ? "
-                "AND kind = 'recording' AND state = 'scheduled' "
-                "AND COALESCE(airing_id, '') != ?", (row["pass_id"], row["airing_id"])))
+                rec_sql, rec_args))
             taken = {g["channel_vcn"] for g in have
                      if any(abs(g["begins_at"] - a["begins_at"]) <= passes.SAME_GAME_WINDOW
                             for a in allowed)}
@@ -948,6 +967,170 @@ def _settle_stand_in(plex, row, key, now, lead, passes_by_id=None):
     return ("repaired", None) if ok else ("failed", f"{_label(row)}: {detail}")
 
 
+def _rec_note_row(rec, airing=None):
+    """Shape a `recordings` row for `_note`."""
+    out = dict(rec, booked_vcn=rec["channel_vcn"], booked_at=rec["begins_at"],
+               grandparent_title=rec["show_title"])
+    if airing:
+        out["title"] = airing["title"]
+        out["program_guid"] = airing["program_guid"]
+        if "grandparent_title" in airing.keys() and airing["grandparent_title"]:
+            out["grandparent_title"] = airing["grandparent_title"]
+    return out
+
+
+def _other_booking_covers(rec, p, named, matched_guid) -> bool:
+    """Whether another booking already covers `named` in one-per-game mode."""
+    if passes.pass_mode(p) != "one":
+        return False
+    other_rec = db.one(
+        """SELECT 1 FROM recordings
+            WHERE kind = 'recording' AND state != 'failed'
+              AND recorded_by = 'couchelephant' AND id != ?
+              AND (airing_id = ? OR (channel_vcn = ? AND begins_at = ?)
+                   OR program_guid IN (?, ?))
+            LIMIT 1""",
+        (rec["id"], named["id"], named["channel_vcn"], named["begins_at"],
+         named["program_guid"], matched_guid))
+    if other_rec:
+        return True
+    if db.one(
+            """SELECT 1 FROM our_grabs
+                WHERE program_guid IN (?, ?) OR airing_id = ? LIMIT 1""",
+            (named["program_guid"], matched_guid, named["id"])):
+        return True
+    return bool(db.one(
+        """SELECT 1 FROM plex_grabs g
+             JOIN airings a ON a.channel_vcn = g.channel_vcn AND a.begins_at = g.begins_at
+            WHERE a.program_guid IN (?, ?)
+              AND g.status IN ('scheduled', 'inprogress', 'complete')
+            LIMIT 1""",
+        (named["program_guid"], matched_guid)))
+
+
+def _settle_recorder_in_place(rec, p, airing, now):
+    """Promote a CE-recorder stand-in in place with full named metadata."""
+    lead, trail = passes.padding(db.unjs(p["prefs"]) or {})
+    recorder.book(airing, "pass", pass_id=p["id"], pass_uid=p["uid"],
+                  trail_minutes=trail, lead_minutes=lead, expectation_id=None)
+    _note(_rec_note_row(rec, airing), "repaired",
+          f"the guide named the game: {airing['title']}", now, airing)
+
+
+def check_recorder_bookings(now: int | None = None) -> dict:
+    """Settle CouchElephant-recorder stand-in bookings against the current guide."""
+    now = now or _now()
+    out = {"checked": 0, "repaired": 0, "cancelled": 0}
+    rows = db.query(
+        """SELECT r.*, a.id AS live_airing_id
+             FROM recordings r
+             LEFT JOIN airings a ON a.id = r.airing_id
+            WHERE r.kind = 'recording'
+              AND r.recorded_by = 'couchelephant'
+              AND r.state IN ('scheduled', 'recording')
+              AND r.expectation_id IS NOT NULL"""
+    )
+    if not rows:
+        return out
+    passes_by_id = {p["id"]: p for p in db.query("SELECT * FROM passes")}
+    for row in rows:
+        out["checked"] += 1
+        item = db.one("SELECT * FROM expectations WHERE id = ?",
+                      (row["expectation_id"],))
+        p = passes_by_id.get(row["pass_id"]) if row["pass_id"] is not None else None
+        if not item or not p:
+            with db.tx() as c:
+                c.execute("UPDATE recordings SET expectation_id = NULL WHERE id = ?",
+                          (row["id"],))
+            continue
+
+        networks, channels = passes.allowed_sources(p)
+        if item["matched_guid"]:
+            same_slot = db.one(
+                """SELECT a.*, p.title, p.grandparent_title, p.rating_key, p.teams,
+                          p.summary, p.section, c.network AS channel_network
+                     FROM airings a
+                     JOIN programs p ON p.guid = a.program_guid
+                     LEFT JOIN channels c ON c.vcn = a.channel_vcn
+                    WHERE a.program_guid = ? AND a.channel_vcn = ? AND a.begins_at = ?
+                    LIMIT 1""",
+                (item["matched_guid"], row["channel_vcn"], row["begins_at"]))
+            if row["state"] == "recording" and same_slot \
+                    and passes.in_sources(same_slot, networks, channels):
+                _settle_recorder_in_place(row, p, same_slot, now)
+                out["repaired"] += 1
+                continue
+
+            named = _would_choose(
+                dict(row, program_guid=item["matched_guid"],
+                     booked_vcn=row["channel_vcn"], booked_at=row["begins_at"]),
+                passes_by_id, stand_in=True, skip_rec_id=row["id"],
+            )
+            if named is False:
+                recorder.cancel(row["id"])
+                _note(_rec_note_row(row), "cancelled",
+                      "already recorded on every channel", now)
+                out["cancelled"] += 1
+            elif not named:
+                if same_slot and passes.in_sources(same_slot, networks, channels):
+                    _settle_recorder_in_place(row, p, same_slot, now)
+                    out["repaired"] += 1
+                else:
+                    any_future = db.one(
+                        "SELECT 1 FROM airings WHERE program_guid = ? AND begins_at >= ? LIMIT 1",
+                        (item["matched_guid"], now - passes.LEAD_SECONDS))
+                    why = ("the guide named this game on a channel the pass does not take"
+                           if any_future else "the guide named this game on another slot")
+                    recorder.cancel(row["id"])
+                    _note(_rec_note_row(row), "cancelled", why, now)
+                    out["cancelled"] += 1
+            else:
+                is_same_slot = (
+                    named["id"] == row["airing_id"]
+                    or (named["channel_vcn"] == row["channel_vcn"]
+                        and named["begins_at"] == row["begins_at"])
+                )
+                if is_same_slot:
+                    _settle_recorder_in_place(row, p, named, now)
+                    out["repaired"] += 1
+                elif _other_booking_covers(row, p, named, item["matched_guid"]):
+                    recorder.cancel(row["id"])
+                    _note(_rec_note_row(row), "cancelled",
+                          "already recorded on every channel", now)
+                    out["cancelled"] += 1
+                else:
+                    recorder.cancel(row["id"])
+                    lead, trail = passes.padding(db.unjs(p["prefs"]) or {})
+                    recorder.book(named, "pass", pass_id=p["id"], pass_uid=p["uid"],
+                                  trail_minutes=trail, lead_minutes=lead,
+                                  expectation_id=None)
+                    _note(_rec_note_row(row, named), "repaired",
+                          f"the guide named the game: {named['title']}", now, named)
+                    out["repaired"] += 1
+            continue
+
+        if row["state"] != "scheduled":
+            continue
+        if row["live_airing_id"]:
+            continue
+        pick, _why = passes.choose_stand_in(item, networks, channels)
+        if pick:
+            if recorder.cancel_if_waiting(row["id"]):
+                lead, trail = passes.padding(db.unjs(p["prefs"]) or {})
+                recorder.book(pick, "pass", pass_id=p["id"], pass_uid=p["uid"],
+                              trail_minutes=trail, lead_minutes=lead,
+                              expectation_id=item["id"])
+                _note(_rec_note_row(row, pick), "repaired",
+                      "the guide moved the generic slot", now, pick)
+                out["repaired"] += 1
+        else:
+            if recorder.cancel_if_waiting(row["id"]):
+                _note(_rec_note_row(row), "cancelled",
+                      "the guide no longer carries this broadcast", now)
+                out["cancelled"] += 1
+    return out
+
+
 # A difference in any of these can only be fixed by booking again. The pin is
 # not a setting, and a subscription that is missing or holds no recording has
 # nothing to edit.
@@ -1140,6 +1323,10 @@ def check_bookings(plex, now: int | None = None) -> dict:
             # was a moment ago. Never a reason to fail the sync.
             pass
     health.record(_booking_notices(drifted, failed), now, owns=health.BOOKING_CODES)
+    rec_out = check_recorder_bookings(now=now)
+    out["checked"] += rec_out["checked"]
+    out["repaired"] += rec_out["repaired"]
+    out["cancelled"] += rec_out["cancelled"]
     return out
 
 

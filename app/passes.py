@@ -908,7 +908,8 @@ def _book(plex, p, pick, expectation_id=None):
         raise RuntimeError(why)
     lead, trail = padding(prefs)
     recorder.book(pick, "pass", pass_id=p["id"], pass_uid=p["uid"],
-                  trail_minutes=trail, lead_minutes=lead)
+                  trail_minutes=trail, lead_minutes=lead,
+                  expectation_id=expectation_id)
 
 
 def rehome(p, plex) -> int:
@@ -1347,7 +1348,14 @@ def stand_in_held(item, pick, read_at) -> str | None:
     name for a game, and a guide that reused one guid for every bare "NFL
     Football" would otherwise read one booked slot as all of them booked.
     """
-    if recorder.booked(pick):
+    rec_held = db.one(
+        """SELECT 1 FROM recordings
+            WHERE kind = 'recording' AND recorded_by = 'couchelephant'
+              AND state IN ('scheduled', 'recording')
+              AND (expectation_id = ? OR airing_id = ?)
+            LIMIT 1""",
+        (item["id"], pick["id"]))
+    if rec_held or recorder.booked(pick):
         return "CouchElephant is recording it"
     mine = db.one(
         """SELECT 1 FROM our_grabs o
@@ -1441,6 +1449,10 @@ def run_passes(force_dry_run: bool | None = None) -> list[dict]:
     """Evaluate every enabled pass. Returns a list of decision dicts."""
     dry = dry_run_on() if force_dry_run is None else force_dry_run
     results = []
+    if not dry:
+        expectations.promote()
+        from . import sync
+        sync.check_recorder_bookings()
     # First, tidy what older versions double booked. Idempotent.
     dedupe_games(dry)
     rows = db.query("SELECT * FROM passes WHERE enabled = 1")

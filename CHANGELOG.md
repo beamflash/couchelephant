@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.82 - 2026-12-13
+
+### Fixed
+
+- **Orphaned stand-in recordings in CouchElephant's own recorder.** Stand-in
+  bookings made for a generic sports slot (such as "NFL Football") before the
+  guide names the matchup previously tracked `expectation_id` only on Plex
+  bookings (`our_grabs`), leaving CouchElephant-recorded stand-ins uncleaned
+  when the guide named the real game on a different slot. `recordings` now
+  stores `expectation_id` (with an automatic startup backfill for existing
+  pass stand-ins), settles or cancels stand-ins in both Plex and standalone
+  houses when the guide names, moves, or drops a game, updates full program
+  metadata in place when named in the same slot, hides held stand-ins from the
+  waiting list, and displays the matchup title and stand-in note on the
+  schedule.
+
 ## 1.5.81 - 2026-12-13
 
 ### Fixed

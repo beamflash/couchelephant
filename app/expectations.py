@@ -260,6 +260,7 @@ def stand_in_candidates(item: dict) -> list:
     Returns airing rows in the shape `passes._AIRING_SQL` gives, so a pass
     can apply its own source limit and booking path to them unchanged.
     """
+    item = dict(item)
     if item.get("source") != "thesportsdb" or item.get("precision") != "time" \
             or not item.get("expected_at"):
         return []

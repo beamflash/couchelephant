@@ -1755,7 +1755,7 @@ def booked(airing=None, program_guid: str | None = None, channel: str | None = N
 
 def book(airing, source: str = "manual", pass_id: int | None = None,
          pass_uid: str | None = None, trail_minutes: int | None = None,
-         lead_minutes: int | None = None) -> int:
+         lead_minutes: int | None = None, expectation_id: int | None = None) -> int:
     """Schedule this broadcast with our own recorder. Answers the row id.
 
     `airing` is a row of `airings` joined to its program. Booking the same
@@ -1768,10 +1768,46 @@ def book(airing, source: str = "manual", pass_id: int | None = None,
     if existing:
         # The same slot under a new name is the guide naming a game it listed
         # as a bare "NFL Football". Keep the one recording and take the name.
-        if existing["airing_id"] != airing["id"] and existing["state"] in ACTIVE:
-            _set(existing["id"], airing_id=airing["id"],
-                 program_guid=airing["program_guid"], title=airing["title"],
-                 show_title=show)
+        clearing_stand_in = (existing["expectation_id"] is not None
+                             and expectation_id is None)
+        if (existing["airing_id"] != airing["id"] or clearing_stand_in) \
+                and existing["state"] in ACTIVE:
+            prog = db.one(
+                "SELECT type, season, episode, year, section, summary, art, thumb, "
+                "content_rating, teams, genres FROM programs WHERE guid = ?",
+                (airing["program_guid"],))
+            cols = {
+                "airing_id": airing["id"],
+                "program_guid": airing["program_guid"],
+                "title": airing["title"],
+                "show_title": show,
+                "expectation_id": expectation_id,
+            }
+            if "ends_at" in keys and airing["ends_at"] is not None:
+                cols["ends_at"] = airing["ends_at"]
+                if (existing["state"] == "scheduled"
+                        and airing["ends_at"] != existing["ends_at"]):
+                    trail = ((existing["stops_at"] - existing["ends_at"])
+                             if (existing["stops_at"] is not None
+                                 and existing["ends_at"] is not None)
+                             else pad_seconds("trail"))
+                    cols["stops_at"] = airing["ends_at"] + trail
+            if prog:
+                cols.update({
+                    "ptype": prog["type"],
+                    "season": prog["season"],
+                    "episode": prog["episode"],
+                    "year": prog["year"],
+                    "section": prog["section"],
+                    "summary": prog["summary"],
+                    "art": recart._public(prog["art"]) or None,
+                    "thumb": recart._public(prog["thumb"]) or None,
+                    "content_rating": prog["content_rating"] or None,
+                    "teams": prog["teams"] if prog["teams"] != "[]" else None,
+                    "genres": (prog["genres"]
+                               if prog["genres"] not in ("[]", "") else None),
+                })
+            _set(existing["id"], **cols)
         return existing["id"]
     trail = pad_seconds("trail") if trail_minutes is None else trail_minutes * 60
     lead = pad_seconds("lead") if lead_minutes is None else lead_minutes * 60
@@ -1785,9 +1821,10 @@ def book(airing, source: str = "manual", pass_id: int | None = None,
                 ptype, season, episode, year, section, summary,
                 art, thumb, content_rating, teams, genres,
                 channel_vcn, channel_title, begins_at, ends_at, starts_at,
-                stops_at, source, pass_id, pass_uid, created_at, updated_at)
+                stops_at, source, pass_id, pass_uid, expectation_id,
+                created_at, updated_at)
                VALUES (?, 'recording', 'scheduled', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (uuid.uuid4().hex, airing["id"], airing["program_guid"],
              airing["title"], show,
              prog["type"] if prog else None, prog["season"] if prog else None,
@@ -1802,7 +1839,8 @@ def book(airing, source: str = "manual", pass_id: int | None = None,
              airing["channel_vcn"],
              airing["channel_title"], airing["begins_at"], airing["ends_at"],
              airing["begins_at"] - lead,
-             airing["ends_at"] + trail, source, pass_id, pass_uid, now, now))
+             airing["ends_at"] + trail, source, pass_id, pass_uid, expectation_id,
+             now, now))
         rec_id = cur.lastrowid
     if str(airing["program_guid"] or "").startswith("sd:"):
         try:                            # the guide's file goes once it has aired
@@ -2145,7 +2183,7 @@ def _follow_guide(now):
     for rec in db.query(
             "SELECT r.* FROM recordings r LEFT JOIN airings a ON a.id = r.airing_id "
             "WHERE r.kind = 'recording' AND r.state = 'scheduled' "
-            "AND r.recorded_by = 'couchelephant' "
+            "AND r.recorded_by = 'couchelephant' AND r.expectation_id IS NULL "
             "AND r.airing_id IS NOT NULL AND a.id IS NULL AND r.starts_at > ?", (now,)):
         moved = db.one(
             "SELECT * FROM airings WHERE program_guid = ? AND channel_vcn = ? "
