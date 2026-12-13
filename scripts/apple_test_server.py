@@ -111,6 +111,8 @@ PORT = int(os.environ.get("PORT", "8790"))
 ALIAS_PORT = int(os.environ.get("ALIAS_PORT", "8791"))
 FIRESTORE_PORT = int(os.environ.get("FIRESTORE_PORT", "8792"))
 AD_BREAK = (20.0, 50.0)
+# Whether every device is let delete, which most tests want. One test turns it off.
+_auto_delete = [True]
 
 
 def _xmltv_guide():
@@ -242,7 +244,7 @@ def _setup_mode1_routes(plex_url: str) -> None:
 
     @web.app.middleware("http")
     async def _allow_test_delete(request: Request, call_next):
-        if request.url.path in ("/api/tv/home", "/api/tv/recordings"):
+        if _auto_delete[0] and request.url.path in ("/api/tv/home", "/api/tv/recordings"):
             with db.tx() as c:
                 c.execute("UPDATE tv_devices SET allow_delete = 1 WHERE allow_delete = 0")
         return await call_next(request)
@@ -572,6 +574,23 @@ def main():
             raise SystemExit(f"the demo guide would not sync: {detail}")
         print("guide:", detail, flush=True)
         demo_world.add_news()
+        # A team the guide knows and nothing is on for (off-season), for the
+        # sports pass with no games.
+        with db.tx() as c:
+            c.execute("INSERT OR REPLACE INTO teams (id, name, league, in_guide, last_seen, "
+                      "updated_at) VALUES (9101, 'Miami Marlins', 'MLB', 1, ?, ?)",
+                      (int(time.time()), int(time.time())))
+
+    @web.app.post("/test/delete-permission")
+    def _delete_permission(auto: int = 1):
+        """Test only: auto=0 turns the test server's habit of letting every
+        device delete off, and takes the permission from every device, so a
+        test can turn it on from the app. auto=1 puts the habit back."""
+        _auto_delete[0] = bool(auto)
+        if not auto:
+            with db.tx() as c:
+                c.execute("UPDATE tv_devices SET allow_delete = 0")
+        return {"ok": True, "auto": bool(auto)}
 
     @web.app.get("/test/reports")
     def _reports():
@@ -625,6 +644,7 @@ def main():
         One per title; returns the recording's id."""
         now = int(time.time())
         uid = hashlib.md5(("aged-" + title).encode()).hexdigest()
+        begins = now - ago
         with db.tx() as c:
             c.execute("DELETE FROM recordings WHERE uid = ?", (uid,))
             cur = c.execute("""INSERT INTO recordings (uid, kind, state, title, show_title, section,
@@ -632,8 +652,8 @@ def main():
                                    position)
                                VALUES (?, 'recording', 'finished', ?, ?, 'shows', '9.1', ?, ?, ?, ?, 600)""",
                             (uid, title, title, demo_guide.CHANNELS["9.1"][1],
-                             now - ago, now - ago + 3600, "aged-out-" + uid[:8]))
-        return {"ok": True, "id": cur.lastrowid}
+                             begins, begins + 3600, "aged-out-" + uid[:8]))
+        return {"ok": True, "id": cur.lastrowid, "begins_at": begins}
 
     _long_seed = [0]
 

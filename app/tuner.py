@@ -11,7 +11,7 @@ import time
 
 from . import db, tunerbox
 
-NO_ADDRESS = "No tuner address is set. Add one in Settings, Recording, CouchElephant DVR."
+NO_ADDRESS = "No tuner address is set. Add one in Settings, Channel sources."
 
 
 class TunerError(RuntimeError):

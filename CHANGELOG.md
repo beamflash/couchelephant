@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.5.79 - 2026-12-12
+
+### Fixed
+
+- **Live preview pictures keep updating.** Preview pictures for live TV and a
+  recording still being made no longer stop early when the stream closes for a
+  moment, and start over cleanly when a restarted copy gets a new picture run.
+- **A padded recording's bar spans the whole recording.** On the Apple apps, a
+  recording with start or end padding now draws its bar from the recording's
+  real start to its booked end rather than stopping at the guide slot.
+- **A sports pass for a team with nothing in the guide can always be added.**
+  Adding a pass for an off-season team used to stop with "Nothing from this is
+  in the guide yet, so Plex has no options to offer for it." Now it is added
+  and says "Added. CouchElephant will record every Kansas City Royals game as
+  soon as it shows up in the guide." The pass picks games up the moment they
+  appear. The same goes for a series that is not on yet. The message never
+  names Plex, and the options screens in the apps and the web page simply have
+  no extra options to show while the guide has nothing.
+- The "waiting for the guide data" wording on the schedule, the calendar and
+  the apps now says "the guide" everywhere, whatever the guide's source is.
+
+### Changed
+
+- **Clearer "Who records" setting.** Settings, Recording now names the section
+  **Who records** instead of "CouchElephant DVR" on the web page, Apple TV,
+  iPhone and iPad. With Plex, "Record new shows with" offers **CouchElephant**
+  and **Plex** (migrating the old automatic choice to CouchElephant) and notes
+  that CouchElephant can play a show from the start while it records. Without
+  Plex, it shows no picker and says "CouchElephant makes every recording."
+  When CouchElephant's recorder cannot run, the page and the apps show why and
+  what fixes it in place.
+
+### Added
+
+- **iPhone and iPad recordings use our own player bar.** Finished and
+  still-recording shows on iPhone and iPad now play with CouchElephant's own
+  controls, preview pictures over the scrub bar, and held scrub cursor,
+  matching live TV.
+- **Allow deleting from the app itself.** Settings, This device, has "Allow
+  deleting recordings on this device" on the Apple TV, iPhone and iPad. Choosing
+  Delete on a device that is not allowed offers it right there, then goes on
+  to the usual question. With sign-in off, any paired device can switch it. With
+  sign-in on, the server only accepts it from a signed-in administrator and the
+  app shows why when it refuses. The web page keeps its own control.
+
 ## 1.5.78 - 2026-12-12
 
 ### Added

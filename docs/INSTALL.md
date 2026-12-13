@@ -161,7 +161,7 @@ docker run -d --name couchelephant --restart unless-stopped \
 
 The container must be able to write to both folders.
 
-Then open **Settings, Recording, CouchElephant DVR**. It says whether the recorder
+Then open **Settings, Recording, Who records**. It says whether the recorder
 can run and why not, and shows the tuners it found. In a Plex house it also asks two things for the
 move into Plex: which folder inside `/library` takes shows and which takes
 films, and which Plex library each belongs to. In a Plex house the tuner
@@ -263,7 +263,7 @@ recording.
 
 ## Recording folders
 
-Under **Settings, Recording, CouchElephant DVR**, CouchElephant suggests the TV
+Under **Settings, Recording, Who records**, CouchElephant suggests the TV
 and Movies folders from your Plex libraries, and checks it can write to each.
 Nothing is saved until you press **Use these folders**. A folder that belongs
 to another computer, such as Plex on a NAS, shows why it cannot be used here;

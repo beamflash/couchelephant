@@ -182,6 +182,12 @@ def _start(rec, run: str, complete: bool) -> dict | None:
     return state
 
 
+def _growing(rec) -> bool:
+    """Live TV, or a recording still being made: a copy that looks closed for
+    a moment (the converter restarting) is not the end of it."""
+    return rec["kind"] == "live" or rec["state"] in ("recording", "scheduled")
+
+
 def make_some(rec, limit: int = BATCH, stop=lambda: False) -> int:
     """Makes up to `limit` missing pictures for one recording, until `stop`
     says so. Answers how many it made."""
@@ -189,7 +195,7 @@ def make_some(rec, limit: int = BATCH, stop=lambda: False) -> int:
     segs = _segments(uid)
     if segs:
         run = recorder.copy_token(uid) or "copy"
-        complete = recorder.view_info(uid)["complete"]
+        complete = recorder.view_info(uid)["complete"] and not _growing(rec)
         end = segs[-1][0] + segs[-1][1]
         src = None
     else:
@@ -246,7 +252,7 @@ def index(rec) -> dict:
     run = state.get("run") or ""
     return {"ok": True, "every": EVERY, "width": WIDTH,
             "count": int(state.get("count") or 0),
-            "done": bool(state.get("done")),
+            "done": bool(state.get("done")) and not _growing(rec),
             "run": run,
             "url": f"/api/tv/recordings/{rec['id']}/previews/{{n}}.jpg?r={run}"}
 

@@ -144,7 +144,7 @@ def test_a_retry_says_so_when_the_broadcast_left_the_guide(client, synced):
         c.execute("DELETE FROM airings WHERE id = ?", (aid,))
     r = client.post("/api/schedule/retry", data={"airing_id": aid})
     assert r.status_code == 409
-    assert "no longer in the Plex guide" in r.json()["error"]
+    assert "no longer in the guide" in r.json()["error"]
 
 
 def test_preview_mode_refuses_a_retry(client, synced):

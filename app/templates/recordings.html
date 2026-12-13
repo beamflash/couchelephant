@@ -27,10 +27,10 @@
 {# Filled from /api/expectations. Hidden until there is something in it, so a
    server with no waiting passes looks exactly as it did before. #}
 <div class="card" id="plancard" hidden>
-  <h2 style="margin:0 0 4px;font-size:15px">Waiting for the {{ "Plex " if plex }}guide data</h2>
+  <h2 style="margin:0 0 4px;font-size:15px">Waiting for the guide data</h2>
   <div class="sub" style="margin-bottom:10px">
     Announced, but not in the guide yet. Nothing here is booked. Each one
-    becomes a real recording the moment {{ "Plex Guide" if plex else "guide" }} data carries an airing for it.
+    becomes a real recording the moment guide data carries an airing for it.
   </div>
   <div id="planlist"></div>
 </div>
@@ -41,7 +41,7 @@
     <div class="legend" style="margin:0">
       <span><i class="ce"></i> CouchElephant booked it</span>
       {% if plex %}<span><i class="plex"></i> Scheduled in Plex</span>{% endif %}
-      <span><i class="wait"></i> Waiting for the {{ "Plex " if plex }}guide data</span>
+      <span><i class="wait"></i> Waiting for the guide data</span>
     </div>
     <div class="viewsw">
       <button type="button" class="on" data-view="agenda">Agenda</button>
@@ -68,9 +68,9 @@
        — the thing `precision` exists to stop. They belong to the month, so they
        sit under it. Hidden whenever the month has none. #}
     <div class="calwait" id="calwait" hidden>
-      <h3>Waiting for the {{ "Plex " if plex }}guide data</h3>
+      <h3>Waiting for the guide data</h3>
       <div class="sub">Announced for this month, but no date yet. Nothing here is
-        booked. Each one becomes a real recording the moment {{ "Plex Guide" if plex else "guide" }} data
+        booked. Each one becomes a real recording the moment guide data
         carries an airing for it.</div>
       <div id="calwaitlist"></div>
     </div>
@@ -148,7 +148,7 @@ window.passTab = 'sports';
     // name Plex shows stays on the row, so "NFL Football" in Plex's own
     // recordings list can be told apart from any other game.
     if (r.stand_in_note) {
-      h += '<span class="agalias dim tiny">In the Plex guide as &ldquo;' +
+      h += '<span class="agalias dim tiny">In the guide as &ldquo;' +
            esc(r.listed_as) + '&rdquo;' + infoTip(r.stand_in_note) + '</span>';
     }
     h += '</div>';

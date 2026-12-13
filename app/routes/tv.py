@@ -696,6 +696,49 @@ def _may_delete(request: Request) -> bool:
     return bool(user and user.get("role") == "admin")
 
 
+def _may_change_delete(request: Request) -> bool:
+    """Who may turn deleting on for a device. With no sign-in (the home
+    default) any paired device may. With sign-in on, only an administrator
+    who is signed in: a paired device's key alone is not enough, or any
+    device could give itself the power."""
+    if auth.mode() == "none":
+        return True
+    user = current_user(request)
+    return bool(user and user.get("role") == "admin")
+
+
+_DELETE_REFUSED = ("Sign-in is on for this server, so only a signed-in administrator "
+                   "can allow deleting from a device. Ask an administrator to turn it "
+                   "on, or sign in as one.")
+
+
+@router.get("/api/tv/device/can-delete")
+def device_can_delete(request: Request):
+    """Whether this device may delete, and whether it may change that here."""
+    dev = device_for(request)
+    if not dev:
+        return JSONResponse({"ok": False, "error": "This is not a paired device."},
+                            status_code=401)
+    return {"ok": True, "allowed": bool(dev["allow_delete"]),
+            "can_change": _may_change_delete(request)}
+
+
+@router.post("/api/tv/device/can-delete")
+def device_set_can_delete(request: Request, allow: str = Form(...)):
+    """A device sets its own delete permission, from its own Settings or from
+    the Delete prompt. The check is here, not in the app."""
+    dev = device_for(request)
+    if not dev:
+        return JSONResponse({"ok": False, "error": "This is not a paired device."},
+                            status_code=401)
+    if not _may_change_delete(request):
+        return JSONResponse({"ok": False, "error": _DELETE_REFUSED}, status_code=403)
+    on = 1 if allow.strip().lower() in ("1", "true", "on", "yes") else 0
+    with db.tx() as c:
+        c.execute("UPDATE tv_devices SET allow_delete = ? WHERE id = ?", (on, dev["id"]))
+    return {"ok": True, "allowed": bool(on)}
+
+
 def _plex_now(request, now):
     """What Plex is recording at this moment. Listed, never playable."""
     out = []
@@ -908,6 +951,7 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0, live: int =
     if not rec:
         return JSONResponse({"ok": False, "error": "That recording is gone."},
                             status_code=404)
+    own = rec
     start = rec["started_at"] or rec["starts_at"] or rec["begins_at"] or int(time.time())
     at_wall = start + max(0.0, seconds)
     at = int(at_wall)
@@ -959,7 +1003,7 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0, live: int =
     prog["channel"] = _channel(request, rec["channel_vcn"], rec["channel_title"])
     out = {"ok": True, "program": prog}
     if runs is not None:
-        out["scrub"] = _live_scrub(runs, at_wall, prog["title"], a, game)
+        out["scrub"] = _live_scrub(runs, at_wall, prog["title"], a, game, own)
     return out
 
 
@@ -975,13 +1019,30 @@ def _wall_at(runs: list[dict], seconds: float) -> float:
     return best["wall"][0] + (seconds - best["player"][0])
 
 
-def _live_scrub(runs: list[dict], at: float, title: str, airing, game) -> dict:
+def _recording_window(rec, runs: list[dict]):
+    """A recording of ours is one piece with its padding: the bar spans from
+    where the copy really began to the booked end, whatever the guide has on
+    either side. None for a live tune, which follows the program."""
+    if rec["kind"] != "recording":
+        return None
+    begins = int(rec["started_at"] or rec["starts_at"] or rec["begins_at"] or 0)
+    ends = int(rec["stops_at"] or rec["ends_at"] or 0)
+    if runs:
+        ends = max(ends, int(runs[-1]["wall"][1] + 0.999))
+    return (begins, ends) if begins and ends > begins else None
+
+
+def _live_scrub(runs: list[dict], at: float, title: str, airing, game, own=None) -> dict:
     """The bottom bar of live TV: the program's own window, where the player
     is inside it, and which slices the live copy really holds. Every number
     but the epoch ones is seconds from the program's start. Player time maps
     to the program by `player_offset` (the newest unbroken run), or exactly by
     `player_captured`, which pairs with `captured` one to one."""
-    if airing:
+    window = _recording_window(own, runs) if own is not None else None
+    if window:
+        (begins, ends), fallback = window, False
+        title = _names(own["show_title"], own["title"], own["section"] == "sports")[0] or title
+    elif airing:
         begins, ends, fallback = int(airing["begins_at"]), int(airing["ends_at"]), False
     elif game:
         # A game running past the guide stays one program until it ends.
@@ -1766,7 +1827,8 @@ def tv_recordings(request: Request):
             "networks": [r["network"] for r in db.query(
                 "SELECT DISTINCT network FROM channels WHERE network IS NOT NULL "
                 "AND network != '' ORDER BY network COLLATE NOCASE")],
-            "recorder_available": recorder.available()}
+            "recorder_available": recorder.available(),
+            "recorder_note": recorder.why_unavailable()}
 
 
 @router.get("/api/tv/schedule")
@@ -1935,8 +1997,7 @@ def tv_pass_new(kind: str = Form(...), title: str = Form(""), id: str = Form("")
             with db.tx() as c:
                 c.execute("UPDATE passes SET recorder = ? WHERE id = ?",
                           (who, body["pass_id"]))
-        return {"ok": True, "message": f"Following {title}. It records once the "
-                                       "guide carries it."}
+        return {"ok": True, "message": pass_routes.added_message("series", title)}
     elif kind == "series":
         if not title:
             return JSONResponse({"ok": False, "error": "Pick a series."}, status_code=400)
@@ -1952,6 +2013,8 @@ def tv_pass_new(kind: str = Form(...), title: str = Form(""), id: str = Form("")
     booked = len([d for d in done if d["action"] == "scheduled"])
     if not made:
         return {"ok": True, "message": f"Already following {label}. It is switched on."}
+    if not booked:
+        return {"ok": True, "message": pass_routes.added_message(kind, label)}
     return {"ok": True, "message": f"Following {label}. {booked} set to record so far."}
 
 
@@ -2032,8 +2095,7 @@ async def tv_pass_create(kind: str = Form(...), id: str = Form(""), title: str =
     got = pass_routes.api_announced_follow(source=source, source_id=source_id, title=title)
     if not json.loads(got.body).get("ok"):
         return got
-    return {"ok": True, "message": f"Following {label}. It records once the guide "
-                                   "carries it."}
+    return {"ok": True, "message": pass_routes.added_message("series", label)}
 
 
 @router.post("/api/tv/passes/{pass_id}")
@@ -2239,8 +2301,9 @@ def tv_recording_delete(request: Request, rec_id: int, in_plex: str = Form("")):
     recording follows the setting, or `in_plex` ("1" or "0") when sent."""
     if not _may_delete(request):
         return JSONResponse({"ok": False, "error":
-                             "This television is not allowed to delete. Turn it on "
-                             "under Settings, Televisions and sign-in."}, status_code=403)
+                             "This device is not allowed to delete recordings. Allow it "
+                             "in the app's Settings, or in the web page under "
+                             "Settings, Televisions and sign-in."}, status_code=403)
     rec = recorder.get(rec_id)
     if not rec or rec["kind"] != "recording":
         return JSONResponse({"ok": False, "error": "That recording is gone."},

@@ -68,9 +68,13 @@ def why_unavailable() -> str | None:
         return (f"There is no {REC_DIR} folder. Create it, or restart "
                 "CouchElephant so it can make it.")
     if not os.access(REC_DIR, os.W_OK):
-        return f"CouchElephant cannot write to {REC_DIR}."
+        if docker:
+            return (f"CouchElephant cannot write to {REC_DIR}. "
+                    "Give the container write permission on that folder.")
+        return (f"CouchElephant cannot write to {REC_DIR}. "
+                "Check permissions on that folder.")
     if not shutil.which(FFMPEG):
-        return ("ffmpeg is not installed in this container." if docker
+        return ("ffmpeg is not installed in this container. Update or rebuild the container." if docker
                 else "ffmpeg was not found. Reinstall CouchElephant.")
     return None
 
@@ -88,7 +92,7 @@ def default_choice() -> str:
     # With no Plex there is only us.
     if not plex_set_up():
         return "couchelephant"
-    want = (db.get_setting("recorder_default") or "auto").strip().lower()
+    want = (db.get_setting("recorder_default") or "couchelephant").strip().lower()
     if want == "plex" or not available():
         return "plex"
     return "couchelephant"

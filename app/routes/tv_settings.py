@@ -69,6 +69,8 @@ def read(request: Request):
     s = db.all_settings()
     last = db.one("SELECT * FROM sync_log ORDER BY id DESC LIMIT 1")
     values = {k: str(s.get(k) or "") for k in web.KEYS if k != "plex_token"}
+    if values.get("recorder_default") not in ("couchelephant", "plex"):
+        values["recorder_default"] = "couchelephant"
     if demo.enabled():
         values = demo.scrub_tv_settings(values)
     return {

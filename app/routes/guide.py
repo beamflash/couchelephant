@@ -300,7 +300,7 @@ def api_program(airing_id: str):
         # the usual cause is not a broken page: the guide has moved on, either
         # because the broadcast has aired or because a refresh renumbered it.
         return JSONResponse(
-            {"error": "That broadcast is no longer in the Plex guide."},
+            {"error": "That broadcast is no longer in the guide."},
             status_code=404)
 
     siblings = db.query(

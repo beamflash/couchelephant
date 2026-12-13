@@ -517,15 +517,43 @@ def test_the_recorder_is_the_default_wherever_it_is_on(client, synced, tuner, mo
                       params={"airing_id": aid}).json()["recorder"]["default"] == "plex"
 
 
-def test_an_install_seeded_with_plex_moves_to_auto_once_and_a_choice_sticks(clean_db):
+def test_an_install_seeded_with_plex_moves_to_couchelephant_once_and_a_choice_sticks(clean_db):
     with db.tx() as c:
         c.execute("DELETE FROM settings WHERE key = 'recorder_default_auto'")
     db.set_setting("recorder_default", "plex")        # as 1.5.5 seeded it
     db.init()
-    assert db.get_setting("recorder_default") == "auto"
+    assert db.get_setting("recorder_default") == "couchelephant"
+    db.set_setting("recorder_default", "auto")        # legacy 1.5.x value migrates too
+    db.init()
+    assert db.get_setting("recorder_default") == "couchelephant"
     db.set_setting("recorder_default", "plex")        # now somebody chose it
     db.init()
     assert db.get_setting("recorder_default") == "plex"
+
+
+def test_recorder_default_normalizes_legacy_auto_on_read_and_save(client, monkeypatch):
+    db.set_setting("recorder_default", "auto")
+    assert client.get("/api/tv/settings").json()["values"]["recorder_default"] == "couchelephant"
+
+    r = client.post("/api/tv/settings", data={"recorder_default": "auto"})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert db.get_setting("recorder_default") == "couchelephant"
+
+    r = client.post("/api/tv/settings", data={"recorder_default": "plex"})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert db.get_setting("recorder_default") == "plex"
+
+    r = client.post("/settings/recorder", data={"recorder_default": "auto"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert db.get_setting("recorder_default") == "couchelephant"
+
+    assert client.post("/api/tv/settings", data={"recorder_default": "bogus"}).status_code == 400
+
+    monkeypatch.setattr(recorder, "REC_DIR", "/nonexistent-ce-test")
+    rec_list = client.get("/api/tv/recordings").json()
+    assert rec_list["recorder_available"] is False
+    assert "nonexistent-ce-test" in rec_list["recorder_note"]
 
 
 # ---------- passes, from a television ----------
@@ -1229,6 +1257,30 @@ def test_the_live_scrub_leaves_a_hole_only_where_the_copy_really_skipped(client,
     assert abs(later["scrub"]["position"] - 580) <= 2
 
 
+def test_a_recording_bar_spans_its_own_padded_window_whatever_the_guide_has(client, tuner):
+    """Started a minute before the program (lead padding): the bar is the
+    padded start to the booked end before and after the program begins, never
+    the neighbor program's window."""
+    now = int(time.time())
+    _guide("7.1", "p1", now - 1860, now - 60)
+    _guide("7.1", "p2", now - 60, now + 1740)
+    rec_id = _live_session(now, 120, uid="a1" * 16, kind="recording")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET title = 'Show p2', show_title = 'Show p2', "
+                  "begins_at = ?, ends_at = ?, starts_at = ?, stops_at = ?, "
+                  "recorded_by = 'couchelephant' WHERE id = ?",
+                  (now - 60, now + 1740, now - 120, now + 1800, rec_id))
+    seen = []
+    for secs in (10, 50, 70, 110):      # before and after the program starts
+        d = client.get(f"/api/tv/recordings/{rec_id}/now",
+                       params={"seconds": secs, "live": 1}).json()
+        s = d["scrub"]
+        seen.append((s["begins_at"], s["ends_at"], s["duration"], s["title"]))
+        assert s["fallback"] is False
+    assert len(set(seen)) == 1, seen
+    assert seen[0] == (now - 120, now + 1800, 1920, "Show p2")
+
+
 def test_the_live_scrub_with_no_guide_data_is_the_time_on_the_channel(client, tuner):
     now = int(time.time())
     rec_id = _live_session(now, 60, vcn="99.9", uid="e" * 32)
@@ -1340,3 +1392,66 @@ def test_the_copy_clock_reads_each_segment_once_and_starts_over_after_a_restart(
         f.write("two")
     recorder.copy_wall_map(uid)
     assert len(reads) == 21 + 21
+
+
+# ---------- a device allowing deletes for itself ----------
+
+def test_with_no_sign_in_a_paired_device_may_allow_deleting_itself(client, tuner):
+    rec = _record()
+    tv = _pair(client)
+    d = client.get("/api/tv/device/can-delete", headers=tv).json()
+    assert d == {"ok": True, "allowed": False, "can_change": True}
+    assert client.post(f"/api/tv/recordings/{rec['id']}/delete", headers=tv).status_code == 403
+    assert client.post("/api/tv/device/can-delete", data={"allow": "1"},
+                       headers=tv).json()["allowed"] is True
+    assert client.get("/api/tv/home", headers=tv).json()["can_delete"] is True
+    assert client.post(f"/api/tv/recordings/{rec['id']}/delete", headers=tv).json()["ok"]
+    # And back off again.
+    assert client.post("/api/tv/device/can-delete", data={"allow": "0"},
+                       headers=tv).json()["allowed"] is False
+    assert db.one("SELECT allow_delete FROM tv_devices")["allow_delete"] == 0
+
+
+def test_it_only_changes_the_device_that_asked(client, tuner):
+    a = _pair(client)
+    b = _pair(client)
+    client.post("/api/tv/device/can-delete", data={"allow": "1"}, headers=a)
+    rows = {r["id"]: r["allow_delete"] for r in db.query("SELECT * FROM tv_devices")}
+    assert sorted(rows.values()) == [0, 1]
+    assert client.get("/api/tv/device/can-delete", headers=b).json()["allowed"] is False
+
+
+def test_with_sign_in_on_a_device_key_alone_cannot_allow_deleting(client, tuner):
+    db.set_setting("auth_mode", "local")
+    admin = auth.create_user("owner", "a-good-password")
+    tv = _pair_signed_in(client, admin)
+    d = client.get("/api/tv/device/can-delete", headers=tv).json()
+    assert d["can_change"] is False
+    r = client.post("/api/tv/device/can-delete", data={"allow": "1"}, headers=tv)
+    assert r.status_code == 403 and "administrator" in r.json()["error"]
+    assert db.one("SELECT allow_delete FROM tv_devices")["allow_delete"] == 0
+
+
+def test_with_sign_in_on_a_signed_in_administrator_may(client, tuner):
+    db.set_setting("auth_mode", "local")
+    admin = auth.create_user("owner", "a-good-password")
+    tv = _pair_signed_in(client, admin)
+    client.cookies.set(auth.SESSION_COOKIE, auth.create_session(admin))
+    assert client.get("/api/tv/device/can-delete", headers=tv).json()["can_change"] is True
+    assert client.post("/api/tv/device/can-delete", data={"allow": "1"},
+                       headers=tv).json()["allowed"] is True
+
+
+def test_with_sign_in_on_a_signed_in_ordinary_user_may_not(client, tuner):
+    db.set_setting("auth_mode", "local")
+    admin = auth.create_user("owner", "a-good-password")
+    kid = auth.create_user("kid", "a-good-password", role="user")
+    tv = _pair_signed_in(client, admin)
+    client.cookies.set(auth.SESSION_COOKIE, auth.create_session(kid))
+    r = client.post("/api/tv/device/can-delete", data={"allow": "1"}, headers=tv)
+    assert r.status_code == 403
+
+
+def test_an_unpaired_caller_cannot_use_it(client, tuner):
+    assert client.post("/api/tv/device/can-delete", data={"allow": "1"}).status_code == 401
+    assert client.get("/api/tv/device/can-delete").status_code == 401

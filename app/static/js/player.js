@@ -840,6 +840,8 @@
     fetch('/api/tv/recordings/' + asked.id + '/previews').then(CE.readJson).then(function (d) {
       if (now !== asked || !d || !d.ok) return;
       previews = d;
+      // A drag or hover waiting on a newer list draws again with it.
+      if (dragF != null) showPreview(dragF);
     }).catch(function () {});
   }
   function pictureUrl(n) {

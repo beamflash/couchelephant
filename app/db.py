@@ -652,10 +652,9 @@ DEFAULTS = {
     # and Plex stays the recorder for anything that does not say otherwise.
     "tuner_url": "",
     "tuner_detected": "",
-    # Who makes a new recording: 'auto', 'plex' or 'couchelephant'. Auto is
-    # CouchElephant on an install where its recorder can run, and Plex on one
-    # where it cannot, so turning the recorder on is what makes it the default.
-    "recorder_default": "auto",
+    # Who makes a new recording: 'couchelephant' or 'plex'. Legacy 'auto'
+    # migrates to 'couchelephant' on startup.
+    "recorder_default": "couchelephant",
     # Plex recordings (Mode 1: Plex makes the recordings). Seen only there.
     "plexrec_list": "1",
     "plexrec_copy": "1",
@@ -999,6 +998,7 @@ def init() -> None:
     recart.migrate(conn)
     _strip_recurring_only_prefs(conn)
     _recorder_default_to_auto(conn)
+    _normalize_recorder_default(conn)
     _reslot_airing_ids(conn)
     _timmyd_to_webhook(conn)
     _heal_tuner_boxes(conn)
@@ -1271,6 +1271,14 @@ def _recorder_default_to_auto(conn):
                  "WHERE key = 'recorder_default' AND value = 'plex'")
     conn.execute("INSERT OR IGNORE INTO settings (key, value) "
                  "VALUES ('recorder_default_auto', '1')")
+
+
+def _normalize_recorder_default(conn):
+    """Migrate legacy 'auto' or empty/unknown values to 'couchelephant'."""
+    conn.execute(
+        "UPDATE settings SET value = 'couchelephant' "
+        "WHERE key = 'recorder_default' AND value NOT IN ('plex', 'couchelephant')"
+    )
 
 
 def _strip_recurring_only_prefs(conn):

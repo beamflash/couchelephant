@@ -1,4 +1,4 @@
-"""Settings, Recording, CouchElephant DVR: Also send recordings to Plex, in a
+"""Settings, Recording, Who records: Also send recordings to Plex, in a
 house with no Plex, clicked through in the browser."""
 import os
 

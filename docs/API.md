@@ -176,8 +176,8 @@ Recorded list.
 | `GET /hls/{uid}/master.m3u8` | The same, as a master playlist (carries `?e=<epoch>` when present) |
 | `GET /hls/{uid}/seg00000.ts` ... | Its segments (inherit `?e=<epoch>` from the playlist) |
 | `GET /api/recorder/library-suggest` | TV and Movies folders read from the Plex libraries, each with `writable` and `why`. Administrators only. Nothing is saved |
-| `GET /api/recorder/status` | What the CouchElephant DVR settings show: can it run, the tuner, the library folders and Plex libraries to choose from |
-| `POST /settings/recorder` | Save the CouchElephant DVR settings |
+| `GET /api/recorder/status` | What the Who records settings show: can it run, the tuner, the library folders and Plex libraries to choose from |
+| `POST /settings/recorder` | Save the Who records settings |
 | `POST /settings/plex-recordings` | Save Mode 1 Plex recordings settings (`plexrec_list`, `plexrec_copy`, `plexrec_copies_max`, `plexrec_delete_in_plex`, `plexrec_copy_idle_minutes`, `plexrec_cancel_keep_hours`, `plexrec_scan_finished`) |
 
 With sign-in on, a paired client sends `Authorization: Bearer <key>`. The key

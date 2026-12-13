@@ -71,6 +71,10 @@ def test_the_recorder_choice_has_no_plex_with_no_plex(house, client):
     html = client.get("/settings").text
     assert 'value="plex"' not in html
     assert "dry_run" not in html
+    assert "Who records" in html
+    assert "CouchElephant makes every recording." in html
+    assert "Record new shows with" not in html
+    assert "where it is turned on" not in html
 
 
 def test_a_plex_house_still_says_plex(plex_url, client):

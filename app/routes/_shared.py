@@ -200,7 +200,10 @@ def page(request, name, **ctx):
     # the only record.
     ctx.setdefault("theme", auth.get_pref(user["id"], "theme") if user else None)
     ctx.setdefault("auth_mode", auth.mode())
-    ctx.setdefault("settings", db.all_settings())
+    raw_settings = db.all_settings()
+    if raw_settings.get("recorder_default") not in ("couchelephant", "plex"):
+        raw_settings["recorder_default"] = "couchelephant"
+    ctx.setdefault("settings", raw_settings)
     # Plex words on a page follow this, so a house with no Plex never reads one.
     ctx.setdefault("plex", plex_set_up())
     # Not a Plex house, but finished recordings go to a Plex server.
@@ -217,6 +220,7 @@ def page(request, name, **ctx):
     # with. Every page that offers the "Recorded by" choice reads this.
     ctx.setdefault("recorder_info", {
         "available": recorder.available(),
+        "why": recorder.why_unavailable(),
         "default": recorder.default_choice(),
         "plex": ctx["plex"],
         "plex_library": ctx["plex_library"],

@@ -22,7 +22,7 @@ def folders(page, monkeypatch, tmp_path):
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="recording"]')
-    page.click('#settabs .tab:has-text("CouchElephant DVR")')
+    page.click('#settabs .tab:has-text("Who records")')
     yield page, tv
     fake_plex.STATE.sections = None
 

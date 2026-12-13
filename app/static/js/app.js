@@ -926,7 +926,7 @@ window.wireSettings = function (root) {
   }
 
   // ---- snapshot jobs ----
-  // ---- CouchElephant DVR ---------------------------------------------
+  // ---- Who records ---------------------------------------------------
   //
   // The form is plain. What needs asking is what this machine and Plex can
   // offer: whether the recorder can run at all, which tuner Plex records
@@ -1068,7 +1068,7 @@ window.wireSettings = function (root) {
       if (!d.ok || !root.querySelector('#recform')) return;
       drawPause(d.paused);
       verdict(root.querySelector('#recverdict'), d.available,
-        d.available ? 'CouchElephant DVR can run on this install.'
+        d.available ? 'CouchElephant can record on this install.'
                     : d.why + (d.plex ? ' Until then every recording is made by Plex.' : ''));
       drawTuners();
       var enc = root.querySelector('#recencsay');

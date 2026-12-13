@@ -104,7 +104,7 @@ def settings_partial(request: Request, tested: str = "", autherror: str = "",
 # What each setting may hold. The web forms and the television apps both save
 # through `apply`, so neither can store a value the other would refuse.
 CHOICES = {
-    "recorder_default": ("auto", "plex", "couchelephant"),
+    "recorder_default": ("couchelephant", "plex"),
     "recorder_encoder": ("auto", "software", "vaapi"),
     "oneoff_keep": ("all", "days_after_watched"),
     "prefer_kind": ("", "hdhr", "iptv"),
@@ -149,6 +149,10 @@ def apply(values: dict) -> list[str]:
                 refused.append(key)
                 continue
         elif key in CHOICES:
+            if key == "recorder_default":
+                value = value.lower()
+                if value in ("auto", ""):
+                    value = "couchelephant"
             if value not in CHOICES[key]:
                 refused.append(key)
                 continue
@@ -238,7 +242,7 @@ def settings_plex_recordings(
 
 
 @router.post("/settings/recorder")
-def settings_recorder(tuner_url: str = Form(""), recorder_default: str = Form("auto"),
+def settings_recorder(tuner_url: str = Form(""), recorder_default: str | None = Form(None),
                       recorder_encoder: str = Form("auto"),
                       recorder_lead_minutes: str = Form("1"),
                       recorder_trail_minutes: str = Form("3"),

@@ -440,7 +440,7 @@
         <p class="dim">The server CouchElephant rides on.</p>
         {% else %}
         {# Where a house with no Plex can make Plex its guide and recorder later.
-           Sending only the recordings is in Recording, CouchElephant DVR. #}
+           Sending only the recordings is in Recording, Who records. #}
         <h2>Add Plex (optional)</h2>
         <p class="dim">Use its guide and DVR next to your own guides and tuners.</p>
         {% endif %}
@@ -450,7 +450,7 @@
         {% if plex_library %}
         <p id="plexlibnote">Your recordings already go to this server. To use its guide
           and DVR as well, first turn off <b>Also send recordings to Plex</b> in
-          <b>Recording, CouchElephant DVR</b>.</p>
+          <b>Recording, Who records</b>.</p>
         {% else %}
         {% if plex %}
         <div class="setblock" data-find="sign in with plex account servers">
@@ -563,13 +563,13 @@
       </section>
       {% endif %}
 
-      <section data-sec="recording" data-tab="recorder" data-tab-label="CouchElephant DVR" hidden>
-        <h2>CouchElephant DVR</h2>
-        <p class="dim">Records from your tuner itself, so you can watch from the start
-          while it is still recording.{% if plex %} Plex DVR cannot do that. Plex DVR stays the
-          recorder for everything that does not say otherwise.{% endif %}</p>
-        <div class="verdict" id="recverdict" hidden>
-          <span class="vmark"></span><span class="vtext"></span></div>
+      <section data-sec="recording" data-tab="recorder" data-tab-label="Who records" hidden>
+        <h2>Who records</h2>
+        {% if not plex %}
+        <p class="dim">CouchElephant makes every recording.</p>
+        {% endif %}
+        <div class="verdict{{ ' bad' if not recorder_info.available else '' }}" id="recverdict"{{ '' if not recorder_info.available else ' hidden' }}>
+          <span class="vmark">{{ '!' if not recorder_info.available else '' }}</span><span class="vtext">{{ (recorder_info.why or 'CouchElephant cannot record on this server.') ~ (' Until then every recording is made by Plex.' if plex else '') if not recorder_info.available else '' }}</span></div>
         <div class="field" id="recpausebox" data-find="pause resume recordings stop">
           <button type="button" id="recpausebtn">Pause recordings</button>
           <span class="help" id="recpausesay" hidden>Recordings are paused. Nothing new records until you resume.</span>
@@ -617,16 +617,13 @@
         <form method="post" action="/settings/recorder" class="setform" id="recform"
               style="margin-top:14px">
           {% if plex %}
-          <div class="field" data-find="recorded by default recorder dvr couchelephant plex">
-            <label for="recdef">New recordings are made by</label>
+          <div class="field" data-find="who records new shows default recorder dvr couchelephant plex">
+            <label for="recdef">Record new shows with</label>
             <select id="recdef" name="recorder_default">
-              <option value="auto" {{ 'selected' if settings.recorder_default not in ('plex', 'couchelephant') }}>CouchElephant DVR, where it is turned on</option>
-              <option value="couchelephant" {{ 'selected' if settings.recorder_default == 'couchelephant' }}>CouchElephant DVR</option>
-              <option value="plex" {{ 'selected' if settings.recorder_default == 'plex' }}>Plex DVR</option>
+              <option value="couchelephant" {{ 'selected' if settings.recorder_default != 'plex' }}>CouchElephant</option>
+              <option value="plex" {{ 'selected' if settings.recorder_default == 'plex' }}>Plex</option>
             </select>
-            <span class="help">What a new recording or pass starts with. Each one can
-              still choose the other, and nothing already booked changes. Right now a
-              new one is made by <b>{{ 'CouchElephant DVR' if recorder_info.default == 'couchelephant' else 'Plex DVR' }}</b>.</span>
+            <span class="help">CouchElephant can play a show from the start while it records. Plex cannot.</span>
           </div>
           {% endif %}
           <div class="field" data-find="padding early late lead trail minutes">

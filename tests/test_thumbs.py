@@ -179,11 +179,26 @@ def test_a_live_copy_that_ended_and_grows_again_starts_over(fake):
     rec = _row(kind="live", state="recording")
     _fake_copy(rec["uid"], segments=1, run="closed", closed=True)
     thumbs.make_some(rec)
-    assert thumbs.index(rec)["done"] is True
+    # Closed for a moment, but live TV is never done: a player that took
+    # "done" for the end would stop asking for the list.
+    assert thumbs.index(rec)["done"] is False
     _fake_copy(rec["uid"], segments=6, run="again")
     thumbs.make_some(rec)
     got = thumbs.index(rec)
     assert got["run"] == "again" and got["done"] is False and got["count"] == 3
+
+
+def test_a_growing_copy_never_says_done_even_when_its_playlist_is_closed(fake):
+    for kind, state in (("live", "recording"), ("recording", "recording"), ("recording", "scheduled")):
+        rec = _row(kind=kind, state=state)
+        _fake_copy(rec["uid"], segments=3, run="r", closed=True)
+        thumbs.make_some(rec, limit=100)
+        assert thumbs.index(rec)["done"] is False, (kind, state)
+    # Finished, the same copy is done.
+    rec = _row(kind="recording", state="finished")
+    _fake_copy(rec["uid"], segments=3, run="r", closed=True)
+    thumbs.make_some(rec, limit=100)
+    assert thumbs.index(rec)["done"] is True
 
 
 def test_a_finished_recording_s_pictures_stay_when_its_copy_is_made_again(fake):

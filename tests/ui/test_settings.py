@@ -180,7 +180,7 @@ def test_the_dvr_section_has_a_pause_switch_that_holds_and_resumes_recordings(se
     db.set_setting("recorder_paused", "0")
     settings.goto("/settings")
     settings.click('.nav-item[data-sec="recording"]')
-    settings.click('#settabs .tab:has-text("CouchElephant DVR")')
+    settings.click('#settabs .tab:has-text("Who records")')
     btn = settings.locator("#recpausebtn")
     assert btn.inner_text() == "Pause recordings"
     assert not settings.locator("#recpausesay").is_visible()
@@ -192,11 +192,65 @@ def test_the_dvr_section_has_a_pause_switch_that_holds_and_resumes_recordings(se
     # It is the same switch the tray uses: it survives a reload.
     settings.goto("/settings")
     settings.click('.nav-item[data-sec="recording"]')
-    settings.click('#settabs .tab:has-text("CouchElephant DVR")')
+    settings.click('#settabs .tab:has-text("Who records")')
     settings.wait_for_selector("#recpausebtn:has-text('Resume recordings')")
     settings.click("#recpausebtn")
     settings.wait_for_selector("#recpausebtn:has-text('Pause recordings')")
     assert db.get_setting("recorder_paused") == "0"
+
+
+def test_who_records_shows_two_clear_options_with_plex(settings):
+    from app import db
+    db.set_setting("recorder_default", "auto")
+    settings.goto("/settings")
+    settings.click('.nav-item[data-sec="recording"]')
+    settings.click('#settabs .tab:has-text("Who records")')
+    sec = settings.locator('section[data-tab="recorder"]')
+    assert sec.locator("h2").inner_text().strip() == "Who records"
+    assert sec.locator('label[for="recdef"]').text_content().strip() == "Record new shows with"
+    opts = sec.locator("#recdef option").all_inner_texts()
+    assert opts == ["CouchElephant", "Plex"]
+    assert sec.locator("#recdef").input_value() == "couchelephant"
+    assert "CouchElephant can play a show from the start while it records. Plex cannot." in sec.inner_text()
+    sec.locator("#recdef").select_option("plex")
+    with settings.expect_response(lambda r: r.url.endswith("/settings/recorder")
+                                  and r.request.method == "POST"):
+        sec.locator('#recform button.primary:has-text("Save")').click()
+    assert db.get_setting("recorder_default") == "plex"
+    sec.locator("#recdef").select_option("couchelephant")
+    with settings.expect_response(lambda r: r.url.endswith("/settings/recorder")
+                                  and r.request.method == "POST"):
+        sec.locator('#recform button.primary:has-text("Save")').click()
+    assert db.get_setting("recorder_default") == "couchelephant"
+
+
+def test_who_records_has_no_picker_without_plex(page, tuner):
+    from app import db, guides
+    from tests.test_no_plex_start import _guide_source
+    guides.forget_plex()
+    with db.tx() as c:
+        c.execute("DELETE FROM guide_sources WHERE kind = 'plex'")
+    _guide_source()
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="recording"]')
+    sec = page.locator('section[data-tab="recorder"]')
+    assert sec.locator("h2").inner_text().strip() == "Who records"
+    assert sec.locator("#recdef").count() == 0
+    assert "CouchElephant makes every recording." in sec.inner_text()
+    assert "Record new shows with" not in sec.inner_text()
+
+
+def test_who_records_shows_why_when_recorder_cannot_run(settings, monkeypatch):
+    from app import recorder
+    monkeypatch.setattr(recorder, "REC_DIR", "/nonexistent-ce-test")
+    settings.goto("/settings")
+    settings.click('.nav-item[data-sec="recording"]')
+    settings.click('#settabs .tab:has-text("Who records")')
+    settings.wait_for_selector("#recverdict.bad:not([hidden])")
+    text = settings.locator("#recverdict").inner_text()
+    assert "There is no /nonexistent-ce-test folder." in text
+    assert ("Mount one on the container" in text or "Create it" in text)
 
 
 def _add_webhook(page, name, url):

@@ -364,7 +364,7 @@ def _stand_in_note(matchup: str, listed_as: str) -> dict:
         "title": matchup,
         "listed_as": listed_as or "",
         "stand_in_note": (
-            f"The Plex guide lists this slot as \"{listed_as}\" because the "
+            f"The guide lists this slot as \"{listed_as}\" because the "
             f"broadcaster has not named the teams yet. The league's schedule "
             f"puts {matchup} here, so CouchElephant booked the slot. Plex shows "
             f"the generic name until its guide catches up. When the guide names "
@@ -444,7 +444,7 @@ async def api_schedule_retry(airing_id: str = Form(...)):
     row = sync._airing_for_schedule(airing_id)
     if not row:
         return JSONResponse({"ok": False, "error":
-                             "That broadcast is no longer in the Plex guide."},
+                             "That broadcast is no longer in the guide."},
                             status_code=409)
     p = db.one("SELECT * FROM passes WHERE id = ?", (f["fail_pass_id"],)) \
         if f["fail_pass_id"] else None
@@ -711,15 +711,16 @@ def api_rule_options(kind: str = "team", team_id: str = "", series: str = "",
         # stale id on its own finds nothing.
         _t = db.one("SELECT name FROM teams WHERE id = ?", (_int(team_id),))
         rows = passes.candidate_airings(_int(team_id),
-                                        team_name=_t["name"] if _t else None) or (
-            passes.any_airing() if ce_pass else [])
+                                        team_name=_t["name"] if _t else None) or passes.any_airing()
     else:
-        rows = passes.series_airings((series or "").strip()) or (
-            passes.any_airing() if ce_pass else [])
+        rows = passes.series_airings((series or "").strip()) or passes.any_airing()
     if not rows:
-        return JSONResponse({"ok": False, "error":
-                             "Nothing from this is in the guide yet, so Plex has no "
-                             "options to offer for it."})
+        # An empty guide. A pass can still be added and picks games up when
+        # they show; there are just no Plex options to show yet.
+        return JSONResponse({
+            "ok": True, "templates": [], "sample": "",
+            "sporty": bool(kind == "team" or sporty),
+            "sports_padding": SPORTS_PADDING})
     row = rows[0]
     try:
         with plex_session(row) as plex:
@@ -1206,6 +1207,14 @@ async def api_filter_preview(filter: str = Form(...), networks: str = Form(""),
     })
 
 
+def added_message(kind: str, label: str) -> str:
+    """What every client says after a pass is saved and nothing is in the guide
+    yet. Never names Plex: the guide may come from anywhere."""
+    what = "game" if kind == "team" else "episode"
+    return (f"Added. CouchElephant will record every {label} {what} as soon as "
+            "it shows up in the guide.")
+
+
 @router.post("/api/rules")
 async def api_rule_create(kind: str = Form("team"), team_id: str = Form(""),
                           series: str = Form(""), networks: str = Form(""),
@@ -1258,10 +1267,7 @@ async def api_rule_create(kind: str = Form("team"), team_id: str = Form(""),
                                      "error": f"You already follow {label}."},
                                     status_code=409)
             return JSONResponse({"ok": True, "ce_rule": True, "waiting": True,
-                                 "message":
-                                 f"Following {label}. It is not in the guide yet, so "
-                                 "nothing is scheduled. CouchElephant starts booking "
-                                 "its games the moment it appears."})
+                                 "message": added_message("team", label)})
     else:
         label = (series or "").strip()
         if not label:
@@ -1270,8 +1276,8 @@ async def api_rule_create(kind: str = Form("team"), team_id: str = Form(""),
 
     # A program Plex does not guide cannot be a Plex rule.
     plex_rule = bool(rows) and passes.plex_can_record(rows[0])
-    if not (nets or chans or ours or per_game not in (None, "one")) and (
-            plex_rule or not rows):
+    # Nothing in the guide is no reason to refuse: a pass of ours waits for it.
+    if plex_rule and not (nets or chans or ours or per_game not in (None, "one")):
         return await asyncio.to_thread(_make_plex_rule, label, rows, template, prefs)
 
     _, label, created = await asyncio.to_thread(
@@ -1286,6 +1292,9 @@ async def api_rule_create(kind: str = Form("team"), team_id: str = Form(""),
     done = await asyncio.to_thread(passes.run_passes)
     made = len([d for d in done if d["action"] == "scheduled"])
     where = " or ".join(nets + chans)
+    if not rows and not made:
+        return JSONResponse({"ok": True, "ce_rule": True, "waiting": True,
+                             "message": added_message(kind, label)})
     return JSONResponse({"ok": True, "ce_rule": True, "message":
                          f"CouchElephant is following {label}"
                          + (f", only from {where}" if where else "")
