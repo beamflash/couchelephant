@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Cross-OS and network share handovers.** Handing a recording to Plex (or
+  filing into CouchElephant's own library) now inherits group and world write
+  permissions from the parent folder (defaulting to `775` / `664`) instead of
+  stripping them with hardcoded `755` / `644`, and tolerates `chmod` errors on
+  SMB/CIFS, SSHFS, NTFS, and exFAT mounts.
+- **Windows Plex folder scans and reserved names.** Targeted Plex scans now
+  normalize path separators (`\` vs `/`) to match the Plex server's OS, Plex
+  file lookups match Windows backslashes, `clean()` escapes Windows reserved
+  names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`..`LPT9`), and `.part` replacements
+  retry briefly on Windows/SMB sharing locks before cleaning up cleanly.
+- **Clearer Windows folder permission guidance.** Unwritable folder notices on
+  Windows or for Windows/UNC paths now point to Windows Security and SMB share
+  permissions instead of Unix `chmod`.
+- **Clearer Plex delete refusal errors.** When Plex returns HTTP 400 or 403 on
+  a delete, CouchElephant now explains that Plex refused the delete and points
+  to share folder permissions (`PUID`/`PGID`) and Plex's Allow media deletion
+  setting, instead of saying Plex did not answer.
+
 ## 1.5.79 - 2026-12-12
 
 ### Fixed

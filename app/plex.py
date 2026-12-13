@@ -17,6 +17,18 @@ import httpx
 TIMEOUT = httpx.Timeout(120.0, connect=15.0)
 
 
+def delete_error_message(exc: BaseException) -> str:
+    """Turn a Plex delete failure into a clear message for the user."""
+    if isinstance(exc, PlexError) and exc.status in (400, 403):
+        return (
+            f"Plex refused to delete it (HTTP {exc.status}). "
+            "Check folder permissions on your media share (set PUID and PGID "
+            "to match Plex) and confirm Allow media deletion is on in Plex "
+            "Settings, Library."
+        )
+    return f"Plex did not answer, so nothing was deleted: {exc}"
+
+
 class PlexError(RuntimeError):
     """A Plex request failed.
 
@@ -464,7 +476,7 @@ def norm_title(t) -> str:
 def _has_file(item: dict, name: str) -> bool:
     for media in item.get("Media") or []:
         for part in media.get("Part") or []:
-            if (part.get("file") or "").rsplit("/", 1)[-1] == name:
+            if (part.get("file") or "").replace("\\", "/").rsplit("/", 1)[-1] == name:
                 return True
     return False
 

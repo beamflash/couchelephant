@@ -1356,7 +1356,7 @@ def _inside_mount(plex_path: str) -> str | None:
     path's tail under the mount: /data/media/TV becomes TV, then media/TV,
     and the first one that is a folder wins.
     """
-    parts = [p for p in plex_path.split("/") if p]
+    parts = [p for p in plex_path.replace("\\", "/").split("/") if p]
     for i in range(len(parts) - 1, -1, -1):
         rel = "/".join(parts[i:])
         if os.path.isdir(os.path.join(handover.LIB_DIR, rel)):

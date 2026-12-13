@@ -24,6 +24,7 @@ machine that holds the disk, can. We say which folder and what to run.
 """
 import json
 import logging
+import ntpath
 import os
 import shlex
 import stat
@@ -256,7 +257,7 @@ def _root_settings() -> dict[str, str]:
         if not folder:
             continue
         if handover.LIB_DIR:
-            folder = os.path.join(handover.LIB_DIR, folder.strip("/"))
+            folder = os.path.join(handover.LIB_DIR, folder.strip("\\/"))
         elif not os.path.isabs(folder):
             continue
         out[k] = folder
@@ -310,8 +311,49 @@ def _learn_plex_roots() -> None:
         d = sections.get((db.get_setting(f"recorder_{k}_section") or "").strip())
         places = (d or {}).get("Location") or []
         if len(places) == 1 and places[0].get("path"):
-            found[k] = places[0]["path"].rstrip("/")
+            found[k] = places[0]["path"].rstrip("\\/")
     db.set_setting("folders_plex_roots", json.dumps(found))
+
+
+def _is_windows_path(path: str | None) -> bool:
+    if not path:
+        return False
+    return (path.startswith("\\\\")
+            or (len(path) >= 2 and path[0].isalpha() and path[1] == ":")
+            or "\\" in path)
+
+
+def _is_unc_path(path: str | None) -> bool:
+    return bool(path and path.startswith("\\\\"))
+
+
+def _under_root(folder: str, root: str) -> bool:
+    if os.name == "nt" or _is_windows_path(folder) or _is_windows_path(root):
+        fn = folder.rstrip("\\/").replace("/", "\\").lower()
+        rn = root.rstrip("\\/").replace("/", "\\").lower()
+        return fn == rn or fn.startswith(rn + "\\")
+    return folder == root or folder.startswith(root.rstrip("/") + "/")
+
+
+def _same_path(a: str, b: str, win: bool) -> bool:
+    if win:
+        return a.rstrip("\\/").replace("/", "\\").lower() == b.rstrip("\\/").replace("/", "\\").lower()
+    return a.rstrip("/") == b.rstrip("/")
+
+
+def _win_guidance(target: str | None, *, word: str | None = None,
+                  unc: bool = False) -> str:
+    if unc or _is_unc_path(target):
+        if target:
+            return (f"Check Windows Security and SMB share permissions on "
+                    f"{target} (or the shared folder on the server).")
+        return (f"Check Windows Security and SMB share permissions on your "
+                f"{word} library folder.")
+    if target:
+        return (f"Check Security permissions on {target} in Windows File "
+                f"Explorer (Properties, Security) so CouchElephant can write to it.")
+    return (f"Check Security permissions on your {word} library folder in "
+            f"Windows File Explorer (Properties, Security).")
 
 
 def describe(folder: str) -> dict:
@@ -323,35 +365,54 @@ def describe(folder: str) -> dict:
     from . import handover
     kind = root = None
     for k, r in _root_settings().items():
-        if folder == r or folder.startswith(r.rstrip("/") + "/"):
+        if _under_root(folder, r):
             kind, root = k, r
             break
     if not kind:
-        return {"label": f'the folder {folder}', "root": False,
-                "cmd": f"chmod -R a+rwX {shlex.quote(folder)}"}
+        win = os.name == "nt" or _is_windows_path(folder)
+        cmd = _win_guidance(folder) if win else f"chmod -R a+rwX {shlex.quote(folder)}"
+        return {"label": f'the folder {folder}', "root": False, "cmd": cmd, "windows": win}
     if kind == "library":
-        if folder == root:
+        win = os.name == "nt" or _is_windows_path(folder) or _is_windows_path(root)
+        if _same_path(folder, root, win):
+            cmd = _win_guidance(root) if win else f"chmod a+rwx {shlex.quote(root)}"
             return {"label": "the CouchElephant library folder", "root": True,
-                    "cmd": f"chmod a+rwx {shlex.quote(root)}"}
-        sub = os.path.relpath(folder, root)
+                    "cmd": cmd, "windows": win}
+        sub = (ntpath if win else os.path).relpath(folder, root)
+        cmd = _win_guidance(folder) if win else f"chmod -R a+rwX {shlex.quote(folder)}"
         return {"label": f'the folder "{sub}" in the CouchElephant library',
-                "root": False, "cmd": f"chmod -R a+rwX {shlex.quote(folder)}"}
+                "root": False, "cmd": cmd, "windows": win}
     word = "TV" if kind == "shows" else "movies"
     plex = _plex_roots().get(kind)
     if not handover.LIB_DIR:
         plex = root                 # a native install sees the real path
-    if folder == root:
-        cmd = (f"chmod a+rwx {shlex.quote(plex)}" if plex else
-               f"chmod a+rwx on your {word} library folder itself, and only that folder")
-        return {"label": f"the {word} library folder", "root": True, "cmd": cmd}
-    sub = os.path.relpath(folder, root)
-    if plex:
+    win = (os.name == "nt" or _is_windows_path(folder)
+           or _is_windows_path(root) or _is_windows_path(plex))
+    unc = _is_unc_path(folder) or _is_unc_path(plex)
+    if _same_path(folder, root, win):
+        if win:
+            cmd = _win_guidance(plex, word=word, unc=unc)
+        else:
+            cmd = (f"chmod a+rwx {shlex.quote(plex)}" if plex else
+                   f"chmod a+rwx on your {word} library folder itself, and only that folder")
+        return {"label": f"the {word} library folder", "root": True,
+                "cmd": cmd, "windows": win}
+    sub = (ntpath if win else os.path).relpath(folder, root)
+    if win:
+        if plex and _is_windows_path(plex):
+            target = ntpath.join(plex, sub.replace("/", "\\"))
+        elif plex:
+            target = plex.rstrip("/") + "/" + sub.replace("\\", "/")
+        else:
+            target = None
+        cmd = _win_guidance(target, word=word, unc=unc)
+    elif plex:
         cmd = f"chmod -R a+rwX {shlex.quote(plex + '/' + sub)}"
     else:
         cmd = (f"cd to your {word} library folder, then: "
                f"chmod -R a+rwX {shlex.quote(sub)}")
     return {"label": f'the folder "{sub}" in the {word} library', "root": False,
-            "cmd": cmd}
+            "cmd": cmd, "windows": win}
 
 
 def is_unraid() -> bool:
@@ -373,12 +434,23 @@ def cannot_write(folder: str) -> str:
 def fix_command(blocked: list[str]) -> str:
     """What to run, and where: on the machine that holds the library."""
     ds = [describe(f) for f in blocked]
-    text = ("On the machine that holds the library, run:\n"
-            + " ; ".join(d["cmd"] for d in ds))
-    if any(d["root"] for d in ds):
-        text += ("\nThat is the library folder itself, so do not use -R on all of it. "
-                 "Make the show's folder there yourself, or fix only that folder's own mode.")
-    return text
+    unix_ds = [d for d in ds if not d.get("windows")]
+    win_ds = [d for d in ds if d.get("windows")]
+    parts = []
+    if unix_ds:
+        text = ("On the machine that holds the library, run:\n"
+                + " ; ".join(d["cmd"] for d in unix_ds))
+        if any(d["root"] for d in unix_ds):
+            text += ("\nThat is the library folder itself, so do not use -R on all of it. "
+                     "Make the show's folder there yourself, or fix only that folder's own mode.")
+        parts.append(text)
+    if win_ds:
+        text = "\n".join(d["cmd"] for d in win_ds)
+        if any(d["root"] for d in win_ds):
+            text += ("\nThat is the library folder itself. "
+                     "Make the show's folder there yourself, or give write permission on that folder.")
+        parts.append(text)
+    return "\n".join(parts)
 
 
 # ---------- which user ----------
@@ -690,8 +762,7 @@ def refresh(now: int | None = None, rescan: bool = False) -> None:
             # One library folder blinked out of sight: its last results stay,
             # and the pass is due again in a minute.
             found = sorted(set(found) | {
-                f for f in old if any(f == r or f.startswith(r.rstrip("/") + "/")
-                                      for r in gone)})
+                f for f in old if any(_under_root(f, r) for r in gone)})
             at = _stored().get("at") or 0
             _hold_until = time.time() + 60
         else:

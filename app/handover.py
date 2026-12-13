@@ -8,10 +8,12 @@ The viewing copy is never touched here, so a recording stays playable in
 CouchElephant before, during and after the move.
 """
 import datetime
+import errno
 import logging
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 import zoneinfo
@@ -20,7 +22,7 @@ import httpx
 
 from . import db, folders, ondemand, paths, recorder
 from .guides import plex_connected
-from .plex import Plex, PlexError
+from .plex import Plex, PlexError, delete_error_message
 
 log = logging.getLogger("couchelephant.handover")
 
@@ -69,13 +71,24 @@ def why_unavailable(rec=None) -> str | None:
 # ---------- the name Plex is given ----------
 
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WIN_RESERVED = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
 
 
 def clean(name: str) -> str:
     """A name every filesystem accepts. Never empty."""
     out = _BAD.sub(" ", name or "")
-    out = re.sub(r"\s+", " ", out).strip().rstrip(".")
-    return out or "Untitled"
+    out = re.sub(r"\s+", " ", out).strip().rstrip(" .")
+    if not out:
+        return "Untitled"
+    head, dot, tail = out.partition(".")
+    stem = head.rstrip(" .")
+    if stem.upper() in _WIN_RESERVED:
+        out = f"{stem}_{dot}{tail}"
+    return out
 
 
 def _zone():
@@ -169,8 +182,37 @@ def _plex_folder(plex: Plex, section: str, rel_dir: str) -> str | None:
         if str(d.get("key")) == str(section):
             places = d.get("Location") or []
             if len(places) == 1 and places[0].get("path"):
-                return places[0]["path"].rstrip("/") + "/" + rel_dir
+                base = places[0]["path"]
+                if "\\" in base:
+                    rel = rel_dir.replace("/", "\\").strip("\\/")
+                    base = base.rstrip("\\/")
+                    return f"{base}\\{rel}" if rel and rel != "." else base
+                rel = rel_dir.replace("\\", "/").strip("/")
+                base = base.rstrip("/")
+                return f"{base}/{rel}" if rel and rel != "." else base
     return None
+
+
+_REPLACE_DELAYS = (0.2, 0.4, 0.8, 1.0)
+
+
+def _share_modes(parent: str | None) -> tuple[int, int]:
+    """Return (dir_mode, file_mode), inheriting group and other write bits."""
+    write_bits = 0
+    if parent:
+        try:
+            write_bits = stat.S_IMODE(os.stat(parent).st_mode) & (stat.S_IWGRP | stat.S_IWOTH)
+        except OSError:
+            pass
+    return 0o775 | write_bits, 0o664 | write_bits
+
+
+def _safe_chmod(path: str, mode: int) -> None:
+    """Apply `mode`, ignoring filesystems (SMB, SSHFS, NTFS/exFAT) that refuse chmod."""
+    try:
+        os.chmod(path, mode)
+    except OSError as e:
+        log.debug("chmod %o on %s skipped: %s", mode, path, e)
 
 
 def _make_folders(path: str) -> None:
@@ -179,24 +221,69 @@ def _make_folders(path: str) -> None:
     missing = []
     while path and not os.path.isdir(path):
         missing.append(path)
-        path = os.path.dirname(path)
+        up = os.path.dirname(path)
+        if up == path:
+            break
+        path = up
+    if not missing:
+        return
+    dir_mode, _ = _share_modes(path or ".")
     for d in reversed(missing):
         os.makedirs(d, exist_ok=True)
-        os.chmod(d, 0o755)
+        _safe_chmod(d, dir_mode)
 
 
-def _copy(src: str, dest: str) -> None:
+def _is_sharing_error(exc: OSError) -> bool:
+    if isinstance(exc, PermissionError):
+        return True
+    if getattr(exc, "winerror", None) in (5, 32):
+        return True
+    return exc.errno in (errno.EACCES, errno.EBUSY)
+
+
+def _replace_with_retry(src: str, dest: str, *, cleanup: str | None = None,
+                        sleep=time.sleep, fn=None) -> None:
+    """Move `src` to `dest`, retrying briefly on Windows/SMB sharing locks."""
+    if fn is None:
+        fn = os.replace
+    for idx in range(len(_REPLACE_DELAYS) + 1):
+        try:
+            fn(src, dest)
+            return
+        except OSError as e:
+            if not _is_sharing_error(e):
+                raise
+            if idx < len(_REPLACE_DELAYS):
+                sleep(_REPLACE_DELAYS[idx])
+                continue
+            if cleanup:
+                try:
+                    os.remove(cleanup)
+                except OSError:
+                    pass
+            raise HandoverError(
+                "Could not move the file into place because another program "
+                "(such as antivirus software or Plex) had it open."
+            ) from e
+
+
+def _copy(src: str, dest: str, *, sleep=time.sleep) -> None:
     size = os.path.getsize(src)
     if os.path.exists(dest) and os.path.getsize(dest) == size:
         return                      # an earlier attempt got this far
-    _make_folders(os.path.dirname(dest))
+    parent = os.path.dirname(dest)
+    _make_folders(parent)
+    _, file_mode = _share_modes(parent or ".")
     part = dest + ".part"           # an ending Plex does not read
     shutil.copyfile(src, part)
-    os.chmod(part, 0o644)           # Plex runs as its own user
+    _safe_chmod(part, file_mode)    # Plex runs as its own user
     if os.path.getsize(part) != size:
-        os.remove(part)
+        try:
+            os.remove(part)
+        except OSError:
+            pass
         raise HandoverError("The copy into the Plex library came out the wrong size.")
-    os.replace(part, dest)
+    _replace_with_retry(part, dest, cleanup=part, sleep=sleep)
 
 
 def target_dir(rec, cache: dict | None = None) -> str | None:
@@ -261,7 +348,7 @@ def hand_over(rec) -> None:
         prev = os.path.join(root, old_rel)
         if prev.endswith(".ts") and os.path.isfile(prev) and not os.path.exists(dest):
             _make_folders(os.path.dirname(dest))
-            os.replace(prev, dest)
+            _replace_with_retry(prev, dest)
             moved_from = os.path.dirname(old_rel)
             try:
                 os.rmdir(os.path.dirname(prev))
@@ -537,8 +624,7 @@ def delete(rec) -> None:
                     if section:
                         plex.scan(section)
         except (PlexError, httpx.HTTPError) as e:
-            # Not answering at all is an httpx error and never a PlexError.
-            raise HandoverError(f"Plex did not answer, so nothing was deleted: {e}") from e
+            raise HandoverError(delete_error_message(e)) from e
         except OSError as e:
             raise HandoverError(f"Could not remove the file from the Plex library: {e}") from e
     recorder.cancel(rec["id"])

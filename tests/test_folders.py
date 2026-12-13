@@ -916,6 +916,25 @@ def test_the_fix_is_on_its_own_line_with_nothing_after_it_to_copy(lib):
     assert fix.splitlines()[-1].startswith("chmod")
 
 
+def test_windows_paths_and_windows_host_never_emit_chmod(tmp_path, monkeypatch):
+    win_local = r"C:\Media\TV\NFL Football (2002)"
+    win_unc = r"\\bigboss\media\tv\NFL Football (2002)"
+    for path in (win_local, win_unc):
+        d = folders.describe(path)
+        fix = folders.fix_command([path])
+        assert "chmod" not in d["cmd"]
+        assert "chmod" not in fix
+        assert "Security" in d["cmd"]
+    assert "SMB share permissions" in folders.describe(win_unc)["cmd"]
+
+    monkeypatch.setattr(os, "name", "nt")
+    d_nt = folders.describe(str(tmp_path / "tv" / "Show"))
+    fix_nt = folders.fix_command([str(tmp_path / "tv" / "Show")])
+    assert "chmod" not in d_nt["cmd"]
+    assert "chmod" not in fix_nt
+    assert "Security" in d_nt["cmd"]
+
+
 # ---- retry says the real reason ----
 
 def test_retry_now_files_into_our_library_when_the_handover_is_off(tuner, lib, client, monkeypatch):

@@ -107,3 +107,12 @@ def test_the_client_reuses_one_connection(plex):
     first = plex._client()
     plex.server_info()
     assert plex._client() is first
+
+
+def test_has_file_matches_windows_and_posix_paths():
+    from app.plex import _has_file
+    win_item = {"Media": [{"Part": [{"file": r"D:\Media\TV\Show\Season 01\Show - S01E01.ts"}]}]}
+    posix_item = {"Media": [{"Part": [{"file": "/media/tv/Show/Season 01/Show - S01E01.ts"}]}]}
+    assert _has_file(win_item, "Show - S01E01.ts")
+    assert _has_file(posix_item, "Show - S01E01.ts")
+    assert not _has_file(win_item, "Other.ts")

@@ -110,7 +110,7 @@ def file_into_library(rec) -> str | None:
         recorder._set(rec["id"], library_path=dest, filed_at=int(time.time()))
     handover._make_folders(os.path.dirname(dest))
     try:
-        os.rename(src, dest)            # one filesystem: no copy, same file
+        handover._replace_with_retry(src, dest, fn=lambda a, b: os.rename(a, b))
     except OSError as e:
         if e.errno != errno.EXDEV:
             raise

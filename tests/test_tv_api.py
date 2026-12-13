@@ -4,6 +4,8 @@ import hmac
 import os
 import time
 
+import pytest
+
 from app import auth, db, paths, recorder
 from app.routes import tv as tv_routes
 from tests import fake_plex
@@ -488,7 +490,34 @@ def test_nothing_is_deleted_when_plex_cannot_be_reached(client, tuner, plex):
     done = recorder.get(rec["id"])
     db.set_setting("plex_url", "http://127.0.0.1:1")
     r = client.post(f"/api/tv/recordings/{rec['id']}/delete")
-    assert r.status_code == 409 and "nothing was deleted" in r.json()["error"]
+    assert r.status_code == 409 and "Plex did not answer" in r.json()["error"]
+    assert "nothing was deleted" in r.json()["error"]
+    assert os.path.exists(done["plex_path"]) and recorder.get(rec["id"]) is not None
+
+
+@pytest.mark.parametrize("status", [400, 403])
+def test_plex_400_or_403_delete_refusal_explains_permissions_and_setting(
+        client, tuner, plex, monkeypatch, status):
+    from app import handover
+    from app.plex import Plex, PlexError
+    for k, v in (("recorder_shows_folder", "tv"), ("recorder_shows_section", "2")):
+        db.set_setting(k, v)
+    os.makedirs(os.path.join(handover.LIB_DIR, "tv"))
+    rec = _record()
+    handover.tick(wait=True)
+    done = recorder.get(rec["id"])
+
+    def refused(self, key):
+        raise PlexError(f"delete of item {key} -> HTTP {status}", status)
+
+    monkeypatch.setattr(Plex, "delete_item", refused)
+    r = client.post(f"/api/tv/recordings/{rec['id']}/delete")
+    assert r.status_code == 409
+    err = r.json()["error"]
+    assert f"Plex refused to delete it (HTTP {status})" in err
+    assert "PUID" in err and "PGID" in err
+    assert "Allow media deletion" in err
+    assert "Plex did not answer" not in err
     assert os.path.exists(done["plex_path"]) and recorder.get(rec["id"]) is not None
 
 

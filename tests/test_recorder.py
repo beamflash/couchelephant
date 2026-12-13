@@ -763,9 +763,9 @@ def test_the_library_copy_is_readable_by_plex_under_a_private_umask(tmp_path):
         handover._copy(str(src), str(dest))
     finally:
         os.umask(old)
-    assert dest.stat().st_mode & 0o777 == 0o644
-    assert (tmp_path / "lib").stat().st_mode & 0o777 == 0o755
-    assert (tmp_path / "lib" / "Series" / "Season 01").stat().st_mode & 0o777 == 0o755
+    assert dest.stat().st_mode & 0o777 == 0o664
+    assert (tmp_path / "lib").stat().st_mode & 0o777 == 0o775
+    assert (tmp_path / "lib" / "Series" / "Season 01").stat().st_mode & 0o777 == 0o775
 
 
 def test_surround_takes_the_sound_twice_copied_first_and_stereo_second():

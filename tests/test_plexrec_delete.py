@@ -83,6 +83,22 @@ def test_plex_not_answering_deletes_nothing(mode1, client, monkeypatch):
     assert not _gone(r) and os.path.exists(local) and _hidden() == []
 
 
+@pytest.mark.parametrize("status", [400, 403])
+def test_plex_400_or_403_refusal_deletes_nothing_and_says_why(mode1, client, monkeypatch, status):
+    r, local = _make(mode1)
+
+    def refused(self, key):
+        raise PlexError(f"delete of item {key} -> HTTP {status}", status)
+    monkeypatch.setattr(Plex, "delete_item", refused)
+    got = client.post(f"/api/tv/recordings/{r['id']}/delete")
+    assert got.status_code == 409
+    err = got.json()["error"]
+    assert f"Plex refused to delete it (HTTP {status})" in err
+    assert "Allow media deletion" in err
+    assert "Plex did not answer" not in err
+    assert not _gone(r) and os.path.exists(local) and _hidden() == []
+
+
 def test_delete_never_writes_in_a_plex_folder(mode1, plex_folder_guard):
     db.set_setting("plexrec_delete_in_plex", "0")
     r, local = _make(mode1)

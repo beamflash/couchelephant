@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 import httpx
 
 from .. import db, ondemand, passes, recart, recorder, sync
-from ..plex import Plex, PlexError, norm_title
+from ..plex import Plex, PlexError, delete_error_message, norm_title
 from ..plex import library_key as _library_key
 from . import PLEX, copying, flag, notices, on, places
 
@@ -358,8 +358,7 @@ def delete(rec, also_in_plex: bool | None = None) -> None:
             with Plex(*_plex_params()) as plex:
                 plex.delete_item(rk)
         except (PlexError, httpx.HTTPError) as e:
-            # Not answering at all is an httpx error and never a PlexError.
-            raise HandoverError(f"Plex did not answer, so nothing was deleted: {e}") from e
+            raise HandoverError(delete_error_message(e)) from e
     else:
         keys = [_hidden_key(rk)] if rk else []
         if in_progress(rec) and rec["plex_grab_id"]:
