@@ -89,3 +89,20 @@ Future, after the first Apple App Store release; nothing built until the owner
 says go. One native Android app with the same experience as the Apple apps,
 own player controls on Media3. Plan, test approach and risks:
 `docs/specs/2026-12-12-android-apps-plan.md`.
+
+
+## Optional hosted AI add-on ($2.99/mo or $29.99/yr) and AI features (owner, 2026-12-14)
+
+Future, not scheduled yet; BYO API keys, Ollama, and local CLIs remain free and
+unrestricted in the MIT server so the hosted relay is strictly an optional
+convenience. Backed by a small Beamflash relay over Gemini Flash / Flash-Lite
+with fair-use throttling past ~300 hrs/mo to protect margin.
+
+Planned features for the hosted AI tier (and BYO AI Services):
+- **AI-assisted ad detection** (building now in the server AI Services layer).
+- **Tonight's picks (recommendations):** matches the 14-day guide against watch
+  history and passes (text-only, fractions of a cent).
+- **Natural-language recording passes:** turns plain requests like "record any
+  80s sci-fi movies after 8 PM" into pass rules.
+- **Guide title and metadata cleanup:** fixes messy OTA/IPTV descriptions and
+  missing episode details.
