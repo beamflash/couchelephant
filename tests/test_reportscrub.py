@@ -242,6 +242,8 @@ def test_ai_provider_secrets_and_urls_are_scrubbed():
     from app import logring, reportbuild
     from app.reportscrub import ai_provider_secrets
 
+    assert ai_provider_secrets() == ([], [])
+
     logring.install()
     logring.clear()
     try:
@@ -250,19 +252,31 @@ def test_ai_provider_secrets_and_urls_are_scrubbed():
                 "INSERT INTO ai_providers (id, api_key, base_url) VALUES (?, ?, ?)",
                 ("openai_compat", "sk-ant-supersecret999", "http://192.168.1.50:11434/v1"),
             )
+            c.execute(
+                "INSERT INTO ai_providers (id, api_key, base_url) VALUES (?, ?, ?)",
+                ("openai", "my-local-secret", "http://ollama-box:11434/v1"),
+            )
         secret_values, host_urls = ai_provider_secrets()
         assert "sk-ant-supersecret999" in secret_values
+        assert "my-local-secret" in secret_values
         assert "http://192.168.1.50:11434/v1" in host_urls
+        assert "http://ollama-box:11434/v1" in host_urls
+
+        # Generic regexes alone miss a short all-alpha secret and a bare hostname.
+        bare_msg = "ollama-box returned timeout with my-local-secret"
+        assert "my-local-secret" in Scrubber().text(bare_msg)
+        assert "ollama-box" in Scrubber().text(bare_msg)
 
         log = logging.getLogger("couchelephant")
         log.info("calling http://192.168.1.50:11434/v1 with sk-ant-supersecret999")
+        log.info(bare_msg)
         scrubber = reportbuild.make_scrubber()
         part = reportbuild.server_part(scrubber)
         payload = reportbuild.build_report(
             source="web",
             app={"v": "1"},
-            trigger={"note": "key sk-ant-supersecret999 at http://192.168.1.50:11434/v1"},
-            app_log=["POST http://192.168.1.50:11434/v1 sk-ant-supersecret999"],
+            trigger={"note": "key my-local-secret at ollama-box"},
+            app_log=["POST http://192.168.1.50:11434/v1 sk-ant-supersecret999", bare_msg],
             server=part,
             server_note=None,
             message="ok",
@@ -271,10 +285,29 @@ def test_ai_provider_secrets_and_urls_are_scrubbed():
         )
         dumped = json.dumps(payload)
         assert "sk-ant-supersecret999" not in dumped
+        assert "my-local-secret" not in dumped
         assert "192.168.1.50" not in dumped
+        assert "ollama-box" not in dumped
         assert "private-lan:11434" in dumped
     finally:
         logring.clear()
+
+
+def test_ai_provider_secrets_returns_empty_on_uninitialized_db(tmp_path, monkeypatch):
+    import sqlite3
+
+    from app.reportscrub import ai_provider_secrets
+
+    empty_db = tmp_path / "uninit.db"
+    sqlite3.connect(empty_db).close()
+    monkeypatch.setattr(db, "DB_PATH", str(empty_db))
+    if hasattr(db._local, "conn"):
+        del db._local.conn
+    try:
+        assert ai_provider_secrets() == ([], [])
+    finally:
+        if hasattr(db._local, "conn"):
+            del db._local.conn
 
 
 def test_ai_settings_classified_in_scrubber():

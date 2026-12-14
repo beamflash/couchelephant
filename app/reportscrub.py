@@ -69,7 +69,11 @@ def ai_provider_secrets() -> tuple[list[str], list[str]]:
 
     secrets_: list[str] = []
     hosts: list[str] = []
-    for r in db.query("SELECT api_key, base_url FROM ai_providers"):
+    try:
+        rows = db.query("SELECT api_key, base_url FROM ai_providers")
+    except Exception:
+        return [], []
+    for r in rows:
         if r["api_key"]:
             secrets_.append(r["api_key"])
         if r["base_url"]:
