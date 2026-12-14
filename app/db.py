@@ -608,6 +608,7 @@ CREATE TABLE IF NOT EXISTS ai_providers (
     base_url               TEXT NOT NULL DEFAULT '',
     cli_path               TEXT NOT NULL DEFAULT '',
     cli_version            TEXT NOT NULL DEFAULT '',
+    extra_json             TEXT NOT NULL DEFAULT '{}',
     daily_tokens_in_limit  INTEGER NOT NULL DEFAULT 0,
     daily_tokens_out_limit INTEGER NOT NULL DEFAULT 0,
     models_json            TEXT NOT NULL DEFAULT '[]',
@@ -1014,6 +1015,7 @@ MIGRATIONS = [
     ("recordings", "ads_ai_error", "TEXT"),
     ("ad_breaks", "source", "TEXT DEFAULT 'comskip'"),
     ("ai_providers", "cli_version", "TEXT NOT NULL DEFAULT ''"),
+    ("ai_providers", "extra_json", "TEXT NOT NULL DEFAULT '{}'"),
 ]
 
 

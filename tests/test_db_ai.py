@@ -59,6 +59,7 @@ def test_ai_tables_defaults_and_preexisting_recordings_marked_skipped(tmp_path, 
         assert prov["base_url"] == ""
         assert prov["cli_path"] == ""
         assert prov["cli_version"] == ""
+        assert prov["extra_json"] == "{}"
         assert prov["daily_tokens_in_limit"] == 0
         assert prov["daily_tokens_out_limit"] == 0
         assert prov["models_json"] == "[]"
@@ -101,12 +102,14 @@ def test_ai_tables_defaults_and_preexisting_recordings_marked_skipped(tmp_path, 
         assert db.get_setting("adskip_ai_live_model") == "auto:fast"
         assert db.get_setting("adskip_ai_auto_backfill_failed") == "1"
 
-        # Verify cli_version column migration on an existing ai_providers table without it.
+        # Verify cli_version and extra_json column migrations on an existing ai_providers table.
         with db.tx() as c:
             c.execute("ALTER TABLE ai_providers DROP COLUMN cli_version")
+            c.execute("ALTER TABLE ai_providers DROP COLUMN extra_json")
         db.init()
-        prov_after = db.one("SELECT cli_version FROM ai_providers WHERE id = 'openai_compat'")
+        prov_after = db.one("SELECT cli_version, extra_json FROM ai_providers WHERE id = 'openai_compat'")
         assert prov_after["cli_version"] == ""
+        assert prov_after["extra_json"] == "{}"
     finally:
         if hasattr(db._local, "conn"):
             del db._local.conn
