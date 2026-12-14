@@ -1,0 +1,619 @@
+/* AI Services (Beta) cards, xterm.js tools modal, and Recording AI ad-detection controls. */
+(function (w) {
+  'use strict';
+
+  var esc = w.CE && w.CE.esc ? w.CE.esc : function (t) { return String(t == null ? '' : t); };
+  var readJson = w.CE && w.CE.readJson ? w.CE.readJson : function (r) { return r.json(); };
+
+  var CLI_PRESETS = {
+    cli_claude: {
+      short: 'claude',
+      install: 'curl -fsSL https://claude.ai/install.sh | bash',
+      update: 'claude update'
+    },
+    cli_codex: {
+      short: 'codex',
+      install: 'npm install -g @openai/codex',
+      update: 'npm install -g @openai/codex@latest'
+    },
+    cli_agy: {
+      short: 'agy',
+      install: 'echo "Install the AGY CLI package for your platform into /data/ai/.local/bin/agy"',
+      update: 'echo "Update your AGY CLI binary in /data/ai/.local/bin/agy"'
+    },
+    cli_opencode: {
+      short: 'opencode',
+      install: 'npm install -g opencode-ai',
+      update: 'npm install -g opencode-ai@latest'
+    }
+  };
+
+  function postJson(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body || {})
+    }).then(readJson);
+  }
+
+  function statusBadge(p) {
+    if (p.limit_reached) return ['warn', 'Limit reached'];
+    if (p.auth_state === 'expired' || p.paused_reason === 'auth_expired') return ['bad', 'Expired'];
+    if (p.auth_state === 'update_needed' || p.paused_reason === 'update_needed') return ['warn', 'Update needed'];
+    if (p.auth_state === 'expiring') return ['warn', 'Expiring soon'];
+    if (p.kind === 'cli' && !p.installed) return ['', 'Not installed'];
+    if (p.auth_state === 'error' || p.paused_reason) return ['bad', 'Needs attention'];
+    if (p.auth_state === 'ready') return ['ok', 'Ready'];
+    if (p.configured) return ['ok', 'Configured'];
+    return ['', 'Not configured'];
+  }
+
+  function cssToken(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || undefined;
+  }
+
+  function renderCard(p) {
+    var badge = statusBadge(p);
+    var cls = badge[0] ? 'pill ' + badge[0] : 'pill';
+    var h = '<div class="aisvc-card" data-provider="' + esc(p.id) + '">';
+    h += '<div class="aisvc-head"><h3>' + esc(p.label) + '</h3>';
+    h += '<div class="aisvc-badges">';
+    if (p.cli_version) h += '<span class="pill">' + esc(p.cli_version) + '</span>';
+    h += '<span class="' + cls + '">' + esc(badge[1]) + '</span>';
+    h += '</div></div>';
+
+    if (p.kind === 'api') {
+      if (p.id === 'openai_compat') {
+        h += '<div class="field"><label>Base URL</label>' +
+             '<input name="base_url" value="' + esc(p.base_url) + '" placeholder="http://127.0.0.1:11434/v1">' +
+             '<span class="help">OpenAI-compatible or Ollama endpoint.</span></div>';
+      }
+      h += '<div class="field"><label>API key' + (p.id === 'openai_compat' ? ' (optional)' : '') + '</label>' +
+           '<input name="api_key" type="password" value="' + (p.has_api_key ? '••••••••••••' : '') + '" ' +
+           'placeholder="Paste API key" autocomplete="off">' +
+           '<span class="help">Kept on the server and never sent to TV apps. Leave the dots alone to keep the saved key.</span></div>';
+    } else {
+      h += '<div class="field"><label>CLI binary path (optional)</label>' +
+           '<input name="cli_path" value="' + esc(p.cli_path) + '" ' +
+           'placeholder="' + esc(p.detected_cli_path || 'Auto-detect from PATH') + '">' +
+           (p.detected_cli_path ? '<span class="help">Detected: <code>' + esc(p.detected_cli_path) + '</code></span>'
+                                : '<span class="help">Leave blank to auto-detect, or open the terminal to install.</span>') +
+           '</div>';
+      if (p.id === 'cli_opencode') {
+        h += '<div class="aisvc-limits">';
+        h += '<div class="field"><label>Extra CLI flags</label>' +
+             '<input name="extra_args" value="' + esc(p.extra_args) + '" placeholder="--agent vision"></div>';
+        h += '<div class="field"><label>Prompt prefix</label>' +
+             '<input name="prompt_prefix" value="' + esc(p.prompt_prefix) + '" placeholder="Optional instruction prefix"></div>';
+        h += '</div>';
+      }
+    }
+
+    h += '<div class="aisvc-limits">';
+    h += '<div class="field"><label>Daily input token limit</label>' +
+         '<input name="daily_tokens_in_limit" type="number" min="0" value="' + esc(p.daily_tokens_in_limit) + '">' +
+         '<span class="help">0 means unlimited.</span></div>';
+    h += '<div class="field"><label>Daily output token limit</label>' +
+         '<input name="daily_tokens_out_limit" type="number" min="0" value="' + esc(p.daily_tokens_out_limit) + '">' +
+         '<span class="help">0 means unlimited.</span></div>';
+    h += '</div>';
+
+    var u = p.today_usage || {};
+    h += '<div class="aisvc-usage">' +
+         '<span>Today: In <b>' + esc(u.tokens_in || 0) + '</b> / Out <b>' + esc(u.tokens_out || 0) +
+         '</b> / Calls <b>' + esc(u.calls || 0) + '</b></span>' +
+         '<button type="button" class="tiny" data-ai-reset>Reset today</button>' +
+         '</div>';
+
+    h += '<div class="aisvc-actions">';
+    h += '<button type="button" class="tiny primary" data-ai-save>Save</button>';
+    h += '<button type="button" class="tiny" data-ai-test>Test</button>';
+    h += '<button type="button" class="tiny" data-ai-models>Refresh models' +
+         (p.models_count ? ' (' + p.models_count + ')' : '') + '</button>';
+    if (p.kind === 'cli') {
+      h += '<button type="button" class="tiny" data-ai-terminal>Open terminal</button>';
+    }
+    h += '<button type="button" class="tiny danger" data-ai-disconnect>Disconnect</button>';
+    h += '<span class="aisvc-msg"></span>';
+    h += '</div></div>';
+    return h;
+  }
+
+  function fillModelSelect(sel, customInput, provider, currentVal) {
+    if (!sel) return;
+    var grouped = (provider && provider.models_grouped) || {};
+    var isOpenCode = provider && provider.id === 'cli_opencode';
+    var autoFastLabel = 'Auto: Fast / lower cost' +
+      (grouped.auto_fast ? ' (' + grouped.auto_fast + ')' : (isOpenCode ? ' (OpenCode default)' : ''));
+    var autoBalLabel = 'Auto: Recommended mid-tier' +
+      (grouped.auto_balanced ? ' (' + grouped.auto_balanced + ')' : (isOpenCode ? ' (OpenCode default)' : ''));
+
+    var known = {'auto:fast': true, 'auto:balanced': true};
+    function optList(items) {
+      return (items || []).map(function (m) {
+        known[m.id] = true;
+        var label = m.label && m.label !== m.id ? (m.label + ' (' + m.id + ')') : m.id;
+        return '<option value="' + esc(m.id) + '">' + esc(label) + '</option>';
+      }).join('');
+    }
+
+    var h = '';
+    h += '<optgroup label="Auto (tracks updates)">' +
+         '<option value="auto:fast">' + esc(autoFastLabel) + '</option>' +
+         '<option value="auto:balanced">' + esc(autoBalLabel) + '</option>' +
+         '</optgroup>';
+    h += '<optgroup label="Recommended">' +
+         (optList(grouped.balanced) || '<option value="" disabled>None detected yet</option>') +
+         '</optgroup>';
+    h += '<optgroup label="Fast / lower cost">' +
+         (optList(grouped.fast) || '<option value="" disabled>None detected yet</option>') +
+         '</optgroup>';
+    h += '<optgroup label="Flagship (higher cost)">' +
+         (optList(grouped.flagship) || '<option value="" disabled>None detected yet</option>') +
+         '</optgroup>';
+    if (grouped.other && grouped.other.length) {
+      h += '<optgroup label="Other">' + optList(grouped.other) + '</optgroup>';
+    }
+    h += '<option value="__custom__">Custom model ID...</option>';
+    sel.innerHTML = h;
+
+    var chosen = currentVal || 'auto:fast';
+    if (known[chosen]) {
+      sel.value = chosen;
+      if (customInput) { customInput.hidden = true; customInput.value = ''; }
+    } else if (chosen) {
+      sel.value = '__custom__';
+      if (customInput) { customInput.hidden = false; customInput.value = chosen; }
+    } else {
+      sel.value = 'auto:fast';
+      if (customInput) { customInput.hidden = true; customInput.value = ''; }
+    }
+  }
+
+  function readModelValue(sel, customInput) {
+    if (!sel) return 'auto:fast';
+    if (sel.value === '__custom__') {
+      var raw = customInput ? customInput.value.trim() : '';
+      return raw || 'auto:fast';
+    }
+    return sel.value || 'auto:fast';
+  }
+
+  w.wireAISettings = function (root, helpers) {
+    var listEl = root.querySelector('#aisvc-list');
+    var modal = root.querySelector('#aiterm-modal');
+    var stage = root.querySelector('#aiterm-stage');
+    var presetsEl = root.querySelector('#aiterm-presets');
+    var termTitle = root.querySelector('#aiterm-title');
+    if (!listEl && !root.querySelector('#aiadsbox')) return;
+
+    var state = {providers: [], adskip: {}, terminal_available: true};
+    var activeWs = null;
+    var activeTerm = null;
+    var resizeObs = null;
+
+    function byId(pid) {
+      return state.providers.filter(function (p) { return p.id === pid; })[0] || null;
+    }
+
+    function closeTerminal(refreshAfter) {
+      if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
+      if (activeWs) {
+        try { activeWs.close(); } catch (e) {}
+        activeWs = null;
+      }
+      if (activeTerm) {
+        try { activeTerm.dispose(); } catch (e) {}
+        activeTerm = null;
+      }
+      if (stage) stage.innerHTML = '';
+      if (modal) modal.hidden = true;
+      if (refreshAfter) loadStatus();
+    }
+
+    function connectTerminal(pid, preset) {
+      if (!modal || !stage) return;
+      if (activeWs) { try { activeWs.close(); } catch (e) {} activeWs = null; }
+      if (activeTerm) { try { activeTerm.dispose(); } catch (e) {} activeTerm = null; }
+      if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
+      stage.innerHTML = '';
+
+      var p = byId(pid);
+      var spec = CLI_PRESETS[pid] || {short: 'shell', install: '', update: ''};
+      if (termTitle) termTitle.textContent = (p ? p.label : 'AI Tools') + ' Terminal';
+
+      if (!state.terminal_available || !w.Terminal) {
+        stage.innerHTML = '<div class="aiterm-manual">' +
+          '<p>Interactive web terminal is unavailable on this host OS. Run these commands in your local terminal:</p>' +
+          '<pre>' + esc(spec.install || '') + '</pre>' +
+          '</div>';
+        if (presetsEl) presetsEl.innerHTML = '';
+        modal.hidden = false;
+        return;
+      }
+
+      if (presetsEl) {
+        presetsEl.innerHTML =
+          '<button type="button" class="tiny" data-preset="status_' + esc(spec.short) + '">Check</button>' +
+          '<button type="button" class="tiny" data-cmd="install">Install</button>' +
+          '<button type="button" class="tiny" data-preset="login_' + esc(spec.short) + '">Sign in</button>' +
+          '<button type="button" class="tiny" data-cmd="update">Update</button>' +
+          '<button type="button" class="tiny" data-preset="shell">Shell</button>';
+      }
+
+      modal.hidden = false;
+      var term = new w.Terminal({
+        cursorBlink: true,
+        fontSize: 13,
+        theme: {
+          background: cssToken('--bg'),
+          foreground: cssToken('--text'),
+          cursor: cssToken('--accent')
+        }
+      });
+      var fit = w.FitAddon && w.FitAddon.FitAddon ? new w.FitAddon.FitAddon() : null;
+      if (fit) term.loadAddon(fit);
+      term.open(stage);
+      if (fit) fit.fit();
+      activeTerm = term;
+
+      var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      var wsUrl = proto + '//' + location.host + '/ws/settings/ai-terminal?preset=' + encodeURIComponent(preset || 'shell');
+      var ws = new WebSocket(wsUrl);
+      ws.binaryType = 'arraybuffer';
+      activeWs = ws;
+
+      function sendResize() {
+        if (fit) fit.fit();
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({type: 'resize', cols: term.cols, rows: term.rows}));
+        }
+      }
+
+      ws.onopen = function () {
+        sendResize();
+        term.focus();
+      };
+      ws.onmessage = function (ev) {
+        if (ev.data instanceof ArrayBuffer) {
+          term.write(new Uint8Array(ev.data));
+        } else if (typeof ev.data === 'string') {
+          term.write(ev.data);
+        }
+      };
+      ws.onclose = function (ev) {
+        if (ev && ev.reason && activeTerm === term) {
+          term.write('\r\n[' + ev.reason + ']\r\n');
+        }
+      };
+      term.onData(function (data) {
+        if (ws.readyState === 1) {
+          ws.send(JSON.stringify({type: 'input', data: data}));
+        }
+      });
+      if (w.ResizeObserver) {
+        resizeObs = new w.ResizeObserver(function () { sendResize(); });
+        resizeObs.observe(stage);
+      }
+
+      if (presetsEl) {
+        presetsEl.onclick = function (e) {
+          var btn = e.target.closest('button');
+          if (!btn) return;
+          if (btn.dataset.preset) {
+            connectTerminal(pid, btn.dataset.preset);
+          } else if (btn.dataset.cmd && ws.readyState === 1) {
+            var cmd = btn.dataset.cmd === 'install' ? spec.install : spec.update;
+            if (cmd) ws.send(JSON.stringify({type: 'input', data: cmd + '\n'}));
+            term.focus();
+          }
+        };
+      }
+    }
+
+    if (modal) {
+      modal.addEventListener('click', function (e) {
+        if (e.target === modal || e.target.closest('[data-aiterm-close]')) {
+          closeTerminal(true);
+        }
+      });
+    }
+
+    function renderAll() {
+      if (listEl) {
+        listEl.innerHTML = state.providers.map(renderCard).join('');
+      }
+      renderAdControls();
+    }
+
+    function renderAdControls() {
+      var box = root.querySelector('#aiadsbox');
+      if (!box) return;
+      var ad = state.adskip || {};
+      var enabledBox = box.querySelector('#aiads-enabled');
+      var body = box.querySelector('#aiads-body');
+      var noSvc = box.querySelector('#aiads-no-svc');
+      var onboard = box.querySelector('#aiads-onboard');
+      var onboardText = box.querySelector('#aiads-onboard-text');
+      var onboardGo = box.querySelector('#aiads-onboard-go');
+      var recProvSel = box.querySelector('#aiads-rec-prov');
+      var recModelSel = box.querySelector('#aiads-rec-model');
+      var recCustom = box.querySelector('#aiads-rec-custom');
+      var liveBox = box.querySelector('#aiads-live');
+      var liveFields = box.querySelector('#aiads-live-fields');
+      var liveProvSel = box.querySelector('#aiads-live-prov');
+      var liveModelSel = box.querySelector('#aiads-live-model');
+      var liveCustom = box.querySelector('#aiads-live-custom');
+      var autoBf = box.querySelector('#aiads-auto-backfill');
+      var bfFailed = box.querySelector('#aiads-bf-failed');
+      var bfExisting = box.querySelector('#aiads-bf-existing');
+
+      if (enabledBox) enabledBox.checked = !!ad.adskip_ai_enabled;
+      if (body) body.hidden = !(enabledBox && enabledBox.checked);
+      if (liveBox) liveBox.checked = !!ad.adskip_ai_live;
+      if (liveFields) liveFields.hidden = !(liveBox && liveBox.checked);
+      if (autoBf) autoBf.checked = ad.adskip_ai_auto_backfill_failed !== false;
+
+      var connected = state.providers.filter(function (p) { return p.connected; });
+      if (noSvc) noSvc.hidden = connected.length > 0;
+
+      var counts = ad.backfill_counts || {};
+      var existingN = counts.existing || 0;
+      var failedN = counts.failed || 0;
+
+      if (onboard) {
+        var showOnboard = !!(enabledBox && enabledBox.checked && !ad.adskip_ai_onboarded && existingN > 0);
+        onboard.hidden = !showOnboard;
+        if (showOnboard) {
+          if (onboardText) {
+            onboardText.textContent = 'You have ' + existingN + ' existing finished recording' +
+              (existingN === 1 ? '' : 's') + '. Backfill AI commercial detection now?';
+          }
+          if (onboardGo) onboardGo.textContent = 'Backfill existing recordings (' + existingN + ')';
+        }
+      }
+
+      if (bfFailed) {
+        bfFailed.hidden = failedN === 0;
+        bfFailed.textContent = 'Backfill failed recordings (' + failedN + ')';
+      }
+      if (bfExisting) {
+        bfExisting.hidden = existingN === 0;
+        bfExisting.textContent = 'Backfill existing recordings (' + existingN + ')';
+      }
+
+      var curRecProv = ad.adskip_ai_recorded_provider || (connected[0] ? connected[0].id : '');
+      if (recProvSel) {
+        var opts = connected.map(function (p) {
+          return '<option value="' + esc(p.id) + '">' + esc(p.label) + '</option>';
+        });
+        if (!opts.length) opts.push('<option value="">No connected AI service</option>');
+        recProvSel.innerHTML = opts.join('');
+        if (curRecProv && byId(curRecProv)) recProvSel.value = curRecProv;
+      }
+
+      var curLiveProv = ad.adskip_ai_live_provider || 'same';
+      if (liveProvSel) {
+        var lopts = ['<option value="same">Same as finished recordings</option>'].concat(
+          connected.map(function (p) {
+            return '<option value="' + esc(p.id) + '">' + esc(p.label) + '</option>';
+          })
+        );
+        liveProvSel.innerHTML = lopts.join('');
+        liveProvSel.value = curLiveProv;
+      }
+
+      var recProvObj = byId(recProvSel ? recProvSel.value : curRecProv);
+      fillModelSelect(recModelSel, recCustom, recProvObj, ad.adskip_ai_recorded_model || 'auto:fast');
+
+      var effLivePid = (liveProvSel && liveProvSel.value && liveProvSel.value !== 'same')
+        ? liveProvSel.value
+        : (recProvSel ? recProvSel.value : curRecProv);
+      fillModelSelect(liveModelSel, liveCustom, byId(effLivePid), ad.adskip_ai_live_model || 'auto:fast');
+    }
+
+    function loadStatus() {
+      return fetch('/api/ai/status').then(readJson).then(function (d) {
+        if (!d || !d.ok) return;
+        state.providers = d.providers || [];
+        state.adskip = d.adskip || {};
+        state.terminal_available = d.terminal_available !== false;
+        renderAll();
+      }).catch(function () {});
+    }
+
+    if (listEl) {
+      listEl.addEventListener('click', function (e) {
+        var card = e.target.closest('.aisvc-card');
+        if (!card) return;
+        var pid = card.dataset.provider;
+        var msg = card.querySelector('.aisvc-msg');
+        function say(text, kind) {
+          if (!msg) return;
+          msg.textContent = text;
+          msg.className = 'aisvc-msg' + (kind ? ' ' + kind : '');
+        }
+
+        if (e.target.closest('[data-ai-terminal]')) {
+          var p = byId(pid);
+          var spec = CLI_PRESETS[pid];
+          var preset = (p && p.installed && spec) ? ('status_' + spec.short) : 'shell';
+          connectTerminal(pid, preset);
+          return;
+        }
+        if (e.target.closest('[data-ai-save]')) {
+          var payload = {};
+          card.querySelectorAll('input').forEach(function (inp) {
+            if (inp.name) payload[inp.name] = inp.value;
+          });
+          say('Saving...', '');
+          postJson('/settings/ai-services/' + encodeURIComponent(pid), payload).then(function (j) {
+            if (j.ok) {
+              say('Saved.', 'ok');
+              loadStatus();
+            } else {
+              say(j.error || 'Could not save.', 'bad');
+            }
+          });
+          return;
+        }
+        if (e.target.closest('[data-ai-test]')) {
+          say('Testing...', '');
+          postJson('/settings/ai-services/' + encodeURIComponent(pid) + '/test', {}).then(function (j) {
+            if (j.ok) {
+              say('Passed' + (j.backfilled ? ' (' + j.backfilled + ' queued)' : '') + '.', 'ok');
+            } else {
+              say(j.error || 'Test failed.', 'bad');
+            }
+            loadStatus();
+          });
+          return;
+        }
+        if (e.target.closest('[data-ai-models]')) {
+          say('Refreshing models...', '');
+          postJson('/settings/ai-services/' + encodeURIComponent(pid) + '/models', {}).then(function (j) {
+            if (j.ok) {
+              say((j.models_count || 0) + ' models loaded.', 'ok');
+            } else {
+              say(j.error || 'Could not refresh models.', 'bad');
+            }
+            loadStatus();
+          });
+          return;
+        }
+        if (e.target.closest('[data-ai-reset]')) {
+          postJson('/settings/ai-services/' + encodeURIComponent(pid) + '/reset-usage', {}).then(function (j) {
+            if (j.ok) {
+              say('Usage reset.', 'ok');
+              loadStatus();
+            }
+          });
+          return;
+        }
+        if (e.target.closest('[data-ai-disconnect]')) {
+          postJson('/settings/ai-services/' + encodeURIComponent(pid), {action: 'disconnect'}).then(function (j) {
+            if (j.ok) {
+              say('Disconnected.', 'ok');
+              loadStatus();
+            }
+          });
+        }
+      });
+    }
+
+    var adBox = root.querySelector('#aiadsbox');
+    if (adBox) {
+      var enabledBox = adBox.querySelector('#aiads-enabled');
+      var body = adBox.querySelector('#aiads-body');
+      var liveBox = adBox.querySelector('#aiads-live');
+      var liveFields = adBox.querySelector('#aiads-live-fields');
+      var recProvSel = adBox.querySelector('#aiads-rec-prov');
+      var recModelSel = adBox.querySelector('#aiads-rec-model');
+      var recCustom = adBox.querySelector('#aiads-rec-custom');
+      var liveProvSel = adBox.querySelector('#aiads-live-prov');
+      var liveModelSel = adBox.querySelector('#aiads-live-model');
+      var liveCustom = adBox.querySelector('#aiads-live-custom');
+      var autoBf = adBox.querySelector('#aiads-auto-backfill');
+      var msgEl = adBox.querySelector('#aiads-msg');
+      var bfMsgEl = adBox.querySelector('#aiads-bf-msg');
+
+      function saveAdSettings(showSaved) {
+        var payload = {
+          adskip_ai_enabled: enabledBox && enabledBox.checked ? '1' : '0',
+          adskip_ai_recorded_provider: recProvSel ? recProvSel.value : '',
+          adskip_ai_recorded_model: readModelValue(recModelSel, recCustom),
+          adskip_ai_live: liveBox && liveBox.checked ? '1' : '0',
+          adskip_ai_live_provider: liveProvSel ? (liveProvSel.value || 'same') : 'same',
+          adskip_ai_live_model: readModelValue(liveModelSel, liveCustom),
+          adskip_ai_auto_backfill_failed: autoBf && autoBf.checked ? '1' : '0'
+        };
+        postJson('/settings/ai-ads', payload).then(function (j) {
+          if (j.ok) {
+            state.adskip = j.adskip || state.adskip;
+            if (showSaved && msgEl) { msgEl.textContent = 'Saved.'; msgEl.className = 'aisvc-msg ok'; }
+            renderAdControls();
+          } else if (msgEl) {
+            msgEl.textContent = j.error || 'Could not save.';
+            msgEl.className = 'aisvc-msg bad';
+          }
+        });
+      }
+
+      if (enabledBox) {
+        enabledBox.addEventListener('change', function () {
+          if (body) body.hidden = !enabledBox.checked;
+          if (state.adskip) state.adskip.adskip_ai_enabled = enabledBox.checked;
+          renderAdControls();
+          saveAdSettings(false);
+        });
+      }
+      if (liveBox) {
+        liveBox.addEventListener('change', function () {
+          if (liveFields) liveFields.hidden = !liveBox.checked;
+        });
+      }
+      if (recProvSel) {
+        recProvSel.addEventListener('change', function () {
+          fillModelSelect(recModelSel, recCustom, byId(recProvSel.value), 'auto:fast');
+          if (liveProvSel && liveProvSel.value === 'same') {
+            fillModelSelect(liveModelSel, liveCustom, byId(recProvSel.value), readModelValue(liveModelSel, liveCustom));
+          }
+        });
+      }
+      if (liveProvSel) {
+        liveProvSel.addEventListener('change', function () {
+          var pid = liveProvSel.value === 'same' ? (recProvSel ? recProvSel.value : '') : liveProvSel.value;
+          fillModelSelect(liveModelSel, liveCustom, byId(pid), 'auto:fast');
+        });
+      }
+      if (recModelSel && recCustom) {
+        recModelSel.addEventListener('change', function () {
+          recCustom.hidden = recModelSel.value !== '__custom__';
+        });
+      }
+      if (liveModelSel && liveCustom) {
+        liveModelSel.addEventListener('change', function () {
+          liveCustom.hidden = liveModelSel.value !== '__custom__';
+        });
+      }
+
+      adBox.addEventListener('click', function (e) {
+        if (e.target.closest('[data-open-ai-services]')) {
+          if (helpers && helpers.show) {
+            helpers.show('ai');
+          } else {
+            var navBtn = root.querySelector('#setnav .nav-item[data-sec="ai"]');
+            if (navBtn) navBtn.click();
+          }
+          return;
+        }
+        if (e.target.closest('#aiads-save')) {
+          saveAdSettings(true);
+          return;
+        }
+        function runBackfill(scope) {
+          postJson('/settings/ai-ads/backfill', {scope: scope}).then(function (j) {
+            if (j.ok && bfMsgEl && scope !== 'dismiss_onboard') {
+              bfMsgEl.textContent = 'Queued ' + (j.queued || 0) + ' recording(s).';
+              bfMsgEl.className = 'aisvc-msg ok';
+            }
+            loadStatus();
+          });
+        }
+        if (e.target.closest('#aiads-onboard-go')) { runBackfill('existing'); return; }
+        if (e.target.closest('#aiads-onboard-skip')) { runBackfill('dismiss_onboard'); return; }
+        if (e.target.closest('#aiads-bf-failed')) { runBackfill('failed'); return; }
+        if (e.target.closest('#aiads-bf-existing')) { runBackfill('existing'); }
+      });
+    }
+
+    root._aiCleanup = function () { closeTerminal(false); };
+    loadStatus();
+  };
+
+  w.stopAISettings = function (root) {
+    if (root && typeof root._aiCleanup === 'function') {
+      root._aiCleanup();
+    }
+  };
+})(window);

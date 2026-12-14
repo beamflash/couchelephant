@@ -102,6 +102,7 @@
 <script>
 // Helpers and the kind icons are shared. See static/js/ce.js.
 var esc = CE.esc, fmtTime = CE.fmtTime, fmtDay = CE.fmtDay, KIND_ICON = CE.KIND_ICON;
+window.CE_AI_ADS = {{ 'true' if settings.adskip_ai_enabled == '1' else 'false' }};
 
 // ---- sub-tabs: Scheduled, Sports pass, Season pass, Recorded ----
 // Sports pass and Season pass are one list seen two ways, so they share a pane.
@@ -1460,6 +1461,9 @@ window.passTab = 'sports';
     if (!locked && r.cut_playlist) {
       h += '<button type="button" class="tiny" data-at="cut">' + "Plex's cut version</button>";
     }
+    if (!locked && !live && window.CE_AI_ADS) {
+      h += '<button type="button" class="tiny" data-redetect="' + r.id + '">Re-detect ads</button>';
+    }
     if (canDelete) {
       if (sure === r.id) {
         // The red step: says what goes, and only a second press removes it.
@@ -1608,6 +1612,33 @@ window.passTab = 'sports';
     if (!r) return;
     var play = e.target.closest('[data-at]');
     if (play && CE.Player) { CE.Player.play(r, play.dataset.at); return; }
+    var redetect = e.target.closest('[data-redetect]');
+    if (redetect) {
+      var rsay = redetect.parentNode.querySelector('.redetectsay');
+      if (!rsay) {
+        rsay = document.createElement('span');
+        rsay.className = 'redetectsay tiny';
+        redetect.parentNode.appendChild(rsay);
+      }
+      redetect.disabled = true;
+      redetect.textContent = 'Queuing...';
+      rsay.textContent = '';
+      fetch('/api/recordings/' + redetect.dataset.redetect + '/redetect-ads', {method: 'POST'})
+        .then(CE.readJson)
+        .then(function (j) {
+          redetect.disabled = false;
+          redetect.textContent = 'Re-detect ads';
+          rsay.textContent = j.ok ? 'Queued for ad scan.' : (j.error || 'Could not queue scan.');
+          rsay.className = 'redetectsay tiny ' + (j.ok ? 'dim' : 'bad');
+        })
+        .catch(function () {
+          redetect.disabled = false;
+          redetect.textContent = 'Re-detect ads';
+          rsay.textContent = 'Could not reach CouchElephant.';
+          rsay.className = 'redetectsay tiny bad';
+        });
+      return;
+    }
     if (e.target.closest('[data-undo]')) { disarm(r.id); return; }
     var also = e.target.closest('[data-delplex]');
     if (also || e.target.closest('[data-del]')) {

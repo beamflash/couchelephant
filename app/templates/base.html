@@ -44,6 +44,7 @@
 </script>
 <link rel="stylesheet" href="/static/css/app.css?v={{ asset_v }}">
 <link rel="stylesheet" href="/static/css/intro.css?v={{ asset_v }}">
+<link rel="stylesheet" href="/static/css/xterm.css?v={{ asset_v }}">
 {# Versioned, or a deploy never reaches the browser. The scripts carry the
    whole UI, so a cached copy means shipping a fix nobody can see. That is
    exactly what happened to the setting tooltips. #}
@@ -270,6 +271,9 @@ Click to sync the guide now." aria-label="Sync the guide now">
 {% if recorder_info is defined and recorder_info.available %}
 <div class="tvpbanner" id="tvpbanner" role="status" aria-live="polite" hidden></div>
 {% endif %}
+<script src="/static/js/vendor/xterm.min.js?v={{ asset_v }}"></script>
+<script src="/static/js/vendor/xterm-addon-fit.min.js?v={{ asset_v }}"></script>
+<script src="/static/js/ai.js?v={{ asset_v }}"></script>
 <script src="/static/js/app.js?v={{ asset_v }}"></script>
 </body>
 </html>

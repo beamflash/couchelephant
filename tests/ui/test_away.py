@@ -67,7 +67,7 @@ def test_the_pages_work_under_the_security_policy(browser, base_url, synced):
         page.wait_for_selector(".gprog", timeout=15000)
         page.click("#gearbtn")
         page.wait_for_selector("#setnav .nav-item")
-        items = page.locator("#setnav .nav-item")
+        items = page.locator("#setnav .nav-item:not([hidden])")
         for i in range(items.count()):
             items.nth(i).click()
             seen.append(i)

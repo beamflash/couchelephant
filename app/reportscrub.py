@@ -29,6 +29,7 @@ SETTINGS_ALLOW = (
     "plexrec_list", "plexrec_copy", "plexrec_copies_max",
     "plexrec_delete_in_plex", "plexrec_copy_idle_minutes",
     "plexrec_cancel_keep_hours", "plexrec_scan_finished",
+    "show_advanced_settings",
     "adskip_ai_enabled", "adskip_ai_live", "adskip_ai_recorded_provider",
     "adskip_ai_recorded_model", "adskip_ai_live_provider", "adskip_ai_live_model",
     "adskip_ai_auto_backfill_failed",

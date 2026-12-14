@@ -545,9 +545,25 @@
 window.wireSettings = function (root) {
   var nav = root.querySelector('#setnav'), tabs = root.querySelector('#settabs'),
       content = root.querySelector('#setcontent'), q = root.querySelector('#setq'),
-      none = root.querySelector('#setnone');
+      none = root.querySelector('#setnone'),
+      advBox = root.querySelector('#showadvsettings');
   if (!nav || !tabs || !content) return;
   var secs = Array.prototype.slice.call(content.querySelectorAll('section'));
+
+  function advOn() { return !!(advBox && advBox.checked); }
+
+  function applyAdvanced(on) {
+    nav.querySelectorAll('.nav-item[data-advanced="1"]').forEach(function (b) {
+      b.hidden = !on;
+    });
+    content.querySelectorAll('[data-advanced="1"]').forEach(function (el) {
+      if (el.tagName !== 'SECTION') el.hidden = !on;
+    });
+    if (!on) {
+      var activeNav = nav.querySelector('.nav-item.sel');
+      if (activeNav && activeNav.dataset.sec === 'ai') show('live');
+    }
+  }
 
   function show(sec, tab) {
     nav.querySelectorAll('.nav-item').forEach(function (b) {
@@ -574,6 +590,19 @@ window.wireSettings = function (root) {
     b.addEventListener('click', function () { show(b.dataset.sec); });
   });
 
+  if (advBox) {
+    advBox.addEventListener('change', function () {
+      var on = advBox.checked;
+      applyAdvanced(on);
+      if (q && q.value.trim()) search();
+      fetch('/settings/ai-advanced', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({show_advanced_settings: on ? '1' : '0'}),
+      }).catch(function () {});
+    });
+  }
+
   // Search across every section, not just the one on screen, and say where
   // each match lives so the answer is one click away.
   function search() {
@@ -581,7 +610,7 @@ window.wireSettings = function (root) {
     root.querySelectorAll('.sethit').forEach(function (e) { e.classList.remove('sethit'); });
     if (!term) {
       nav.querySelectorAll('.nav-item').forEach(function (b) {
-        b.hidden = false;
+        b.hidden = (b.dataset.advanced === '1' && !advOn());
         var h = b.querySelector('.hits'); if (h) h.remove();
       });
       if (none) none.hidden = true;
@@ -589,14 +618,21 @@ window.wireSettings = function (root) {
     }
     var any = false;
     nav.querySelectorAll('.nav-item').forEach(function (b) {
+      if (b.dataset.advanced === '1' && !advOn()) {
+        b.hidden = true;
+        var h0 = b.querySelector('.hits'); if (h0) h0.remove();
+        return;
+      }
       var hits = 0;
-      secs.filter(function (s) { return s.dataset.sec === b.dataset.sec; })
-        .forEach(function (s) {
-          s.querySelectorAll('[data-find]').forEach(function (f) {
-            var hay = (f.dataset.find + ' ' + f.textContent).toLowerCase();
-            if (hay.indexOf(term) !== -1) { hits++; f.classList.add('sethit'); }
-          });
+      secs.filter(function (s) {
+        return s.dataset.sec === b.dataset.sec && !(s.dataset.advanced === '1' && !advOn());
+      }).forEach(function (s) {
+        s.querySelectorAll('[data-find]').forEach(function (f) {
+          if (!advOn() && f.closest('[data-advanced="1"]')) return;
+          var hay = (f.dataset.find + ' ' + f.textContent).toLowerCase();
+          if (hay.indexOf(term) !== -1) { hits++; f.classList.add('sethit'); }
         });
+      });
       b.hidden = hits === 0;
       if (hits) any = true;
       var h = b.querySelector('.hits');
@@ -1675,9 +1711,14 @@ window.wireSettings = function (root) {
   }
 
   if (window.wirePlexSignin) window.wirePlexSignin(root);
+  if (window.wireAISettings) window.wireAISettings(root, {show: show});
+  applyAdvanced(advOn());
   // /settings#recording/recorder opens that tab, so a reload lands where it left.
   var want = /^#([a-z]+)\/([a-z-]+)$/.exec(location.hash || '');
-  if (want && secs.some(function (x) { return x.dataset.sec === want[1] && x.dataset.tab === want[2]; })) {
+  if (want && secs.some(function (x) {
+    return x.dataset.sec === want[1] && x.dataset.tab === want[2] &&
+      !(x.dataset.advanced === '1' && !advOn());
+  })) {
     show(want[1], want[2]);
   } else {
     show('live');
@@ -1707,6 +1748,7 @@ window.wireSettings = function (root) {
   });
   function shut() {
     if (window.stopPlexSignin) window.stopPlexSignin(box);
+    if (window.stopAISettings) window.stopAISettings(box);
     ovl.classList.remove('show', 'settings'); box.innerHTML = '';
   }
   ovl.addEventListener('click', function (e) { if (e.target === ovl) shut(); });

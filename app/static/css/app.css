@@ -913,14 +913,19 @@ body.signin .pt-nav{display:none}
 .nav-item{display:flex;align-items:center;gap:9px;width:100%;text-align:left;
   padding:9px 11px;background:none;border:none;border-radius:8px;color:var(--text);
   font:inherit;font-size:14px;cursor:pointer}
+.nav-item[hidden]{display:none}
 .nav-item:hover{background:var(--panel2)}
 .nav-item.sel{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
 .nav-item .hits{margin-left:auto;font-size:11px;color:var(--dim);font-weight:400}
 .nav-none{padding:10px;font-size:13px;color:var(--dim)}
 .settings-main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
-.settings-tabs{display:flex;gap:4px;padding:14px 24px 0;
-  border-bottom:1px solid var(--line);flex:0 0 auto}
+.settings-topbar{display:flex;align-items:center;gap:12px;padding:10px 44px 0 24px;
+  border-bottom:1px solid var(--line);flex:0 0 auto;min-height:42px}
+.settings-tabs{display:flex;gap:4px;padding:0;min-width:0;overflow-x:auto}
 .settings-tabs:empty{display:none}
+.settings-adv-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:7px;
+  padding:6px 0 8px;font-size:12px;color:var(--dim);cursor:pointer;white-space:nowrap}
+.settings-adv-toggle input[type=checkbox]{flex:0 0 auto;width:auto;margin:0}
 .settings-tabs .tab{padding:8px 14px;background:none;border:none;
   border-bottom:2px solid transparent;color:var(--dim);font:inherit;font-size:14px;
   cursor:pointer;margin-bottom:-1px;white-space:nowrap}
@@ -1026,7 +1031,8 @@ body.setpage .settings-window{height:calc(100vh - 190px);max-height:none}
   .settings-title{display:none}
   .settings-search{flex:0 0 190px;width:190px;margin:0}
   .nav-item{flex:0 0 auto;white-space:nowrap;padding:9px 13px}
-  .settings-tabs{overflow-x:auto;padding:12px 16px 0;scrollbar-width:none}
+  .settings-topbar{padding:10px 40px 0 16px;flex-wrap:wrap}
+  .settings-tabs{overflow-x:auto;padding:0;scrollbar-width:none}
   .settings-tabs::-webkit-scrollbar{display:none}
   .settings-content{padding:16px 16px 24px}
   body.setpage main{padding:0}
@@ -1416,6 +1422,40 @@ body.guideoverlay .gprog .t{text-shadow:0 1px 2px rgba(0,0,0,.8)}
 /* ---- issue reports ---- */
 /* Above the settings window, which is itself an overlay. */
 .ovl.report{z-index:90}
+
+/* ---- AI services & commercial detection ---- */
+.aisvc-grid{display:flex;flex-direction:column;gap:14px}
+.aisvc-card{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.aisvc-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.aisvc-head h3{margin:0;font-size:15px}
+.aisvc-badges{margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.aisvc-limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.aisvc-usage{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:8px 0 10px;
+  font-size:12px;color:var(--dim)}
+.aisvc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.aisvc-msg{font-size:12px;color:var(--dim)}
+.aisvc-msg.ok{color:var(--ok-fg)}
+.aisvc-msg.bad{color:var(--bad-fg)}
+.aiads-body{margin-top:12px;padding-left:2px}
+.aiads-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:10px 0}
+.aiads-grid[hidden]{display:none}
+.banner[hidden]{display:none}
+.setblock[hidden]{display:none}
+.aiterm-modal{position:fixed;inset:0;background:var(--scrim);z-index:85;display:flex;
+  align-items:center;justify-content:center;padding:18px}
+.aiterm-modal[hidden]{display:none}
+.aiterm-box{width:min(880px,100%);height:min(580px,86vh);background:var(--panel);
+  border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
+.aiterm-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:12px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+.aiterm-head strong{font-size:14px}
+.aiterm-presets{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.aiterm-note{padding:7px 16px;font-size:12px;color:var(--dim);border-bottom:1px solid var(--line);
+  background:var(--panel2)}
+.aiterm-stage{flex:1;min-height:0;padding:8px;background:var(--bg);overflow:hidden}
+.aiterm-manual{padding:16px;font-size:13px;line-height:1.5;color:var(--text)}
+.aiterm-manual pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+  padding:10px 12px;overflow-x:auto}
 .reportbox{width:min(480px,100%);padding:22px}
 .reportbox h2{margin:0 0 12px;font-size:18px}
 .reportbox p{margin:0 0 12px;line-height:1.45}

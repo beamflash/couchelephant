@@ -114,6 +114,8 @@
       <button type="button" class="nav-item" data-sec="guide">Guide</button>
       <button type="button" class="nav-item" data-sec="sources">Channel sources</button>
       <button type="button" class="nav-item" data-sec="recording">Recording</button>
+      <button type="button" class="nav-item" data-sec="ai" data-advanced="1"
+              {{ 'hidden' if settings.show_advanced_settings != '1' }}>AI Services (Beta)</button>
       <button type="button" class="nav-item" data-sec="notify">Alerts</button>
       <button type="button" class="nav-item" data-sec="accounts">Televisions and sign-in</button>
       <button type="button" class="nav-item" data-sec="data">Backup</button>
@@ -123,7 +125,14 @@
   </nav>
 
   <div class="settings-main">
-    <div class="settings-tabs" id="settabs"></div>
+    <div class="settings-topbar">
+      <div class="settings-tabs" id="settabs"></div>
+      <label class="settings-adv-toggle">
+        <input type="checkbox" id="showadvsettings"
+               {{ 'checked' if settings.show_advanced_settings == '1' }}>
+        <span>Show advanced power-user settings</span>
+      </label>
+    </div>
     <div class="settings-content" id="setcontent">
 
 
@@ -735,6 +744,83 @@
           </div>
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
+
+        <div class="setblock" id="aiadsbox" data-advanced="1"
+             data-find="ai commercial ad detection vision backfill live token"
+             {{ 'hidden' if settings.show_advanced_settings != '1' }}>
+          <h3>AI-Assisted Ad Detection (Beta)</h3>
+          <p class="dim">Improves commercial break boundaries using vision checks after standard detection. Standard detection keeps running if AI is unavailable.</p>
+          <div class="field">
+            <label class="row">
+              <input type="checkbox" id="aiads-enabled"
+                     {{ 'checked' if settings.adskip_ai_enabled == '1' }}>
+              <span>Use AI-assisted ad detection (Beta)</span>
+            </label>
+          </div>
+          <div class="aiads-body" id="aiads-body"
+               {{ 'hidden' if settings.adskip_ai_enabled != '1' }}>
+            <div class="banner warn" id="aiads-no-svc" hidden>
+              <span>No AI service is connected yet.</span>
+              <button type="button" class="tiny primary" data-open-ai-services>Open AI Services (Beta)</button>
+            </div>
+            <div class="banner" id="aiads-onboard" hidden>
+              <span id="aiads-onboard-text"></span>
+              <div class="row" style="margin-top:8px">
+                <button type="button" class="tiny primary" id="aiads-onboard-go"></button>
+                <button type="button" class="tiny" id="aiads-onboard-skip">Skip for now</button>
+              </div>
+            </div>
+            <div class="aiads-grid">
+              <div class="field">
+                <label for="aiads-rec-prov">Finished recordings service</label>
+                <select id="aiads-rec-prov"></select>
+                <span class="help">Service used after a recording finishes.</span>
+              </div>
+              <div class="field">
+                <label for="aiads-rec-model">Finished recordings model</label>
+                <select id="aiads-rec-model"></select>
+                <input id="aiads-rec-custom" placeholder="Custom model ID (optional)" style="margin-top:6px" hidden>
+                <span class="help">Defaults to Auto (Fast / lower cost).</span>
+              </div>
+            </div>
+            <div class="field">
+              <label class="row">
+                <input type="checkbox" id="aiads-live"
+                       {{ 'checked' if settings.adskip_ai_live == '1' }}>
+                <span>Scan while still airing / live TV recordings</span>
+              </label>
+              <span class="help">Off by default to avoid constant token usage churn.</span>
+            </div>
+            <div class="aiads-grid" id="aiads-live-fields"
+                 {{ 'hidden' if settings.adskip_ai_live != '1' }}>
+              <div class="field">
+                <label for="aiads-live-prov">Live TV service</label>
+                <select id="aiads-live-prov"></select>
+              </div>
+              <div class="field">
+                <label for="aiads-live-model">Live TV model</label>
+                <select id="aiads-live-model"></select>
+                <input id="aiads-live-custom" placeholder="Custom model ID (optional)" style="margin-top:6px" hidden>
+              </div>
+            </div>
+            <div class="field">
+              <label class="row">
+                <input type="checkbox" id="aiads-auto-backfill"
+                       {{ 'checked' if settings.adskip_ai_auto_backfill_failed != '0' }}>
+                <span>Automatically backfill failed recordings when AI recovers</span>
+              </label>
+            </div>
+            <div class="row">
+              <button type="button" class="primary" id="aiads-save">Save AI ad settings</button>
+              <span class="aisvc-msg" id="aiads-msg"></span>
+            </div>
+            <div class="row" style="margin-top:12px" id="aiads-backfill-actions">
+              <button type="button" class="tiny" id="aiads-bf-failed" hidden></button>
+              <button type="button" class="tiny" id="aiads-bf-existing" hidden></button>
+              <span class="aisvc-msg" id="aiads-bf-msg"></span>
+            </div>
+          </div>
+        </div>
       </section>
 
       {% if plexrec_mode == 1 %}
@@ -1149,6 +1235,27 @@
             so restoring onto an empty machine cannot erase the copy you are
             restoring from.</div>
           <div id="bsstatus" class="note" style="margin-top:10px"></div>
+        </div>
+      </section>
+
+      {# ---------------- AI Services (Beta) ---------------- #}
+      <section data-sec="ai" data-tab="ai-services" data-tab-label="AI Services (Beta)"
+               data-advanced="1" hidden>
+        <h2>AI Services (Beta)</h2>
+        <p class="dim">Configure API accounts and local CLI tools side by side. Limits default to 0 (unlimited).</p>
+        <div class="aisvc-grid" id="aisvc-list" data-find="ai services anthropic openai gemini ollama claude codex agy opencode token limit terminal">
+          <div class="dim tiny">Loading AI services...</div>
+        </div>
+        <div class="aiterm-modal" id="aiterm-modal" hidden role="dialog" aria-label="AI tools terminal">
+          <div class="aiterm-box">
+            <div class="aiterm-head">
+              <strong id="aiterm-title">AI Tools Terminal</strong>
+              <div class="aiterm-presets" id="aiterm-presets"></div>
+              <button type="button" class="tiny" data-aiterm-close>Close</button>
+            </div>
+            <div class="aiterm-note">Runs in CouchElephant's persistent /data/ai environment so installed tools and logins survive container updates.</div>
+            <div class="aiterm-stage" id="aiterm-stage"></div>
+          </div>
         </div>
       </section>
 

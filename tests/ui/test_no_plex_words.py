@@ -55,7 +55,7 @@ def test_every_settings_tab_has_no_plex_word(page, tuner):
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     seen = 0
-    for sec in page.locator("#setnav .nav-item").evaluate_all(
+    for sec in page.locator("#setnav .nav-item:not([hidden])").evaluate_all(
             "els => els.map(e => e.dataset.sec)"):
         page.click(f'#setnav .nav-item[data-sec="{sec}"]')
         for i in range(page.locator("#settabs .tab").count()):

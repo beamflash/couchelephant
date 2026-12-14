@@ -84,8 +84,8 @@ _MAY_WRITE = tuple(re.compile(p + r"$") for p in (
 # has no use for them, and the web pages for them stay shut.
 _NO_READ = ("/settings", "/partial/settings", "/api/export", "/api/tv/settings/test", "/api/import", "/api/backups",
             "/api/backingstore", "/api/away", "/api/connect.svg", "/api/tv/devices",
-            "/api/recorder/library-suggest", "/api/update", "/welcome", "/setup",
-            "/docs", "/openapi.json", "/redoc")
+            "/api/recorder/library-suggest", "/api/update", "/api/ai", "/api/recordings", "/ws/settings",
+            "/welcome", "/setup", "/docs", "/openapi.json", "/redoc")
 
 
 def blocked(method: str, path: str) -> bool:

@@ -39,7 +39,7 @@ def test_there_is_no_settings_tab_left_in_the_tab_bar(page):
 
 def test_the_sections_run_down_the_left(settings):
     names = settings.eval_on_selector_all(
-        "#setnav .nav-item", "els => els.map(e => e.textContent.trim())")
+        "#setnav .nav-item:not([hidden])", "els => els.map(e => e.textContent.trim())")
     # The spec's ten sections, minus "This device" (Apple only) and "Multiview"
     # (no web setting belongs there).
     assert names == ["Live TV", "Guide", "Channel sources", "Recording", "Alerts",
