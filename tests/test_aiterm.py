@@ -121,10 +121,25 @@ def test_auth_gates_require_admin_when_enabled():
         "null",
         "http://evil.example",
         "https://testserver:9999",
+        "http://testserver/extra",
+        "http://testserver?x=1",
+        "http://user@testserver",
     ],
 )
 def test_bad_or_missing_origin_rejected(origin):
     c = _client_at(origin=origin)
+    _assert_rejected(c)
+
+
+def test_wss_rejects_http_origin():
+    async def shim(scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            scope = {**scope, "client": ("192.168.1.5", 4321), "scheme": "wss"}
+        await app(scope, receive, send)
+
+    c = TestClient(shim, base_url="https://testserver")
+    c.headers["Host"] = "testserver"
+    c.headers["Origin"] = "http://testserver"
     _assert_rejected(c)
 
 
@@ -307,6 +322,71 @@ def test_docker_entrypoint_creates_and_chowns_ai_dirs(tmp_path):
     assert "chown -h 99:100" in res.stdout
 
 
+def test_large_paste_over_8kb_does_not_crash():
+    c = _client_at()
+    with c.websocket_connect("/ws/settings/ai-terminal") as ws:
+        # Send >10 KB multi-line payload in a single frame (exceeds 4 KB PTY buffer).
+        lines = "".join(["A" * 59 + "\n"] * 170)  # 170 * 60 = 10,200 bytes
+        payload = f"wc -c << 'EOF_BIG'\n{lines}EOF_BIG\n"
+        assert len(payload) > 8192
+        ws.send_text(payload)
+        out = _recv_until(ws, b"10200", max_chunks=2000)
+        assert b"10200" in out
+
+        # Oversized frame (> 64 KB) is safely ignored/dropped without crashing.
+        ws.send_text("B" * 70000)
+        ws.send_text("echo AFTER_'OVERSIZED'\n")
+        assert b"AFTER_OVERSIZED" in _recv_until(ws, b"AFTER_OVERSIZED")
+        ws.send_text("exit\n")
+
+
+def test_malformed_resize_frames_do_not_crash():
+    c = _client_at()
+    with c.websocket_connect("/ws/settings/ai-terminal") as ws:
+        for frame in (
+            '{"type":"resize"}',
+            '{"type":"resize","cols":null,"rows":24}',
+            '{"type":"resize","cols":true,"rows":24}',
+            '{"type":"resize","cols":"abc","rows":24}',
+            '{"type":"resize","cols":1e309,"rows":24}',
+        ):
+            ws.send_text(frame)
+        ws.send_text("echo RESIZE_'SURVIVED'\n")
+        assert b"RESIZE_SURVIVED" in _recv_until(ws, b"RESIZE_SURVIVED")
+        ws.send_text("exit\n")
+
+
+def test_shutdown_reaps_active_session_cleanly():
+    from app.routes import aiterm
+
+    c = _client_at()
+    with c.websocket_connect("/ws/settings/ai-terminal") as ws:
+        proc = aiterm._active_proc
+        assert proc is not None
+        pid = proc.pid
+        aiterm.shutdown()
+        deadline = time.monotonic() + 3.0
+        closed = False
+        while time.monotonic() < deadline:
+            msg = ws.receive()
+            if msg.get("type") == "websocket.close":
+                closed = True
+                break
+        assert closed
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline and aiterm._active_proc is not None:
+        time.sleep(0.05)
+    assert aiterm._active_proc is None
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)
+
+    # Single-session lock must be released so a subsequent connection works.
+    with c.websocket_connect("/ws/settings/ai-terminal") as ws2:
+        ws2.send_text("echo AFTER_'SHUTDOWN'\n")
+        assert b"AFTER_SHUTDOWN" in _recv_until(ws2, b"AFTER_SHUTDOWN")
+        ws2.send_text("exit\n")
+
+
 def test_docker_entrypoint_skips_readonly_data_gracefully(tmp_path):
     entry = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -329,3 +409,23 @@ def test_docker_entrypoint_skips_readonly_data_gracefully(tmp_path):
         assert "started" in res.stdout
     finally:
         readonly_dir.chmod(0o755)
+
+
+def test_docker_entrypoint_honors_couchelephant_ai_home(tmp_path):
+    entry = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "docker-entrypoint.sh",
+    )
+    custom_ai = tmp_path / "custom_ai"
+    res = subprocess.run(
+        ["sh", entry, "echo", "started"],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "COUCHELEPHANT_AI_HOME": str(custom_ai),
+        },
+    )
+    assert res.returncode == 0
+    assert (custom_ai / ".local" / "bin").is_dir()
+    assert (custom_ai / "npm-global" / "bin").is_dir()

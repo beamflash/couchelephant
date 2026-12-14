@@ -35,6 +35,9 @@ log = logging.getLogger("couchelephant.aiterm")
 router = APIRouter()
 
 IDLE_TIMEOUT_SECONDS = 600
+_MAX_INPUT_BYTES = 65536
+_OUT_QUEUE_MAX = 256
+_OUT_RESUME_WATERMARK = 128
 
 _PRESETS: dict[str, dict[str, Any]] = {
     "shell": {"provider": None, "args": (), "hint": ""},
@@ -84,6 +87,8 @@ _session_lock = threading.Lock()
 _state_lock = threading.Lock()
 _active_proc: subprocess.Popen[bytes] | None = None
 _active_master_fd: int | None = None
+_active_loop: asyncio.AbstractEventLoop | None = None
+_active_stop: asyncio.Event | None = None
 
 
 def available() -> bool:
@@ -100,7 +105,19 @@ def _same_origin_ok(websocket: WebSocket) -> bool:
         parsed = urllib.parse.urlsplit(origin)
     except ValueError:
         return False
-    if parsed.scheme.lower() not in ("http", "https"):
+    origin_scheme = parsed.scheme.lower()
+    if origin_scheme not in ("http", "https"):
+        return False
+    if (
+        parsed.path
+        or parsed.query
+        or parsed.fragment
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        return False
+    ws_scheme = (websocket.url.scheme or "").lower()
+    if ws_scheme == "wss" and origin_scheme != "https":
         return False
     return parsed.netloc.lower() == host
 
@@ -131,19 +148,37 @@ def _set_winsize(fd: int, cols: int, rows: int) -> None:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, winsize)
 
 
-def _write_all(fd: int, data: bytes) -> None:
+async def _write_pty(loop: asyncio.AbstractEventLoop, fd: int, data: bytes) -> bool:
+    """Write all bytes to non-blocking PTY master fd; return False on closed/broken fd."""
     view = memoryview(data)
     while view:
-        written = os.write(fd, view)
-        if written <= 0:
-            break
-        view = view[written:]
+        try:
+            written = os.write(fd, view)
+            if written <= 0:
+                return False
+            view = view[written:]
+        except BlockingIOError:
+            ready = asyncio.Event()
+            try:
+                loop.add_writer(fd, ready.set)
+            except Exception:
+                return False
+            try:
+                await ready.wait()
+            finally:
+                with contextlib.suppress(Exception):
+                    loop.remove_writer(fd)
+        except OSError:
+            return False
+    return True
 
 
 def _attach_ctty() -> None:
     if fcntl is not None and termios is not None:
-        with contextlib.suppress(OSError):
+        try:
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        except OSError:
+            pass
 
 
 def _build_command(preset: str, env: dict[str, str]) -> list[str]:
@@ -208,16 +243,25 @@ def shutdown() -> None:
     global _active_proc
     with _state_lock:
         proc = _active_proc
-        _active_proc = None
-    fd = _pop_active_fd()
-    _close_fd(fd)
+        loop = _active_loop
+        stop = _active_stop
+    # Kill the child first so slave EOF unwinds the active handler without stealing its FD.
     _terminate_process(proc)
+    if loop is not None and not loop.is_closed():
+        if stop is not None:
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(stop.set)
+    else:
+        with _state_lock:
+            if _active_proc is proc:
+                _active_proc = None
+        _close_fd(_pop_active_fd())
 
 
 @router.websocket("/ws/settings/ai-terminal")
 async def ai_terminal(websocket: WebSocket, preset: str = "shell") -> None:
     """Admin-only WebSocket bridging xterm.js to a scoped local PTY."""
-    global _active_proc, _active_master_fd
+    global _active_proc, _active_master_fd, _active_loop, _active_stop
 
     ok, reason = _authorized(websocket)
     if not ok:
@@ -231,8 +275,17 @@ async def ai_terminal(websocket: WebSocket, preset: str = "shell") -> None:
     master_fd: int | None = None
     slave_fd: int | None = None
     proc: subprocess.Popen[bytes] | None = None
+    registered = False
     loop = asyncio.get_running_loop()
-    reader_added = False
+    stop_event = asyncio.Event()
+    reader_active = False
+
+    def _pause_reader() -> None:
+        nonlocal reader_active
+        if reader_active and master_fd is not None:
+            with contextlib.suppress(Exception):
+                loop.remove_reader(master_fd)
+            reader_active = False
 
     try:
         env = aiservices.cli_env()
@@ -260,11 +313,20 @@ async def ai_terminal(websocket: WebSocket, preset: str = "shell") -> None:
         with _state_lock:
             _active_proc = proc
             _active_master_fd = master_fd
+            _active_loop = loop
+            _active_stop = stop_event
+        registered = True
 
         os.set_blocking(master_fd, False)
-        queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        out_q: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=_OUT_QUEUE_MAX + 1)
+        in_q: asyncio.Queue[bytes] = asyncio.Queue(maxsize=64)
+        pty_eof = False
 
         def _on_pty_readable() -> None:
+            nonlocal pty_eof
+            if out_q.qsize() >= _OUT_QUEUE_MAX:
+                _pause_reader()
+                return
             try:
                 data = os.read(master_fd, 4096)
             except BlockingIOError:
@@ -272,43 +334,66 @@ async def ai_terminal(websocket: WebSocket, preset: str = "shell") -> None:
             except OSError:
                 data = b""
             if not data:
-                with contextlib.suppress(Exception):
-                    loop.remove_reader(master_fd)
-                queue.put_nowait(None)
+                pty_eof = True
+                _pause_reader()
+                out_q.put_nowait(None)
                 return
-            queue.put_nowait(data)
+            out_q.put_nowait(data)
+            if out_q.qsize() >= _OUT_QUEUE_MAX:
+                _pause_reader()
 
-        loop.add_reader(master_fd, _on_pty_readable)
-        reader_added = True
+        def _resume_reader() -> None:
+            nonlocal reader_active
+            if not reader_active and not pty_eof and master_fd is not None:
+                with contextlib.suppress(Exception):
+                    loop.add_reader(master_fd, _on_pty_readable)
+                    reader_active = True
+
+        _resume_reader()
         await websocket.accept()
         last_activity = loop.time()
 
         async def _pty_to_ws() -> None:
             nonlocal last_activity
             while True:
-                chunk = await queue.get()
+                chunk = await out_q.get()
                 if chunk is None:
                     break
+                if not pty_eof and out_q.qsize() <= _OUT_RESUME_WATERMARK:
+                    _resume_reader()
                 last_activity = loop.time()
-                await websocket.send_bytes(chunk)
+                try:
+                    await websocket.send_bytes(chunk)
+                except (WebSocketDisconnect, RuntimeError):
+                    break
+
+        async def _pty_writer() -> None:
+            while True:
+                data = await in_q.get()
+                if not await _write_pty(loop, master_fd, data):
+                    break
 
         async def _ws_to_pty() -> None:
             nonlocal last_activity
             while True:
                 try:
                     msg = await websocket.receive()
-                except WebSocketDisconnect:
+                except (WebSocketDisconnect, RuntimeError):
                     break
                 if msg.get("type") == "websocket.disconnect":
                     break
                 raw_bytes = msg.get("bytes")
                 if raw_bytes is not None:
-                    if raw_bytes:
-                        last_activity = loop.time()
-                        _write_all(master_fd, raw_bytes)
+                    if not raw_bytes or len(raw_bytes) > _MAX_INPUT_BYTES:
+                        continue
+                    last_activity = loop.time()
+                    await in_q.put(raw_bytes)
                     continue
                 text = msg.get("text")
-                if text is None:
+                if not text:
+                    continue
+                encoded = text.encode("utf-8", errors="replace")
+                if len(encoded) > _MAX_INPUT_BYTES:
                     continue
                 if text.startswith("{"):
                     try:
@@ -318,17 +403,21 @@ async def ai_terminal(websocket: WebSocket, preset: str = "shell") -> None:
                     if isinstance(payload, dict):
                         kind = payload.get("type")
                         if kind == "resize":
-                            with contextlib.suppress(TypeError, ValueError):
-                                _set_winsize(master_fd, int(payload["cols"]), int(payload["rows"]))
+                            cols = payload.get("cols")
+                            rows = payload.get("rows")
+                            if not isinstance(cols, bool) and not isinstance(rows, bool):
+                                with contextlib.suppress(TypeError, ValueError, OverflowError):
+                                    _set_winsize(master_fd, int(cols), int(rows))
                             continue
                         if kind == "input" and isinstance(payload.get("data"), str):
-                            if payload["data"]:
-                                last_activity = loop.time()
-                                _write_all(master_fd, payload["data"].encode("utf-8"))
+                            data_bytes = payload["data"].encode("utf-8")
+                            if not data_bytes or len(data_bytes) > _MAX_INPUT_BYTES:
+                                continue
+                            last_activity = loop.time()
+                            await in_q.put(data_bytes)
                             continue
-                if text:
-                    last_activity = loop.time()
-                    _write_all(master_fd, text.encode("utf-8"))
+                last_activity = loop.time()
+                await in_q.put(encoded)
 
         async def _idle_watch() -> None:
             poll = min(15.0, max(0.02, IDLE_TIMEOUT_SECONDS / 4))
@@ -339,25 +428,42 @@ async def ai_terminal(websocket: WebSocket, preset: str = "shell") -> None:
 
         tasks = [
             asyncio.create_task(_pty_to_ws()),
+            asyncio.create_task(_pty_writer()),
             asyncio.create_task(_ws_to_pty()),
             asyncio.create_task(_idle_watch()),
+            asyncio.create_task(stop_event.wait()),
         ]
-        _done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in pending:
             task.cancel()
-        for task in pending:
+        for task in (*done, *pending):
             with contextlib.suppress(BaseException):
                 await task
         with contextlib.suppress(Exception):
             await websocket.close(code=1000)
     finally:
-        if reader_added and master_fd is not None:
+        try:
+            _pause_reader()
             with contextlib.suppress(Exception):
-                loop.remove_reader(master_fd)
-        _close_fd(slave_fd)
-        _close_fd(_pop_active_fd(master_fd))
-        _terminate_process(proc)
-        with _state_lock:
-            if _active_proc is proc:
-                _active_proc = None
-        _session_lock.release()
+                if master_fd is not None:
+                    loop.remove_writer(master_fd)
+            _close_fd(slave_fd)
+            if registered:
+                _close_fd(_pop_active_fd(master_fd))
+            elif master_fd is not None:
+                _close_fd(master_fd)
+            try:
+                await asyncio.to_thread(_terminate_process, proc)
+            except asyncio.CancelledError:
+                _terminate_process(proc)
+                raise
+            finally:
+                with _state_lock:
+                    if _active_proc is proc:
+                        _active_proc = None
+                    if _active_loop is loop:
+                        _active_loop = None
+                    if _active_stop is stop_event:
+                        _active_stop = None
+        finally:
+            _session_lock.release()

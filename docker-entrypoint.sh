@@ -11,7 +11,7 @@
 # a crash loop.
 
 # Persistent AI tools directory under /data/ai (created before chown so PUID:PGID owns it).
-ai_base="${CE_AI_DIR:-${CE_HOME:-/data}/ai}"
+ai_base="${COUCHELEPHANT_AI_HOME:-${CE_AI_DIR:-${CE_HOME:-/data}/ai}}"
 ai_parent="$(dirname "$ai_base")"
 if [ -d "$ai_parent" ] && [ -w "$ai_parent" ]; then
   for sub in "" "/.local/bin" "/npm-global/bin" "/.config" "/.local/share" "/.cache"; do
