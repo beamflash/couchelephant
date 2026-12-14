@@ -17,7 +17,7 @@
 - **No Plex assumptions:** Public UI, settings, notices, and help copy must pass `tests/test_plex_words.py` (Plex is optional, never required).
 - **No new Python dependencies:** Use existing `fastapi`, `uvicorn[standard]`, `httpx`, `Pillow`, stdlib `pty`/`fcntl`/`termios`.
 - **No pre-bundled external CLIs:** Never bake `claude`, `codex`, or `agy` binaries into `Dockerfile` or installers; Docker only adds minimal prerequisites (`curl`, `bash`, `ca-certificates`, `nodejs`, `npm`) and persistent `/data/ai`.
-- **Graceful fallback always:** Any AI error, auth failure, timeout, bad JSON, or token-cap hit leaves `comskip` breaks intact and never blocks recording, handover, or playback.
+- **Graceful fallback and zero-crash isolation always:** Every AI entry point (`advision.tick()`, worker thread, `aiservices`, `aimodels`, `aiterm`, and `routes/ai.py`) catches and isolates all unexpected exceptions, malformed CLI/API outputs, corrupt JSON, missing binaries, and broken PTYs. Nothing in the AI stack may ever crash the server process, kill `sync_loop()`/`adskip.tick()`, corrupt `ad_breaks`, or disrupt recording, handover, or playback.
 - **Strictly once-per-issue notifications:** AI fault notices fire once on open, never send `remind_hours` repeats, and clear silently on recovery.
 - **No flagship auto-defaults:** `fable`, `opus`, `neon`, `ultra`, `max`, `xhigh`, `orchestrator`, `pro` (non-flash), `o1`, `o3` are never auto-selected; pinned-model renames only upgrade within the same non-flagship family and tier.
 - **Secret & terminal security:** Admin-only web routes (never exposed via `/api/tv/settings` or away-from-home remote access), disabled in demo mode (`403`), `reportscrub.py` scrubs all AI secrets and base URLs.
@@ -401,7 +401,7 @@ Cover:
 1. Two-pass pipeline end-to-end with synthetic JPEGs + fake `aiservices.analyze_vision`:
    - Pass 1 coarse sweep stitches breaks across sheet boundaries (`continues_right` + `continues_left`) and unions with existing `comskip` breaks.
    - Pass 2 fine 2 s edge snap drops false positives (`is_ad: false`), expands left/right up to 2 steps when `needs_expand_left`/`needs_expand_right` is true, and atomically replaces `ad_breaks` with `source='ai'` and `ads_ai_state='done'`.
-2. Sanity guardrails: >55% commercial ratio or malformed JSON leaves original `comskip` `ad_breaks` completely intact and marks `ads_ai_state='failed'`.
+2. Sanity guardrails and crash isolation: >55% commercial ratio, malformed JSON, or an unexpected `RuntimeError` inside `aiservices`/`aimodels`/`ffmpeg` leaves original `comskip` `ad_breaks` completely intact, marks `ads_ai_state='failed'`, and never lets an exception escape `advision.tick()` or kill the background worker thread.
 3. Handover/library coordination: `handover.due()` and `library.ready()` do NOT wait on queued/failed AI recordings, DO wait while `advision.busy(rec_id)` is True, and `advision` reads `library_path` or `plex_path` after a move.
 4. `recorded_by='plex'` recording scanned from `plex_path`, and `plexrec.switch.map_breaks()` resets `ads_ai_state=None`.
 5. Live AI (`adskip_ai_live="1"`): runs ONLY on `kind='recording'`, never `kind='live'`, using `adskip_ai_live_provider`/`adskip_ai_live_model` (or Recorded when `"same"`).
