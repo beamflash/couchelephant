@@ -33,6 +33,7 @@ server.
 
 Latest version and downloads: [releases](https://github.com/beamflash/couchelephant/releases/latest).
 Setup guides and help: the [CouchElephant wiki](https://couchelephant.app/wiki/).
+Community and support: [CouchElephant Discord](https://discord.gg/BYN5ymSXc7).
 
 ---
 
