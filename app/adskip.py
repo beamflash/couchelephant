@@ -192,7 +192,7 @@ def read_edl(path: str) -> list[tuple[float, float]]:
 
 # Short breaks or brief program bumps inside a commercial block are merged
 # when the gap between them is at most this many seconds.
-MERGE_GAP_SECONDS: float = 20.0
+MERGE_GAP_SECONDS: float = 15.0
 
 
 def merge_breaks(
