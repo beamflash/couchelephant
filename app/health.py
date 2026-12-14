@@ -16,7 +16,7 @@ no dismiss. A health warning you can click away is one you will click away.
 """
 import time
 
-from . import db
+from . import aiservices, db
 
 # One code per condition. They are stable strings because they are the primary
 # key of the notices table: the same problem recurring must land on the same
@@ -43,6 +43,18 @@ PLEXREC_NO_ROOM = "plexrec_no_room_"
 PLEXREC_SHORT = "plexrec_short_"
 PLEXREC_NO_FINAL = "plexrec_no_final_"
 PLEXREC_UNTRUSTED = "plexrec_untrusted_"
+AI_ADSKIP_AUTH_EXPIRING = "ai_adskip_auth_expiring"
+AI_ADSKIP_AUTH_EXPIRED = "ai_adskip_auth_expired"
+AI_ADSKIP_UPDATE = "ai_adskip_update"
+AI_ADSKIP_LIMIT = "ai_adskip_limit"
+AI_ADSKIP_ERROR = "ai_adskip_error"
+AI_ADSKIP_PREFIXES = (
+    AI_ADSKIP_AUTH_EXPIRING + "_",
+    AI_ADSKIP_AUTH_EXPIRED + "_",
+    AI_ADSKIP_UPDATE + "_",
+    AI_ADSKIP_LIMIT + "_",
+    AI_ADSKIP_ERROR + "_",
+)
 
 # A suggestion rather than a fault: something optional that would work better
 # if it were set up. The ONLY severity that may ever be dismissed.
@@ -206,6 +218,170 @@ def unreachable(detail: str) -> list[dict]:
         "hint": "Check that Plex is running and that the address and token in "
                 "Settings still work.",
     }]
+
+
+_AI_ADSKIP_KINDS = {
+    "auth_expiring": (
+        AI_ADSKIP_AUTH_EXPIRING,
+        "warn",
+        "{label} login is expiring soon",
+        "Your {label} login expires {when}. Standard comskip continues running in the meantime.",
+        "Open Settings, then AI services, and sign in again before it expires.",
+    ),
+    "auth_expired": (
+        AI_ADSKIP_AUTH_EXPIRED,
+        "bad",
+        "{label} sign-in expired",
+        "{label} could not sign in, so AI commercial detection is paused for this service. Standard comskip continues running in the meantime.",
+        "Open Settings, then AI services, and reconnect or sign in again.",
+    ),
+    "update": (
+        AI_ADSKIP_UPDATE,
+        "warn",
+        "{label} needs an update",
+        "{label} needs an update before AI commercial detection can use it again. Standard comskip continues running in the meantime.",
+        "Open Settings, then AI services, open the terminal to update it, then press Test.",
+    ),
+    "limit": (
+        AI_ADSKIP_LIMIT,
+        "warn",
+        "{label} reached its daily token limit",
+        "{label} hit its daily token limit and paused until midnight. Standard comskip continues running in the meantime.",
+        "It resets automatically at midnight, or you can raise or reset today's limit in Settings, then AI services.",
+    ),
+    "error": (
+        AI_ADSKIP_ERROR,
+        "warn",
+        "{label} could not run AI commercial detection",
+        "{label} ran into an error during AI commercial detection. Standard comskip continues running in the meantime.",
+        "Open Settings, then AI services, and press Test or check your model choice.",
+    ),
+}
+
+
+def ai_adskip_notice(
+    kind: str,
+    provider_id: str,
+    detail: str = "",
+    expires_at: int | None = None,
+    now: int | None = None,
+) -> dict:
+    """Build a plain-worded health notice for one assigned AI service issue."""
+    spec = _AI_ADSKIP_KINDS.get(kind)
+    if not spec:
+        raise ValueError(f"Unknown AI notice kind: {kind!r}")
+    prefix, severity, title_tpl, detail_tpl, hint = spec
+    label = aiservices.PROVIDER_LABELS.get(provider_id, provider_id)
+    when = "soon"
+    if expires_at is not None:
+        cur = int(time.time()) if now is None else int(now)
+        left = max(int(expires_at) - cur, 0)
+        when = f"in {_days(left) if left >= DAY else _reach(left)}"
+    base = detail_tpl.format(label=label, when=when)
+    extra = (detail or "").strip()
+    if extra and extra.lower() not in base.lower():
+        end = "" if extra.endswith((".", "!", "?")) else "."
+        full_detail = f"{extra}{end} {base}"
+    else:
+        full_detail = base
+    return {
+        "code": f"{prefix}_{provider_id}",
+        "severity": severity,
+        "title": title_tpl.format(label=label),
+        "detail": full_detail,
+        "hint": hint,
+    }
+
+
+def assigned_ai_providers() -> set[str]:
+    """Return provider IDs actively assigned to AI commercial detection."""
+    if db.get_setting("adskip_ai_enabled") != "1":
+        return set()
+    assigned: set[str] = set()
+    rec = (db.get_setting("adskip_ai_recorded_provider") or "").strip()
+    if rec in aiservices.PROVIDERS:
+        assigned.add(rec)
+    if db.get_setting("adskip_ai_live") == "1":
+        live = (db.get_setting("adskip_ai_live_provider") or "").strip()
+        if live and live != "same" and live in aiservices.PROVIDERS:
+            assigned.add(live)
+    return assigned
+
+
+def check_ai_adskip(now: int | None = None) -> list[dict]:
+    """Build active AI commercial-detection notices for assigned providers only."""
+    cur = int(time.time()) if now is None else int(now)
+    raised: list[dict] = []
+    for pid in sorted(assigned_ai_providers()):
+        row = db.one("SELECT * FROM ai_providers WHERE id = ?", (pid,))
+        if not row:
+            raised.append(ai_adskip_notice("error", pid, now=cur))
+            continue
+        auth_state = (row["auth_state"] or "").strip()
+        paused_reason = (row["paused_reason"] or "").strip()
+        expires_at = row["auth_expires_at"]
+        fails = int(row["consecutive_fails"] or 0)
+
+        if (
+            auth_state == "expired"
+            or paused_reason == "auth_expired"
+            or (expires_at is not None and int(expires_at) <= cur)
+        ):
+            raised.append(ai_adskip_notice("auth_expired", pid, now=cur))
+            continue
+        if auth_state == "update_needed" or paused_reason == "update_needed":
+            raised.append(ai_adskip_notice("update", pid, now=cur))
+            continue
+
+        if auth_state == "expiring" or (
+            expires_at is not None
+            and 0 < int(expires_at) - cur <= aiservices.EXPIRY_WARN_SECONDS
+        ):
+            raised.append(
+                ai_adskip_notice("auth_expiring", pid, expires_at=expires_at, now=cur)
+            )
+
+        limit_err = None
+        try:
+            aiservices.check_budget(pid)
+        except aiservices.AIError as exc:
+            if exc.kind == "limit":
+                limit_err = str(exc)
+
+        if limit_err:
+            raised.append(ai_adskip_notice("limit", pid, detail=limit_err, now=cur))
+        elif paused_reason == "config" or auth_state in ("missing", "error") or fails >= 2:
+            raised.append(ai_adskip_notice("error", pid, now=cur))
+    return raised
+
+
+def record_ai_adskip(raised: list[dict], now: int) -> None:
+    """Persist AI commercial-detection notices without touching other sweeps."""
+    valid = [
+        n for n in (raised or [])
+        if str(n.get("code", "")).startswith(AI_ADSKIP_PREFIXES)
+    ]
+    where = " OR ".join("code LIKE ? ESCAPE '\\'" for _ in AI_ADSKIP_PREFIXES)
+    params = tuple(p.replace("_", "\\_") + "%" for p in AI_ADSKIP_PREFIXES)
+    already_open = {
+        r["code"]
+        for r in db.query(
+            f"SELECT code FROM notices WHERE resolved_at IS NULL AND ({where})",
+            params,
+        )
+    }
+    owns = already_open | {n["code"] for n in valid}
+    if not owns:
+        return
+    record(valid, now, owns=owns)
+
+
+def refresh_ai_adskip(now: int | None = None) -> list[dict]:
+    """Recompute and persist AI commercial-detection notices from current settings."""
+    cur = int(time.time()) if now is None else int(now)
+    raised = check_ai_adskip(cur)
+    record_ai_adskip(raised, cur)
+    return raised
 
 
 def record(raised: list[dict], now: int, owns=None) -> None:

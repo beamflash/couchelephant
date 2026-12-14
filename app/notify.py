@@ -104,7 +104,37 @@ FAULTS = [
     (health.RECORDING_ART, "A recording could not be given its details"),
     # One catalog entry for every source: the notice code carries the source id.
     (health.SOURCE_SHORT, "A guide source is about to run out"),
+    # One catalog entry per kind of AI commercial detection fault; notice codes
+    # carry the AI service id.
+    (health.AI_ADSKIP_AUTH_EXPIRING, "An AI service login is expiring soon"),
+    (health.AI_ADSKIP_AUTH_EXPIRED, "An AI service sign-in expired"),
+    (health.AI_ADSKIP_UPDATE, "An AI service needs an update"),
+    (health.AI_ADSKIP_LIMIT, "An AI service reached its daily token limit"),
+    (health.AI_ADSKIP_ERROR, "An AI service could not run commercial detection"),
 ]
+
+# Prefix-keyed faults map one catalog entry to per-item notice codes.
+PREFIX_FAULTS = (
+    (health.SOURCE_SHORT, health.SOURCE_SHORT_PREFIX),
+    (health.AI_ADSKIP_AUTH_EXPIRING, health.AI_ADSKIP_AUTH_EXPIRING + "_"),
+    (health.AI_ADSKIP_AUTH_EXPIRED, health.AI_ADSKIP_AUTH_EXPIRED + "_"),
+    (health.AI_ADSKIP_UPDATE, health.AI_ADSKIP_UPDATE + "_"),
+    (health.AI_ADSKIP_LIMIT, health.AI_ADSKIP_LIMIT + "_"),
+    (health.AI_ADSKIP_ERROR, health.AI_ADSKIP_ERROR + "_"),
+)
+
+# Once-only AI notices: send at most one alert when opened, never send repeat
+# reminders, and clear silently without sending a second "Cleared" message.
+ONCE_ONLY_FAULT_PREFIXES = health.AI_ADSKIP_PREFIXES
+
+_AI_ADSKIP_CATALOG = (
+    health.AI_ADSKIP_AUTH_EXPIRING,
+    health.AI_ADSKIP_AUTH_EXPIRED,
+    health.AI_ADSKIP_UPDATE,
+    health.AI_ADSKIP_LIMIT,
+    health.AI_ADSKIP_ERROR,
+)
+_AI_ADSKIP_CATALOG_SET = frozenset(_AI_ADSKIP_CATALOG)
 
 # Faults that only a Plex house can have, so a house with no Plex is not offered them.
 PLEX_FAULTS = frozenset({health.EPG_REFRESH_OFF, health.EPG_STALE,
@@ -276,13 +306,15 @@ def _add_event_once(flag: str, code: str, newer: set) -> None:
 def add_art_event() -> None:
     """Once, the same way for the recording-details fault: a destination that
     heard every other fault hears this one too."""
-    _add_event_once("mig_art_event", health.RECORDING_ART, {health.SOURCE_SHORT})
+    _add_event_once("mig_art_event", health.RECORDING_ART,
+                    {health.SOURCE_SHORT, *_AI_ADSKIP_CATALOG_SET})
 
 
 def add_source_short_event() -> None:
     """Once: a destination set to hear every other fault also hears a guide
     source running out. One that left a fault unticked chose a narrower list."""
-    _add_event_once("mig_source_short_event", health.SOURCE_SHORT, set())
+    _add_event_once("mig_source_short_event", health.SOURCE_SHORT,
+                    set(_AI_ADSKIP_CATALOG_SET))
 
 
 def add_folder_event() -> None:
@@ -291,7 +323,32 @@ def add_folder_event() -> None:
     added later reaches none of them on its own. One that left any fault
     unticked chose a narrower list and is left as it is."""
     _add_event_once("mig_folder_event", health.FOLDER_BLOCKED,
-                    {health.RECORDING_ART, health.SOURCE_SHORT})
+                    {health.RECORDING_ART, health.SOURCE_SHORT, *_AI_ADSKIP_CATALOG_SET})
+
+
+def add_ai_adskip_events() -> None:
+    """Once: destinations hearing every other fault also hear AI commercial-detection faults."""
+    if db.get_setting("mig_ai_adskip_events"):
+        return
+    for d in db.query("SELECT id, events FROM destinations"):
+        current = split_events(d["events"])
+        have = set(current)
+        missing = [c for c in _AI_ADSKIP_CATALOG if c not in have]
+        if not missing:
+            continue
+        if not (have & _AI_ADSKIP_CATALOG_SET):
+            qualifies = _hears_every_other_fault(have, "", _AI_ADSKIP_CATALOG_SET)
+        elif _AI_ADSKIP_CATALOG_SET - {health.AI_ADSKIP_UPDATE} <= have:
+            qualifies = _hears_every_other_fault(have, health.AI_ADSKIP_UPDATE, set())
+        else:
+            qualifies = False
+        if qualifies:
+            with db.tx() as c:
+                c.execute(
+                    "UPDATE destinations SET events = ? WHERE id = ?",
+                    (",".join(current + missing), d["id"]),
+                )
+    db.set_setting("mig_ai_adskip_events", "1")
 
 
 def save_destination(*, name, kind, events, remind_hours=24, webhook=None,
@@ -701,22 +758,31 @@ def dispatch(now: int | None = None) -> int:
     return sent
 
 
+def _like_prefix(prefix: str) -> str:
+    return prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
 def _faults(dest, wanted, now) -> int:
     sent = 0
     codes = wanted & FAULT_CODES
     if not codes:
         return 0
     marks = ",".join("?" * len(codes))
-    # The per-source notices carry the source id in their code, so that one
-    # catalog entry is matched by prefix.
-    for n in db.query(f"SELECT * FROM notices WHERE code IN ({marks}) OR "
-                      f"(? AND code LIKE ?)",
-                      (*sorted(codes), health.SOURCE_SHORT in codes,
-                       health.SOURCE_SHORT_PREFIX + "%")):
+    # Prefix-keyed notices carry an item id (source or AI service) after their
+    # prefix, so one catalog entry matches every item under that prefix.
+    clauses = [f"code IN ({marks})"]
+    params: list = [*sorted(codes)]
+    for catalog_code, prefix in PREFIX_FAULTS:
+        if catalog_code in codes:
+            clauses.append("code LIKE ? ESCAPE '\\'")
+            params.append(_like_prefix(prefix))
+    where = " OR ".join(clauses)
+    for n in db.query(f"SELECT * FROM notices WHERE {where}", tuple(params)):
         # Checked again here and not only at the catalog: a severity can change
         # under a code, and a tip must never send whatever it is asked.
         if n["severity"] == health.TIP:
             continue
+        once_only = n["code"].startswith(ONCE_ONLY_FAULT_PREFIXES)
         st = _state(dest["id"], n["code"], n["code"])
         if n["code"] == health.FOLDER_BLOCKED and n["resolved_at"] is None:
             # A folder that is only a risk, days ahead, stays in the notices.
@@ -737,7 +803,7 @@ def _faults(dest, wanted, now) -> int:
                     _record(dest["id"], n["code"], n["code"], now,
                             opened_at=n["first_seen"])
                     sent += 1
-            elif st["last_sent_at"] is not None:
+            elif st["last_sent_at"] is not None and not once_only:
                 every = int(dest.get("remind_hours") or 0) * 3600
                 if every and now - st["last_sent_at"] >= every:
                     age = health._days(now - (st["opened_at"] or now))
@@ -748,7 +814,7 @@ def _faults(dest, wanted, now) -> int:
                                 opened_at=st["opened_at"])
                         sent += 1
         elif st is not None:
-            if st["last_sent_at"] is not None:
+            if st["last_sent_at"] is not None and not once_only:
                 age = health._days((n["resolved_at"] or now) - (st["opened_at"] or now))
                 if not _deliver(dest, f"Cleared: {n['title']}",
                                 f"Was open for {age}.", "ok", n["code"]):

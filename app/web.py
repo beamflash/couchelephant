@@ -347,6 +347,7 @@ async def startup():
     notify.add_folder_event()
     notify.add_art_event()
     notify.add_source_short_event()
+    notify.add_ai_adskip_events()
     # A test drives sync itself and asserts on the result. A loop waking up
     # underneath it rewrites the database mid-assertion, which is a flake that
     # takes an afternoon to explain.
