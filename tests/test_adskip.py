@@ -185,3 +185,18 @@ def test_the_live_settings_add_only_the_follow_the_file_keys():
     assert live["live_tv"] == "1" and live["live_tv_retries"] == "45"
     assert {k: v for k, v in live.items() if k not in ("live_tv", "live_tv_retries")} == final
     assert adskip.LIVE_SETTLE_SECONDS == 60
+
+
+def test_merge_breaks_combines_overlaps_and_short_gaps_but_keeps_real_segments():
+    raw = [(100.0, 200.0), (195.0, 210.0), (226.4, 340.0), (438.7, 560.0), (50.0, 50.0)]
+    assert adskip.merge_breaks(raw, min_gap_s=20.0) == [(100.0, 340.0), (438.7, 560.0)]
+
+
+def test_store_live_does_not_create_back_to_back_duplicates_when_edge_shifts(tuner):
+    rec = _record()
+    adskip._store_live(rec["id"], [(100.0, 210.0), (900.0, 1020.0)], edge=1100)
+    # Comskip shifts the first break slightly and splits a mid-break promo (16s gap).
+    adskip._store_live(rec["id"], [(100.5, 160.0), (176.0, 212.0)], edge=250)
+    rows = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
+                    (rec["id"],))
+    assert [(r["start_s"], r["end_s"]) for r in rows] == [(100.5, 212.0), (900.0, 1020.0)]

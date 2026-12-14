@@ -190,18 +190,44 @@ def read_edl(path: str) -> list[tuple[float, float]]:
 
 # ---------- the rows ----------
 
+# Short breaks or brief program bumps inside a commercial block are merged
+# when the gap between them is at most this many seconds.
+MERGE_GAP_SECONDS: float = 20.0
+
+
+def merge_breaks(
+    breaks: list[tuple[float, float]],
+    min_gap_s: float = MERGE_GAP_SECONDS,
+) -> list[tuple[float, float]]:
+    """Sort breaks, drop invalid ones, and merge overlapping or short-gap splits."""
+    cleaned = sorted(
+        pair for pair in ((round(float(s), 2), round(float(e), 2)) for s, e in breaks)
+        if pair[1] > pair[0]
+    )
+    if not cleaned:
+        return []
+    merged = [cleaned[0]]
+    for s, e in cleaned[1:]:
+        cur_s, cur_e = merged[-1]
+        if s <= cur_e + min_gap_s:
+            merged[-1] = (cur_s, max(cur_e, e))
+        else:
+            merged.append((s, e))
+    return merged
+
+
 def _store_live(rec_id: int, breaks, edge: float) -> None:
     """Breaks from a scan still following the file. Rows this scan has not
-    settled again yet (ending past `edge`) are kept: a scan started again (after a tuner dropped, or
-    a restart) reads from the beginning, and the breaks shown before must not
-    vanish while it catches up."""
+    reached yet (starting past `edge`) are kept: a scan started again (after a
+    tuner dropped, or a restart) reads from the beginning, and the breaks shown
+    before must not vanish while it catches up."""
     kept = [(r["start_s"], r["end_s"]) for r in db.query(
-        "SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? AND end_s > ?",
+        "SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? AND start_s > ?",
         (rec_id, edge))]
-    _store(rec_id, sorted(set(list(breaks) + kept)), final=False)
+    _store(rec_id, merge_breaks(list(breaks) + kept), final=False)
 
 
-def _store(rec_id: int, breaks, final: bool) -> None:
+def _store(rec_id: int, breaks, final: bool, source: str = "comskip") -> None:
     with db.tx() as c:
         c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
         c.executemany(
@@ -286,7 +312,7 @@ def _follow_running(now):
             _restarts[rec_id] = _restarts.get(rec_id, 0) + 1
             continue
         if ok and rec["kind"] == "recording":
-            _store(rec_id, scan.breaks(), final=True)
+            _store(rec_id, merge_breaks(scan.breaks()), final=True)
             recorder._set(rec_id, ads_final=1, ads_tried_at=now)
             _restarts.pop(rec_id, None)
         elif not ok and not scan.live:
