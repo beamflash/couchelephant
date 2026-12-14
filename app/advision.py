@@ -98,6 +98,7 @@ EXPAND_SCHEMA: dict[str, Any] = {
 
 _worker_lock = threading.Lock()
 _worker: threading.Thread | None = None
+_worker_stop: threading.Event | None = None
 _stopping = threading.Event()
 
 _busy_lock = threading.Lock()
@@ -388,6 +389,17 @@ def _source_path(rec) -> str:
     return src if src and os.path.isfile(src) else ""
 
 
+def _resolve_current_src(rec, cached_src: str) -> str:
+    """Return cached_src if still present on disk, else re-resolve after a move."""
+    if cached_src and os.path.isfile(cached_src):
+        return cached_src
+    latest = recorder.get(rec["id"]) or rec
+    fresh = _source_path(latest)
+    if not fresh:
+        raise FileNotFoundError(f"No media file found for recording {rec['id']}")
+    return fresh
+
+
 def _recording_duration(rec, src: str) -> float | None:
     with _reading_file(rec["id"]):
         dur = _probe_duration(src)
@@ -603,6 +615,7 @@ def scan_recording(
     t0 = win_start
     while t0 < win_end - 1.0:
         t1 = min(win_end, t0 + sheet_dur)
+        src = _resolve_current_src(rec, src)
         frames = _extract_frames(rec_id, src, t0, t1 - t0, step_s, nokey=True)
         if not frames:
             if not sheet_jobs:
@@ -646,8 +659,10 @@ def scan_recording(
         s_t1 = min(win_end, c_start + PASS2_WINDOW_S)
         e_t0 = max(win_start, c_end - PASS2_WINDOW_S)
         e_t1 = min(win_end, c_end + PASS2_WINDOW_S)
-        s_frames = _extract_frames(rec_id, src, s_t0, max(1.0, s_t1 - s_t0), PASS2_STEP_S, nokey=False)
-        e_frames = _extract_frames(rec_id, src, e_t0, max(1.0, e_t1 - e_t0), PASS2_STEP_S, nokey=False)
+        cur_src = _resolve_current_src(rec, src)
+        s_frames = _extract_frames(rec_id, cur_src, s_t0, max(1.0, s_t1 - s_t0), PASS2_STEP_S, nokey=False)
+        cur_src = _resolve_current_src(rec, cur_src)
+        e_frames = _extract_frames(rec_id, cur_src, e_t0, max(1.0, e_t1 - e_t0), PASS2_STEP_S, nokey=False)
         img = build_pair_sheet(
             s_frames,
             s_t0,
@@ -674,7 +689,8 @@ def scan_recording(
                 xt1 = min(win_end, cur + EXPAND_BACK_S)
             if xt1 <= xt0:
                 break
-            frames = _extract_frames(rec_id, src, xt0, xt1 - xt0, EXPAND_STEP_S, nokey=False)
+            cur_src = _resolve_current_src(rec, src)
+            frames = _extract_frames(rec_id, cur_src, xt0, xt1 - xt0, EXPAND_STEP_S, nokey=False)
             img = build_sheet(
                 frames,
                 start_s=xt0,
@@ -891,6 +907,9 @@ def _process_finished(rec, now: int) -> None:
             )
         _live_progress.pop(rec_id, None)
     except Exception as exc:  # noqa: BLE001
+        if _stopping.is_set():
+            log.info("AI ad detection interrupted during shutdown for recording %s", rec_id)
+            return
         log.warning("AI ad detection failed for recording %s: %s", rec_id, exc)
         recorder._set(
             rec_id,
@@ -920,9 +939,12 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
         ]
         merged = adskip.merge_breaks(existing + new_breaks, min_gap_s=MERGE_GAP_S)
         adskip._store(rec_id, merged, final=False, source="ai")
+        _live_progress[rec_id] = win_end
     except Exception as exc:  # noqa: BLE001
+        if _stopping.is_set():
+            log.info("Live AI ad detection interrupted during shutdown for recording %s", rec_id)
+            return
         log.warning("Live AI ad detection failed for recording %s: %s", rec_id, exc)
-    finally:
         _live_progress[rec_id] = win_end
     try:
         health.refresh_ai_adskip(now)
@@ -955,9 +977,9 @@ def _run_next(now: int | None = None) -> bool:
     return False
 
 
-def _worker_loop() -> None:
+def _worker_loop(stop_ev: threading.Event) -> None:
     try:
-        while not _stopping.is_set():
+        while not stop_ev.is_set() and not _stopping.is_set():
             if not _run_next():
                 break
     except Exception:  # noqa: BLE001
@@ -965,13 +987,17 @@ def _worker_loop() -> None:
 
 
 def _start_worker() -> None:
-    global _worker
+    global _worker, _worker_stop
     with _worker_lock:
         if _stopping.is_set():
             return
         if _worker is not None and _worker.is_alive():
             return
-        _worker = threading.Thread(target=_worker_loop, daemon=True, name="ce-advision")
+        stop_ev = threading.Event()
+        _worker_stop = stop_ev
+        _worker = threading.Thread(
+            target=_worker_loop, args=(stop_ev,), daemon=True, name="ce-advision",
+        )
         _worker.start()
 
 
@@ -1044,8 +1070,13 @@ def tick(now: int | None = None) -> None:
 
 def shutdown() -> None:
     """Stop any running AI vision worker and terminate active ffmpeg reads."""
-    global _worker, _last_auth_check, _last_day
+    global _worker, _worker_stop, _last_auth_check, _last_day
     _stopping.set()
+    with _worker_lock:
+        w = _worker
+        stop_ev = _worker_stop
+    if stop_ev is not None:
+        stop_ev.set()
     with _busy_lock:
         procs = list(_active_procs)
     for proc in procs:
@@ -1053,11 +1084,13 @@ def shutdown() -> None:
             proc.kill()
         except OSError:
             pass
-    w = _worker
     if w is not None and w.is_alive() and w is not threading.current_thread():
         w.join(timeout=10.0)
+    if w is not None and w.is_alive():
+        return
     with _worker_lock:
         _worker = None
+        _worker_stop = None
     _stopping.clear()
     _live_progress.clear()
     _last_auth_check = 0

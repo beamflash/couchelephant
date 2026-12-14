@@ -609,3 +609,101 @@ def test_adskip_tick_wakes_advision_worker_and_shutdown_stops_cleanly(monkeypatc
     advision.shutdown()
     assert advision._worker is None
 
+
+def test_scan_recording_reresolves_source_after_move_between_passes(tmp_path, monkeypatch):
+    _add_provider("gemini", api_key="key-123")
+    db.set_setting("adskip_ai_enabled", "1")
+    db.set_setting("adskip_ai_recorded_provider", "gemini")
+
+    rec_id = _insert_recording(uid="u-move-mid", ads_final=1)
+    src = recorder.broadcast_path("u-move-mid")
+    os.makedirs(os.path.dirname(src), exist_ok=True)
+    with open(src, "wb") as f:
+        f.write(b"broadcast-ts")
+
+    lib_file = str(tmp_path / "Show A - S01E01.ts")
+    monkeypatch.setattr(advision, "_probe_duration", lambda s: 600.0)
+
+    seen_paths = []
+
+    def fake_extract(rid, path, t0, dur, step_s, *, nokey=True):
+        assert os.path.isfile(path)
+        seen_paths.append((nokey, path))
+        return [_jpeg_bytes() for _ in range(10)]
+
+    monkeypatch.setattr(advision, "_extract_frames", fake_extract)
+
+    def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
+        if "PASS 1" in prompt:
+            # Simulate library/handover moving broadcast.ts while Pass 1 AI call is running.
+            with open(lib_file, "wb") as f:
+                f.write(b"moved-ts")
+            recorder._set(rec_id, library_path=lib_file)
+            os.remove(src)
+            return {
+                "breaks": [
+                    {"start_s": 120, "end_s": 210, "continues_left": False, "continues_right": False},
+                ]
+            }
+        return {
+            "is_ad": True,
+            "start_s": 118.0,
+            "end_s": 212.0,
+            "needs_expand_left": False,
+            "needs_expand_right": False,
+        }
+
+    monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
+
+    assert advision._run_next(now=1_700_003_000) is True
+    assert seen_paths[0] == (True, src)
+    assert any(not nokey and p == lib_file for nokey, p in seen_paths)
+    assert recorder.get(rec_id)["ads_ai_state"] == "done"
+    rows = db.query("SELECT start_s, end_s, source FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+    assert [(r["start_s"], r["end_s"], r["source"]) for r in rows] == [(118.0, 212.0, "ai")]
+
+
+def test_shutdown_interruption_keeps_state_and_timed_out_join_preserves_stopping(monkeypatch):
+    _add_provider("gemini", api_key="key-123")
+    db.set_setting("adskip_ai_enabled", "1")
+    db.set_setting("adskip_ai_recorded_provider", "gemini")
+
+    r_null = _insert_recording(uid="u-int-null", ads_final=1, ads_ai_state=None)
+    r_queued = _insert_recording(uid="u-int-q", ads_final=1, ads_ai_state="queued")
+
+    def interrupt_and_raise(rec, *, live_window=None):
+        advision._stopping.set()
+        raise RuntimeError("ffmpeg killed on shutdown")
+
+    monkeypatch.setattr(advision, "scan_recording", interrupt_and_raise)
+
+    advision._process_finished(recorder.get(r_null), now=1_700_004_000)
+    assert recorder.get(r_null)["ads_ai_state"] is None
+    assert recorder.get(r_null)["ads_ai_error"] is None
+
+    advision._process_finished(recorder.get(r_queued), now=1_700_004_005)
+    assert recorder.get(r_queued)["ads_ai_state"] == "queued"
+    assert recorder.get(r_queued)["ads_ai_error"] is None
+
+    # Reset _stopping and verify shutdown() does not clear _stopping if join() times out on an active worker.
+    advision._stopping.clear()
+
+    class StubAliveWorker:
+        def is_alive(self):
+            return True
+
+        def join(self, timeout=None):
+            pass
+
+    advision._worker = StubAliveWorker()
+    advision.shutdown()
+    assert advision._stopping.is_set() is True
+    assert advision._worker is not None
+
+    # Once worker reports dead, shutdown() clears both _stopping and _worker cleanly.
+    advision._worker.is_alive = lambda: False
+    advision.shutdown()
+    assert advision._stopping.is_set() is False
+    assert advision._worker is None
+
+
