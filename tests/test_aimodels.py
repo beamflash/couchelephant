@@ -333,3 +333,22 @@ def test_zero_crash_on_malformed_inputs():
         "flagship": [],
         "other": [],
     }
+
+
+def test_codex_astra_sol_terra_luna_spark_tiers():
+    assert aimodels.classify_tier("gpt-6.3-astra") == "flagship"
+    assert aimodels.classify_tier("gpt-6.2-sol") == "balanced"
+    assert aimodels.classify_tier("gpt-6.1-terra") == "balanced"
+    assert aimodels.classify_tier("gpt-6-luna") == "fast"
+    assert aimodels.classify_tier("gpt-6-spark") == "fast"
+
+    catalog = [
+        {"id": "gpt-6.3-astra", "label": "GPT-6.3 Astra", "tier": aimodels.classify_tier("gpt-6.3-astra")},
+        {"id": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "tier": aimodels.classify_tier("gpt-6.2-sol")},
+        {"id": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "tier": aimodels.classify_tier("gpt-6.1-terra")},
+        {"id": "gpt-6-luna", "label": "GPT-6 Luna", "tier": aimodels.classify_tier("gpt-6-luna")},
+    ]
+    assert aimodels.pick_default(catalog, role="fast") == "gpt-6-luna"
+    assert aimodels.pick_default(catalog, role="balanced") == "gpt-6.2-sol"
+    assert aimodels.resolve_model(aimodels.AUTO_FAST, catalog, role="fast")[0] == "gpt-6-luna"
+    assert aimodels.resolve_model(aimodels.AUTO_BALANCED, catalog, role="balanced")[0] == "gpt-6.2-sol"

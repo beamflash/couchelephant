@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.5.84 - 2026-12-14
+
+### Added
+
+- **AI Services (Beta) and AI-Assisted Ad Detection (Beta).** Available
+  behind the upper-right **Show advanced power-user settings** toggle in
+  Settings (off by default). Supports 4 HTTP API providers (Anthropic, OpenAI,
+  Google Gemini, OpenAI-compatible / Ollama) and 4 local CLI tools (Claude CLI,
+  Codex CLI, AGY CLI, OpenCode) with an admin-only web terminal, dynamic
+  non-flagship model selection (`auto:fast` default), per-service daily token
+  limits (`0` = unlimited), two-pass contact-sheet vision edge snapping,
+  automatic failed-recording backfill on recovery, separate optional live AI
+  model/service (off by default), per-recording Re-detect ads, and strictly
+  once-per-issue notifications with automatic fallback to standard detection on
+  any AI error.
+
+### Fixed
+
+- **Baseline commercial detection break splits.** Eliminated overlapping
+  duplicate live breaks and merged brief mid-break splits across all installs.
+
 ## 1.5.83 - 2026-12-13
 
 ### Changed

@@ -55,6 +55,11 @@ Setup guides and help: the [CouchElephant wiki](https://couchelephant.app/wiki/)
   side by side in one guide. A game on two channels is booked once.
 - **Watch live and play recordings** in the browser, from the start, while
   they still record. Skip ads in a finished recording.
+- **Optional AI-assisted commercial detection (Beta).** Off by default behind
+  the advanced toggle in Settings. Connect an API service (Anthropic, OpenAI,
+  Google Gemini, or OpenAI-compatible / Ollama) or a local CLI tool to snap ad
+  break edges on finished or live recordings, with automatic fallback to
+  standard detection.
 - **Play Plex DVR recordings too (optional).** If you connect Plex and let
   Plex make the recordings, CouchElephant lists and plays them in its web pages
   and apps (even while Plex is still recording, from a temporary read-only

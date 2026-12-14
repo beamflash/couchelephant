@@ -53,7 +53,7 @@ _EXCLUDED_PHRASES = (
 )
 
 _FLAGSHIP_TOKENS = frozenset(
-    {"fable", "opus", "neon", "ultra", "max", "xhigh", "o1", "o3"}
+    {"fable", "opus", "neon", "astra", "ultra", "max", "xhigh", "o1", "o3"}
 )
 _EFFORT_ORDER = ("xhigh", "medium", "low", "high", "minimal")
 _EFFORT_RANK = {"medium": 3, None: 3, "low": 2, "minimal": 1, "high": 0}
@@ -112,12 +112,12 @@ def classify_tier(model_id: str, label: str = "") -> str:
 
     if "flash" in all_tokens and "lite" in all_tokens:
         return "fast"
-    if all_tokens & {"hydrogen", "haiku", "nano", "mini", "micro"}:
+    if all_tokens & {"hydrogen", "haiku", "nano", "mini", "micro", "luna", "spark"}:
         return "fast"
     if "lite" in id_tokens:
         return "fast"
 
-    if all_tokens & {"sonnet", "carbon", "flash"}:
+    if all_tokens & {"sonnet", "carbon", "flash", "sol", "terra"}:
         return "balanced"
     if re.search(r"\bqwen[a-z0-9._:-]*vl", combined_lower) or (
         "qwen" in id_lower and "vl" in id_lower

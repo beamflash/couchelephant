@@ -13,7 +13,7 @@ import httpx
 import pytest
 from PIL import Image
 
-from app import aiservices, db, paths
+from app import aimodels, aiservices, db, paths
 
 
 def _make_jpeg_bytes(w: int = 120, h: int = 80) -> bytes:
@@ -727,3 +727,280 @@ def test_models_404_model_not_found_never_leaks_internal_exception(monkeypatch):
         with pytest.raises(aiservices.AIError) as exc_v:
             aiservices.analyze_vision(pid, "auto:fast", _make_jpeg_bytes(), "Find ads", SAMPLE_SCHEMA)
         assert exc_v.value.kind == "config"
+
+
+def test_codex_models_cache_parsing_and_tiering(tmp_path, monkeypatch):
+    codex_home = tmp_path / "codex_home"
+    codex_home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    (codex_home / "models_cache.json").write_text(
+        json.dumps(
+            {
+                "models": [
+                    {
+                        "slug": "gpt-6.3-astra",
+                        "display_name": "GPT-6.3 Astra",
+                        "visibility": "list",
+                        "input_modalities": ["text", "image"],
+                    },
+                    {
+                        "slug": "gpt-6.2-sol",
+                        "display_name": "GPT-6.2 Sol",
+                        "visibility": "list",
+                        "input_modalities": ["text", "image"],
+                    },
+                    {
+                        "slug": "gpt-6.1-terra",
+                        "display_name": "GPT-6.1 Terra",
+                        "visibility": "list",
+                        "input_modalities": ["text", "image"],
+                    },
+                    {
+                        "slug": "gpt-6-luna",
+                        "display_name": "GPT-6 Luna",
+                        "visibility": "list",
+                        "input_modalities": ["text", "image"],
+                    },
+                    {
+                        "slug": "gpt-6-hidden",
+                        "display_name": "Hidden",
+                        "visibility": "hide",
+                        "input_modalities": ["text", "image"],
+                    },
+                    {
+                        "slug": "gpt-6-text-only",
+                        "display_name": "Text Only",
+                        "visibility": "list",
+                        "input_modalities": ["text"],
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    codex_bin = _write_exe(
+        tmp_path / "fake_codex_cache",
+        """
+import sys
+if sys.argv[1:] == ["--version"]:
+    print("codex 0.10.0")
+    sys.exit(0)
+sys.stderr.write("models subcommand should not be called when cache exists\\n")
+sys.exit(2)
+""",
+    )
+    aiservices.save_provider("cli_codex", cli_path=codex_bin)
+    models = aiservices.refresh_models("cli_codex")
+    by_id = {m["id"]: m for m in models}
+    assert set(by_id) == {"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"}
+    assert by_id["gpt-6.3-astra"]["tier"] == "flagship"
+    assert by_id["gpt-6.2-sol"]["tier"] == "balanced"
+    assert by_id["gpt-6.1-terra"]["tier"] == "balanced"
+    assert by_id["gpt-6-luna"]["tier"] == "fast"
+    assert aimodels.pick_default(models, role="fast") == "gpt-6-luna"
+    assert aimodels.pick_default(models, role="balanced") == "gpt-6.2-sol"
+
+
+def test_codex_auth_refresh_token_stays_ready_vs_missing_expires(tmp_path, monkeypatch):
+    fake_now = 1_700_000_000
+    monkeypatch.setattr(aiservices, "_now", lambda: fake_now)
+
+    codex_home = tmp_path / "codex_home"
+    codex_home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    codex_bin = _write_exe(
+        tmp_path / "codex_auth",
+        """
+import sys
+if sys.argv[1:] == ["--version"]:
+    print("codex 0.10.0")
+    sys.exit(0)
+if sys.argv[1:3] == ["login", "status"]:
+    print("Logged in using ChatGPT")
+    sys.exit(0)
+sys.exit(1)
+""",
+    )
+    aiservices.save_provider("cli_codex", cli_path=codex_bin)
+
+    # Short-lived access_token JWT with refresh_token stays ready.
+    (codex_home / "auth.json").write_text(
+        json.dumps(
+            {
+                "tokens": {
+                    "access_token": _make_jwt(fake_now + 60),
+                    "refresh_token": "rt_valid_token",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    ready_info = aiservices.check_auth("cli_codex")
+    assert ready_info["auth_state"] == "ready"
+    assert ready_info["expires_at"] is None
+
+    # Same short-lived access_token without refresh_token warns as expiring.
+    (codex_home / "auth.json").write_text(
+        json.dumps({"tokens": {"access_token": _make_jwt(fake_now + 60)}}),
+        encoding="utf-8",
+    )
+    exp_info = aiservices.check_auth("cli_codex")
+    assert exp_info["auth_state"] == "expiring"
+    assert exp_info["expires_at"] == fake_now + 60
+
+
+def test_agy_check_auth_probes_models_and_fallback_accepts_unexpected_argument(tmp_path):
+    agy_calls = tmp_path / "agy_calls.json"
+    agy_bin = _write_exe(
+        tmp_path / "agy_models_only",
+        f"""
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+calls_p = Path({str(agy_calls)!r})
+calls = json.loads(calls_p.read_text()) if calls_p.exists() else []
+calls.append(args)
+calls_p.write_text(json.dumps(calls))
+if args == ["--version"]:
+    print("agy 1.2.4")
+    sys.exit(0)
+if args[:1] == ["auth"]:
+    sys.stderr.write("error: unexpected argument 'auth'\\n")
+    sys.exit(2)
+if args == ["models"]:
+    print("gemini-4-hydrogen-medium\\tGemini 4 Hydrogen (Medium)")
+    sys.exit(0)
+sys.exit(1)
+""",
+    )
+    aiservices.save_provider("cli_agy", cli_path=agy_bin)
+    info = aiservices.check_auth("cli_agy")
+    assert info["auth_state"] == "ready"
+    recorded = json.loads(agy_calls.read_text())
+    assert ["models"] in recorded
+    assert all(call[:1] != ["auth"] for call in recorded)
+
+    # Multi-command fallback accepts "unexpected argument" as an unsupported first subcommand.
+    oc_calls = tmp_path / "oc_calls.json"
+    oc_bin = _write_exe(
+        tmp_path / "oc_unexpected",
+        f"""
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+calls_p = Path({str(oc_calls)!r})
+calls = json.loads(calls_p.read_text()) if calls_p.exists() else []
+calls.append(args)
+calls_p.write_text(json.dumps(calls))
+if args == ["--version"]:
+    print("opencode 0.4.1")
+    sys.exit(0)
+if args[:2] == ["auth", "list"]:
+    sys.stderr.write("error: unexpected argument 'list'\\n")
+    sys.exit(2)
+if args == ["models"]:
+    print("anthropic/claude-haiku-4-5\\tClaude Haiku 4.5")
+    sys.exit(0)
+sys.exit(1)
+""",
+    )
+    aiservices.save_provider("cli_opencode", cli_path=oc_bin)
+    oc_info = aiservices.check_auth("cli_opencode")
+    assert oc_info["auth_state"] == "ready"
+    oc_recorded = json.loads(oc_calls.read_text())
+    assert ["auth", "list"] in oc_recorded and ["models"] in oc_recorded
+
+
+def test_cli_flag_ordering_codex_default_omission_and_claude_cache_tokens(tmp_path):
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+
+    claude_bin = _write_exe(
+        tmp_path / "claude_flags",
+        f"""
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("claude 2.1.5")
+    sys.exit(0)
+if args[:2] == ["auth", "status"]:
+    print(json.dumps({{"loggedIn": True}}))
+    sys.exit(0)
+Path({str(log_dir)!r}, "claude_args.json").write_text(json.dumps(args))
+print(json.dumps({{
+    "type": "result",
+    "structured_output": {{"breaks": []}},
+    "usage": {{
+        "input_tokens": 500,
+        "cache_creation_input_tokens": 120,
+        "cache_read_input_tokens": 80,
+        "output_tokens": 25,
+    }},
+}}))
+""",
+    )
+    agy_bin = _write_exe(
+        tmp_path / "agy_flags",
+        f"""
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("agy 1.2.4")
+    sys.exit(0)
+if args == ["models"]:
+    print("gemini-4-hydrogen-medium\\tGemini 4 Hydrogen (Medium)")
+    sys.exit(0)
+Path({str(log_dir)!r}, "agy_args.json").write_text(json.dumps(args))
+print(json.dumps({{"response": '{{"breaks":[]}}', "usage": {{"input_tokens": 40, "output_tokens": 10}}}}))
+""",
+    )
+    codex_bin = _write_exe(
+        tmp_path / "codex_flags",
+        f"""
+import json, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("codex 0.10.0")
+    sys.exit(0)
+rec_p = Path({str(log_dir)!r}, "codex_args.json")
+rec = json.loads(rec_p.read_text()) if rec_p.exists() else []
+rec.append(args)
+rec_p.write_text(json.dumps(rec))
+print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": '{{"breaks":[]}}'}}}}))
+print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 50, "output_tokens": 10}}}}))
+""",
+    )
+
+    img = _make_jpeg_bytes()
+
+    # Claude places -- before prompt and sums cache_creation + cache_read input tokens.
+    aiservices.save_provider("cli_claude", cli_path=claude_bin)
+    aiservices.analyze_vision("cli_claude", "auto:fast", img, "Find ads", SAMPLE_SCHEMA)
+    c_args = json.loads((log_dir / "claude_args.json").read_text())
+    assert c_args[-2] == "--"
+    assert c_args[-1].startswith("Inspect sheet.jpg")
+    assert c_args.index("--allowedTools") < c_args.index("--")
+    assert aiservices.today_usage("cli_claude")["tokens_in"] == 700
+    assert aiservices.today_usage("cli_claude")["tokens_out"] == 25
+
+    # AGY places -p <prompt> at the end so -p never eats --model.
+    aiservices.save_provider("cli_agy", cli_path=agy_bin)
+    aiservices.analyze_vision("cli_agy", "auto:fast", img, "Find ads", SAMPLE_SCHEMA)
+    a_args = json.loads((log_dir / "agy_args.json").read_text())
+    assert a_args[-2] == "-p"
+    assert a_args[-1].startswith("Inspect sheet.jpg")
+    assert a_args.index("--model") < a_args.index("-p")
+
+    # Codex omits -m when model is empty or codex_default, and includes -m when set.
+    aiservices.save_provider("cli_codex", cli_path=codex_bin)
+    row = aiservices._get_row("cli_codex")
+    aiservices._call_cli_vision("cli_codex", row, "", img, "Find ads", SAMPLE_SCHEMA, 10.0)
+    aiservices._call_cli_vision("cli_codex", row, "codex_default", img, "Find ads", SAMPLE_SCHEMA, 10.0)
+    aiservices._call_cli_vision("cli_codex", row, "gpt-6-luna", img, "Find ads", SAMPLE_SCHEMA, 10.0)
+    x_runs = json.loads((log_dir / "codex_args.json").read_text())
+    assert "-m" not in x_runs[0]
+    assert "-m" not in x_runs[1]
+    assert "-m" in x_runs[2] and "gpt-6-luna" in x_runs[2]

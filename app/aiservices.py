@@ -953,6 +953,42 @@ def _classify_cli_failure(provider_id: str, stdout: str, stderr: str, returncode
     return AIError(f"{_label(provider_id)} failed{detail}.", kind="runtime", provider=provider_id)
 
 
+def _load_codex_models_cache(env: dict[str, str]) -> list[dict[str, Any]]:
+    """Read Codex CLI's local server-synced models_cache.json when available."""
+    codex_home = env.get("CODEX_HOME") or os.path.join(env.get("HOME", ai_home()), ".codex")
+    cache_path = os.path.join(codex_home, "models_cache.json")
+    if not os.path.isfile(cache_path):
+        return []
+    try:
+        raw = json.loads(Path(cache_path).read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    items = raw.get("models") if isinstance(raw, dict) else (raw if isinstance(raw, list) else [])
+    if not isinstance(items, list):
+        return []
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        vis = str(item.get("visibility") or "list").strip().lower()
+        if vis and vis != "list":
+            continue
+        modalities = item.get("input_modalities")
+        if isinstance(modalities, list) and modalities and "image" not in modalities:
+            continue
+        slug = str(item.get("slug") or item.get("id") or "").strip()
+        if not slug or slug in seen:
+            continue
+        label = str(item.get("display_name") or item.get("name") or slug).strip()
+        tier = aimodels.classify_tier(slug, label)
+        if tier == "excluded":
+            continue
+        seen.add(slug)
+        out.append({"id": slug, "label": label, "tier": tier})
+    return out
+
+
 def _fetch_cli_models(provider_id: str, row: Any) -> list[dict[str, Any]]:
     cli_path = row["cli_path"] if row else ""
     env = cli_env()
@@ -961,6 +997,11 @@ def _fetch_cli_models(provider_id: str, row: Any) -> list[dict[str, Any]]:
         if provider_id in ("cli_claude", "cli_codex"):
             return aimodels.default_cli_models(provider_id)
         raise AIError(f"{_label(provider_id)} is not installed.", kind="config", provider=provider_id)
+
+    if provider_id == "cli_codex":
+        cached = _load_codex_models_cache(env)
+        if cached:
+            return cached
 
     try:
         rc, out, err = _run_cli([bin_path, "models"], cwd=ai_home(), env=env, timeout=15.0, provider_id=provider_id)
@@ -1137,7 +1178,7 @@ def check_auth(provider_id: str) -> dict[str, Any]:
     status_cmds = {
         "cli_claude": ([bin_path, "auth", "status"],),
         "cli_codex": ([bin_path, "login", "status"],),
-        "cli_agy": ([bin_path, "auth", "status"], [bin_path, "models"]),
+        "cli_agy": ([bin_path, "models"],),
         "cli_opencode": ([bin_path, "auth", "list"], [bin_path, "models"]),
     }
 
@@ -1151,7 +1192,12 @@ def check_auth(provider_id: str) -> dict[str, Any]:
         low = combined.lower()
 
         # If first subcommand is unsupported by a CLI version, fall back to probe command.
-        if rc != 0 and idx == 0 and len(status_cmds[provider_id]) > 1 and "unknown command" in low:
+        if (
+            rc != 0
+            and idx == 0
+            and len(status_cmds[provider_id]) > 1
+            and ("unknown command" in low or "unexpected argument" in low)
+        ):
             continue
 
         if any(m in low for m in _UPDATE_MARKERS):
@@ -1183,9 +1229,15 @@ def check_auth(provider_id: str) -> dict[str, Any]:
         if os.path.isfile(auth_file):
             try:
                 auth_data = json.loads(Path(auth_file).read_text(encoding="utf-8"))
-                file_exp = _extract_expiry_from_obj(auth_data)
-                if file_exp and (expires_at is None or file_exp < expires_at):
-                    expires_at = file_exp
+                tokens_obj = auth_data.get("tokens") if isinstance(auth_data, dict) else None
+                has_refresh = bool(
+                    (isinstance(tokens_obj, dict) and str(tokens_obj.get("refresh_token") or "").strip())
+                    or (isinstance(auth_data, dict) and str(auth_data.get("refresh_token") or "").strip())
+                )
+                if not has_refresh:
+                    file_exp = _extract_expiry_from_obj(auth_data)
+                    if file_exp and (expires_at is None or file_exp < expires_at):
+                        expires_at = file_exp
             except Exception:
                 pass
 
@@ -1432,6 +1484,9 @@ def _parse_cli_output(
     usage = envelope.get("usage") if isinstance(envelope.get("usage"), dict) else {}
     if isinstance(usage.get("input_tokens"), (int, float)):
         tin = int(usage["input_tokens"])
+        for extra_k in ("cache_creation_input_tokens", "cache_read_input_tokens"):
+            if isinstance(usage.get(extra_k), (int, float)):
+                tin += int(usage[extra_k])
     if isinstance(usage.get("output_tokens"), (int, float)):
         tout = int(usage["output_tokens"])
 
@@ -1496,6 +1551,7 @@ def _call_cli_vision(
                 schema_str,
                 "--allowedTools",
                 "Read",
+                "--",
                 file_prompt,
             ]
         elif provider_id == "cli_codex":
@@ -1507,20 +1563,19 @@ def _call_cli_vision(
                 "exec",
                 "-i",
                 sheet_path,
-                "-m",
-                model,
                 "--output-schema",
                 schema_file,
                 "--ephemeral",
                 "--skip-git-repo-check",
                 "-s",
                 "read-only",
-                prompt,
             ]
+            if model and model != "codex_default":
+                cmd.extend(["-m", model])
+            cmd.append(prompt)
         elif provider_id == "cli_agy":
             cmd = [
                 bin_path,
-                "-p",
                 "--model",
                 model,
                 "--output-format",
@@ -1530,6 +1585,7 @@ def _call_cli_vision(
                 "--disable-slash-commands",
                 "--add-dir",
                 sheet_dir,
+                "-p",
                 file_prompt,
             ]
         elif provider_id == "cli_opencode":
