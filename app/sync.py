@@ -555,20 +555,43 @@ def check_team_passes() -> int:
     """
     now = _now()
     ends = _int_or_none(db.get_setting("guide_ends_at"))
-    idle = []
+    enabled_ids: set[int] = set()
+    matched_ids: set[int] = set()
+    idle_all: list[tuple[int, str]] = []
     for p in db.query("SELECT * FROM passes WHERE kind = 'team' AND enabled = 1"):
+        enabled_ids.add(p["id"])
         # One row answers "is there anything at all". Without the limit this
         # hydrates every match in the thirty-day window, running the team
         # lookup over the whole guide, to look at the length of the list.
         if passes.candidate_airings(p["team_id"], team_name=p["team_name"],
                                     limit=1):
+            matched_ids.add(p["id"])
             continue
         if ends and _next_game_after_guide(p["id"], now, ends):
             continue
-        idle.append(p["team_name"] or f"pass {p['id']}")
-    raised = []
+        idle_all.append((p["id"], p["team_name"] or f"pass {p['id']}"))
+    with db.tx() as c:
+        row = c.execute(
+            "SELECT value FROM settings WHERE key = 'dismissed_unmatched_teams'"
+        ).fetchone()
+        dismissed_ids = {
+            int(x) for x in (db.unjs(row["value"] if row else None, []) or [])
+        }
+        dismissed_ids -= matched_ids
+        dismissed_ids &= enabled_ids
+        c.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            ("dismissed_unmatched_teams", db.js(sorted(dismissed_ids))),
+        )
+        idle = [(pid, name) for pid, name in idle_all if pid not in dismissed_ids]
+        c.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            ("team_pass_unmatched_open", db.js(sorted(pid for pid, _ in idle))),
+        )
     if idle:
-        names = ", ".join(sorted(idle))
+        names = ", ".join(sorted(name for _, name in idle))
         raised = [{
             "code": health.TEAM_PASS_UNMATCHED,
             "severity": "warn",
@@ -576,10 +599,15 @@ def check_team_passes() -> int:
             "detail": f"Nothing in the guide matches {names}. That is normal out "
                       f"of season. It is not normal in season, and it is what a "
                       f"pass looks like when it has stopped working.",
-            "hint": "Check the team is spelled as Plex spells it, and that the "
+            "hint": "Check the team is spelled as the guide spells it, and that the "
                     "guide reaches far enough ahead to hold its next game.",
         }]
-    health.record(raised, now, owns=health.TEAM_CODES)
+        health.record(raised, now, owns=health.TEAM_CODES)
+        with db.tx() as c:
+            c.execute("UPDATE notices SET dismissed_at = NULL WHERE code = ?",
+                      (health.TEAM_PASS_UNMATCHED,))
+    else:
+        health.record([], now, owns=health.TEAM_CODES)
     return len(idle)
 
 

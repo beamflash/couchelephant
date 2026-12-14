@@ -75,7 +75,7 @@
 <div id="ce-intro" aria-hidden="true">
   <div class="ci-line"></div><div class="ci-glow"></div>
   <div class="ci-stage">
-    <img class="ci-mark" src="/static/mark.png" alt="">
+    <img class="ci-mark" src="/static/mark-intro.png?v={{ asset_v }}" alt="">
     <svg class="ci-waves" viewBox="0 0 822 536" aria-hidden="true">
       <path class="ci-arc ci-a1" d="M757.2 147.8A95 95 0 0 1 757.2 282.2"/>
       <path class="ci-arc ci-a2" d="M757.2 147.8A95 95 0 0 1 757.2 282.2"/>
@@ -148,12 +148,12 @@
               <div class="nm-detail">{{ n.detail }}</div>
               {% if n.hint %}<div class="nm-hint">{{ n.hint }}</div>{% endif %}
               <div class="nm-since">Noticed {{ n.first_seen|ago }}</div>
-              {# Only a suggestion. A health problem is answered by fixing
-                 it, and the server refuses to dismiss one even if a button
-                 appeared here. #}
-              {% if n.severity == 'tip' %}
+              {# A suggestion, or an out-of-season team pass notice. Other
+                 health problems are answered by fixing them, and the server
+                 refuses to dismiss them even if a button appeared here. #}
+              {% if n.severity == 'tip' or n.code == 'team_pass_unmatched' %}
                 <button type="button" class="nm-dismiss"
-                        data-dismiss="{{ n.code }}">Not now</button>
+                        data-dismiss="{{ n.code }}">{{ 'Not now' if n.severity == 'tip' else 'Dismiss' }}</button>
               {% endif %}
             </div>
           {% endfor %}

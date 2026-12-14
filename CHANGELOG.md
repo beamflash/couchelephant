@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.83 - 2026-12-13
+
+### Changed
+
+- **Dismissible off-season team pass notices with seasonal reset.** The "A team
+  you follow has no games in the guide" notice now offers a Dismiss button so
+  out-of-season teams do not sit on the header badge all winter. Dismissals are
+  tracked per team pass: dismissing one team still allows another unmatched team
+  to alert, and as soon as a dismissed team has a game in the guide again, its
+  dismissal resets so it will warn fresh when the next off-season arrives. The
+  hint wording also drops the Plex-specific phrasing in favor of the guide.
+
+### Fixed
+
+- **Crisp web launch intro artwork.** The web launch intro now loads the full
+  822x536 master mark (`/static/mark-intro.png`) instead of upscaling the
+  196x128 top-bar thumbnail.
+
 ## 1.5.82 - 2026-12-13
 
 ### Fixed

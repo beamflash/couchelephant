@@ -63,6 +63,7 @@ RECORDING_ART_CODES = frozenset((RECORDING_ART,))
 PASS_NO_MATCH_CODES = frozenset((PASS_NO_MATCH,))
 PLEX_DVR_RULE_CODES = frozenset((PLEX_DVR_RULES,))
 TIP_CODES = frozenset((KEYS_AVAILABLE,))
+DISMISSIBLE_CODES = frozenset((TEAM_PASS_UNMATCHED,))
 
 # Plex's guide refresh is a daily task. Complaining the first time it slips a
 # day would cry wolf over one missed window, so a notice waits for twice the
@@ -286,16 +287,36 @@ def keys_tip(has_tmdb: bool, has_sportsdb: bool,
 
 
 def dismiss(code: str) -> bool:
-    """Wave off a suggestion. Refuses anything that is not a suggestion.
+    """Wave off a suggestion or an out-of-season team pass notice.
 
-    The notices exist because a problem you can click away is a problem you
-    forget about. A tip is not a problem, so it may go. Everything else stays,
-    and this guard is the whole reason the two can live in one panel.
+    Other faults stay until the condition itself clears, and this guard is the
+    reason tips, dismissible warnings, and real faults can live in one panel.
     """
-    row = db.one("SELECT severity FROM notices WHERE code = ?", (code,))
-    if not row or row["severity"] != TIP:
+    row = db.one("SELECT severity, detail FROM notices WHERE code = ?", (code,))
+    if not row or (row["severity"] != TIP and code not in DISMISSIBLE_CODES):
         return False
     with db.tx() as c:
+        if code == TEAM_PASS_UNMATCHED:
+            open_ids = db.unjs(db.get_setting("team_pass_unmatched_open"), []) or []
+            if not open_ids and row["detail"]:
+                # Upgraded from an older release whose open notice predates
+                # `team_pass_unmatched_open`: match enabled team passes named
+                # in the notice so dismissing immediately persists across syncs.
+                detail = row["detail"]
+                open_ids = [
+                    p["id"]
+                    for p in c.execute(
+                        "SELECT id, team_name FROM passes WHERE kind = 'team' AND enabled = 1"
+                    ).fetchall()
+                    if (p["team_name"] or f"pass {p['id']}") in detail
+                ]
+            existing = db.unjs(db.get_setting("dismissed_unmatched_teams"), []) or []
+            merged = sorted({int(x) for x in existing} | {int(x) for x in open_ids})
+            c.execute(
+                "INSERT INTO settings (key, value) VALUES (?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                ("dismissed_unmatched_teams", db.js(merged)),
+            )
         c.execute("UPDATE notices SET dismissed_at = ? WHERE code = ?",
                   (int(time.time()), code))
     return True

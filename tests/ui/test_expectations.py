@@ -139,3 +139,22 @@ def test_waving_off_the_suggestion_makes_it_go_away(page):
     page.click(f'[data-dismiss="{health.KEYS_AVAILABLE}"]')
     page.wait_for_timeout(1200)
     assert health.KEYS_AVAILABLE not in {n["code"] for n in health.open_notices()}
+
+
+def test_dismissing_team_pass_unmatched_hides_notice_and_badge_in_ui(page):
+    with db.tx() as c:
+        c.execute("DELETE FROM notices")
+    health.record([{"code": health.TEAM_PASS_UNMATCHED, "severity": "warn",
+                    "title": "No games", "detail": "Chiefs", "hint": "H"}], 100,
+                  owns=frozenset({health.TEAM_PASS_UNMATCHED}))
+    page.goto("/guide")
+    page.wait_for_selector("#noticebtn")
+    page.click("#noticebtn")
+    page.wait_for_selector("#noticemenu.open")
+    btn = page.locator(f'[data-dismiss="{health.TEAM_PASS_UNMATCHED}"]')
+    assert btn.inner_text() == "Dismiss"
+    btn.click()
+    page.wait_for_selector("#noticebtn", state="detached", timeout=3000)
+    assert page.locator("#noticemenu").count() == 0
+    assert page.locator(".sync-wrap.has-notices").count() == 0
+    assert health.TEAM_PASS_UNMATCHED not in {n["code"] for n in health.open_notices()}

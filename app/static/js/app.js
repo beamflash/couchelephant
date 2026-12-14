@@ -1861,8 +1861,9 @@ window.wireSettings = function (root) {
     .catch(function () { /* the page is still useful without this card */ });
 })();
 
-// Waving off a suggestion. Only a tip is given a button, and the server
-// refuses anything else even if one appeared here by mistake.
+// Waving off a dismissible notice (tips or an out-of-season team pass).
+// Only dismissible notices get a button, and the server refuses anything else
+// even if one appeared here by mistake.
 //
 // Bound in the CAPTURE phase. The notice panel stops propagation on its own
 // clicks, so it keeps the panel open while you read it. A delegated listener
