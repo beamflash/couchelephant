@@ -652,3 +652,78 @@ print(json.dumps({{"response": '{{"breaks":[]}}'}}))
     assert "harness" not in str(exc.value).lower()
     assert aiservices.is_paused("cli_agy") == "update_needed"
     _ = models_calls
+
+
+def test_malformed_http_200_html_and_bad_json_shapes_raise_runtime_aierror(monkeypatch):
+    # (a) HTML 200 body from openai_compat / anthropic / gemini -> AIError(kind="runtime") + records failure.
+    for pid, setup_kw, cached_model in (
+        ("openai_compat", {"base_url": "http://127.0.0.1:11434"}, "qwen2.5vl:7b"),
+        ("anthropic", {"api_key": "sk-ant"}, "claude-haiku-4-5"),
+        ("gemini", {"api_key": "AIza-gem"}, "gemini-2.5-flash"),
+    ):
+        monkeypatch.setattr(
+            aiservices,
+            "_transport",
+            httpx.MockTransport(lambda req: httpx.Response(200, text="<html><body>Login</body></html>")),
+        )
+        aiservices.save_provider(pid, **setup_kw)
+        with db.tx() as c:
+            c.execute(
+                "UPDATE ai_providers SET models_json = ? WHERE id = ?",
+                (json.dumps([{"id": cached_model, "label": cached_model, "tier": "fast"}]), pid),
+            )
+        with pytest.raises(aiservices.AIError) as exc:
+            aiservices.analyze_vision(pid, "auto:fast", _make_jpeg_bytes(), "Find ads", SAMPLE_SCHEMA)
+        assert exc.value.kind == "runtime"
+        assert aiservices.is_paused(pid) == "runtime"
+
+        # HTML 200 on refresh_models also raises AIError(kind="runtime"), never JSONDecodeError.
+        with pytest.raises(aiservices.AIError) as m_exc:
+            aiservices.refresh_models(pid)
+        assert m_exc.value.kind == "runtime"
+
+    # (b) null / [] / {"choices": [None]} / malformed nested shapes -> AIError(kind="runtime").
+    bad_bodies = [
+        ("openai", {"api_key": "sk-oai"}, "gpt-5-mini", "null"),
+        ("openai", {"api_key": "sk-oai"}, "gpt-5-mini", "[]"),
+        ("openai", {"api_key": "sk-oai"}, "gpt-5-mini", '{"choices": [null]}'),
+        ("openai", {"api_key": "sk-oai"}, "gpt-5-mini", '{"choices": [{"message": null}]}'),
+        ("anthropic", {"api_key": "sk-ant"}, "claude-haiku-4-5", '{"content": null}'),
+        ("gemini", {"api_key": "AIza-gem"}, "gemini-2.5-flash", '{"candidates": [{"content": null}]}'),
+    ]
+    for pid, setup_kw, cached_model, raw_body in bad_bodies:
+        monkeypatch.setattr(
+            aiservices,
+            "_transport",
+            httpx.MockTransport(lambda req, b=raw_body: httpx.Response(200, text=b)),
+        )
+        aiservices.save_provider(pid, **setup_kw)
+        with db.tx() as c:
+            c.execute(
+                "UPDATE ai_providers SET models_json = ? WHERE id = ?",
+                (json.dumps([{"id": cached_model, "label": cached_model, "tier": "fast"}]), pid),
+            )
+        with pytest.raises(aiservices.AIError) as exc:
+            aiservices.analyze_vision(pid, "auto:fast", _make_jpeg_bytes(), "Find ads", SAMPLE_SCHEMA)
+        assert exc.value.kind == "runtime"
+
+
+def test_models_404_model_not_found_never_leaks_internal_exception(monkeypatch):
+    # (c) 404 with "model not found" from /models -> raises AIError, never _ModelNotFoundError.
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"error": {"message": "model not found"}})
+
+    monkeypatch.setattr(aiservices, "_transport", httpx.MockTransport(handler))
+    for pid, setup_kw in (
+        ("openai", {"api_key": "sk-oai"}),
+        ("anthropic", {"api_key": "sk-ant"}),
+        ("gemini", {"api_key": "AIza-gem"}),
+        ("openai_compat", {"base_url": "http://127.0.0.1:11434"}),
+    ):
+        aiservices.save_provider(pid, **setup_kw)
+        with pytest.raises(aiservices.AIError) as exc:
+            aiservices.refresh_models(pid)
+        assert exc.value.kind == "config"
+        with pytest.raises(aiservices.AIError) as exc_v:
+            aiservices.analyze_vision(pid, "auto:fast", _make_jpeg_bytes(), "Find ads", SAMPLE_SCHEMA)
+        assert exc_v.value.kind == "config"

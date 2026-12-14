@@ -727,6 +727,116 @@ def _openai_compat_urls(base_url: str) -> tuple[str, str]:
     return f"{base}/v1", base
 
 
+def _parse_http_json_dict(resp: httpx.Response, provider_id: str) -> dict[str, Any]:
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise AIError(
+            f"{_label(provider_id)} returned invalid JSON.",
+            kind="runtime",
+            provider=provider_id,
+        ) from exc
+    if not isinstance(data, dict):
+        raise AIError(
+            f"{_label(provider_id)} returned unexpected JSON shape.",
+            kind="runtime",
+            provider=provider_id,
+        )
+    return data
+
+
+def _int_or_none(val: Any) -> int | None:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return int(val)
+    return None
+
+
+def _extract_anthropic_reply(data: dict[str, Any], provider_id: str) -> tuple[str, int | None, int | None]:
+    blocks = data.get("content")
+    if not isinstance(blocks, list):
+        raise AIError(
+            f"{_label(provider_id)} returned unexpected response shape.",
+            kind="runtime",
+            provider=provider_id,
+        )
+    text = "".join(
+        b.get("text", "")
+        for b in blocks
+        if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
+    )
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    return text, _int_or_none(usage.get("input_tokens")), _int_or_none(usage.get("output_tokens"))
+
+
+def _extract_openai_reply(data: dict[str, Any], provider_id: str) -> tuple[str, int | None, int | None]:
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise AIError(
+            f"{_label(provider_id)} returned unexpected response shape.",
+            kind="runtime",
+            provider=provider_id,
+        )
+    msg = choices[0].get("message")
+    if not isinstance(msg, dict):
+        raise AIError(
+            f"{_label(provider_id)} returned unexpected response shape.",
+            kind="runtime",
+            provider=provider_id,
+        )
+    content = msg.get("content", "")
+    if isinstance(content, list):
+        text = "".join(
+            p.get("text", "")
+            for p in content
+            if isinstance(p, dict) and isinstance(p.get("text"), str)
+        )
+    elif isinstance(content, str):
+        text = content
+    elif content is None:
+        text = ""
+    else:
+        raise AIError(
+            f"{_label(provider_id)} returned unexpected response shape.",
+            kind="runtime",
+            provider=provider_id,
+        )
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    tin = _int_or_none(usage.get("prompt_tokens", usage.get("input_tokens")))
+    tout = _int_or_none(usage.get("completion_tokens", usage.get("output_tokens")))
+    return text, tin, tout
+
+
+def _extract_gemini_reply(data: dict[str, Any], provider_id: str) -> tuple[str, int | None, int | None]:
+    cands = data.get("candidates")
+    if not isinstance(cands, list) or not cands or not isinstance(cands[0], dict):
+        raise AIError(
+            f"{_label(provider_id)} returned unexpected response shape.",
+            kind="runtime",
+            provider=provider_id,
+        )
+    cand_content = cands[0].get("content")
+    if not isinstance(cand_content, dict):
+        raise AIError(
+            f"{_label(provider_id)} returned unexpected response shape.",
+            kind="runtime",
+            provider=provider_id,
+        )
+    parts = cand_content.get("parts")
+    if not isinstance(parts, list):
+        raise AIError(
+            f"{_label(provider_id)} returned unexpected response shape.",
+            kind="runtime",
+            provider=provider_id,
+        )
+    text = "".join(
+        p.get("text", "")
+        for p in parts
+        if isinstance(p, dict) and isinstance(p.get("text"), str)
+    )
+    usage = data.get("usageMetadata") if isinstance(data.get("usageMetadata"), dict) else {}
+    return text, _int_or_none(usage.get("promptTokenCount")), _int_or_none(usage.get("candidatesTokenCount"))
+
+
 def _fetch_http_models(provider_id: str, row: Any) -> list[dict[str, Any]]:
     api_key = row["api_key"] if row else ""
     base_url = row["base_url"] if row else ""
@@ -744,7 +854,7 @@ def _fetch_http_models(provider_id: str, row: Any) -> list[dict[str, Any]]:
                 )
                 if resp.status_code >= 400:
                     _check_http_error(resp, provider_id, secret=api_key)
-                return aimodels.parse_api_models("anthropic", resp.json())
+                return aimodels.parse_api_models("anthropic", _parse_http_json_dict(resp, provider_id))
 
             if provider_id == "openai":
                 if not api_key:
@@ -756,7 +866,7 @@ def _fetch_http_models(provider_id: str, row: Any) -> list[dict[str, Any]]:
                 )
                 if resp.status_code >= 400:
                     _check_http_error(resp, provider_id, secret=api_key)
-                return aimodels.parse_api_models("openai", resp.json())
+                return aimodels.parse_api_models("openai", _parse_http_json_dict(resp, provider_id))
 
             if provider_id == "gemini":
                 if not api_key:
@@ -768,7 +878,7 @@ def _fetch_http_models(provider_id: str, row: Any) -> list[dict[str, Any]]:
                 )
                 if resp.status_code >= 400:
                     _check_http_error(resp, provider_id, secret=api_key)
-                return aimodels.parse_api_models("gemini", resp.json())
+                return aimodels.parse_api_models("gemini", _parse_http_json_dict(resp, provider_id))
 
             if provider_id == "openai_compat":
                 if not base_url:
@@ -778,16 +888,28 @@ def _fetch_http_models(provider_id: str, row: Any) -> list[dict[str, Any]]:
                 resp = client.get(f"{v1_base}/models", headers=headers)
                 if resp.status_code in (401, 403):
                     _check_http_error(resp, provider_id, secret=api_key)
-                models = aimodels.parse_api_models("openai_compat", resp.json()) if resp.status_code < 400 else []
+                models = (
+                    aimodels.parse_api_models("openai_compat", _parse_http_json_dict(resp, provider_id))
+                    if resp.status_code < 400
+                    else []
+                )
                 if not models:
                     tags_resp = client.get(f"{root_base}/api/tags", headers=headers)
                     if tags_resp.status_code < 400:
-                        models = aimodels.parse_api_models("openai_compat", tags_resp.json())
+                        models = aimodels.parse_api_models(
+                            "openai_compat", _parse_http_json_dict(tags_resp, provider_id)
+                        )
                     elif resp.status_code >= 400:
                         _check_http_error(resp, provider_id, secret=api_key)
                 return models
-    except (AIError, _ModelNotFoundError):
+    except AIError:
         raise
+    except _ModelNotFoundError as exc:
+        raise AIError(
+            f"{_label(provider_id)} model catalog endpoint was not found: {exc}",
+            kind="config",
+            provider=provider_id,
+        ) from exc
     except httpx.HTTPError as exc:
         raise AIError(
             f"{_label(provider_id)} network error: {_scrub_text(str(exc), api_key)}",
@@ -1127,15 +1249,8 @@ def _call_http_vision(
                 )
                 if resp.status_code >= 400:
                     _check_http_error(resp, provider_id, secret=api_key)
-                data = resp.json()
-                text = "".join(
-                    b.get("text", "")
-                    for b in data.get("content", [])
-                    if isinstance(b, dict) and b.get("type") == "text"
-                )
-                usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-                tin = usage.get("input_tokens")
-                tout = usage.get("output_tokens")
+                data = _parse_http_json_dict(resp, provider_id)
+                text, tin, tout = _extract_anthropic_reply(data, provider_id)
 
             elif provider_id in ("openai", "openai_compat"):
                 if provider_id == "openai":
@@ -1170,16 +1285,8 @@ def _call_http_vision(
                 resp = client.post(f"{v1_base}/chat/completions", headers=headers, json=payload)
                 if resp.status_code >= 400:
                     _check_http_error(resp, provider_id, secret=api_key)
-                data = resp.json()
-                msg = (data.get("choices") or [{}])[0].get("message", {})
-                content = msg.get("content", "")
-                if isinstance(content, list):
-                    text = "".join(p.get("text", "") for p in content if isinstance(p, dict))
-                else:
-                    text = str(content or "")
-                usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-                tin = usage.get("prompt_tokens", usage.get("input_tokens"))
-                tout = usage.get("completion_tokens", usage.get("output_tokens"))
+                data = _parse_http_json_dict(resp, provider_id)
+                text, tin, tout = _extract_openai_reply(data, provider_id)
 
             elif provider_id == "gemini":
                 base = base_url or "https://generativelanguage.googleapis.com"
@@ -1206,13 +1313,8 @@ def _call_http_vision(
                 )
                 if resp.status_code >= 400:
                     _check_http_error(resp, provider_id, secret=api_key)
-                data = resp.json()
-                cands = data.get("candidates") or [{}]
-                parts = cands[0].get("content", {}).get("parts", [])
-                text = "".join(p.get("text", "") for p in parts if isinstance(p, dict))
-                usage = data.get("usageMetadata") if isinstance(data.get("usageMetadata"), dict) else {}
-                tin = usage.get("promptTokenCount")
-                tout = usage.get("candidatesTokenCount")
+                data = _parse_http_json_dict(resp, provider_id)
+                text, tin, tout = _extract_gemini_reply(data, provider_id)
             else:
                 raise AIError(f"Unsupported HTTP provider: {provider_id}", kind="config", provider=provider_id)
 
