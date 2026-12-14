@@ -93,12 +93,14 @@ own player controls on Media3. Plan, test approach and risks:
 
 ## Optional hosted AI add-on ($2.99/mo or $29.99/yr) and AI features (owner, 2026-12-14)
 
-Future, not scheduled yet; BYO API keys, Ollama, and local CLIs remain free and
-unrestricted in the MIT server so the hosted relay is strictly an optional
-convenience. Backed by a small Beamflash relay over Gemini Flash / Flash-Lite
-with fair-use throttling past ~300 hrs/mo to protect margin.
+Future, not scheduled yet; upfront, cancel-anytime subscription with no lock-in.
+Every feature below works identically with BYO AI (API keys, Ollama, and local
+CLIs) with zero gating; the optional hosted relay is strictly a zero-setup
+convenience provider plugged into the same AI Services layer. Backed by a small
+Beamflash relay over Gemini Flash / Flash-Lite with fair-use throttling past
+~300 hrs/mo to protect margin.
 
-Planned features for the hosted AI tier (and BYO AI Services):
+Planned features (for both BYO AI Services and the optional hosted relay):
 - **AI-assisted ad detection** (building now in the server AI Services layer).
 - **Tonight's picks (recommendations):** matches the 14-day guide against watch
   history and passes (text-only, fractions of a cent).
@@ -106,3 +108,15 @@ Planned features for the hosted AI tier (and BYO AI Services):
   80s sci-fi movies after 8 PM" into pass rules.
 - **Guide title and metadata cleanup:** fixes messy OTA/IPTV descriptions and
   missing episode details.
+- **Skip intro / recap / credits:** tags opening credits and "Previously on..."
+  segments during the same contact-sheet pass used for ads.
+- **Smart IPTV / M3U auto-cleanup:** matches messy playlist names to guide
+  stations, strips junk prefixes, groups channels, and flags dead/duplicate
+  streams.
+- **Sports chapter markers (spoiler-free):** tags quarter starts, halftime, and
+  kickoff from scorebug changes so viewers can jump straight to a quarter
+  without seeing the final score.
+- **Tuner conflict solver:** when all tuners are full at 8 PM, scans the 14-day
+  guide and recommends or books a clean late-night rerun so nothing gets missed.
+- **Plain-English health diagnosis:** explains why a recording, tuner, or guide
+  failed in one clear sentence with the exact fix step.
