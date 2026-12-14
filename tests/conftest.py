@@ -14,6 +14,7 @@ _ROOT = tempfile.mkdtemp(prefix="ce-test-")
 os.environ["COUCHELEPHANT_DB"] = os.path.join(_ROOT, "couchelephant.db")
 # Anything that asks for the data folder (the own certificate) gets scratch.
 os.environ["COUCHELEPHANT_DATA"] = os.path.join(_ROOT, "data")
+os.environ["COUCHELEPHANT_AI_HOME"] = os.path.join(_ROOT, "ai")
 os.environ["COUCHELEPHANT_AUTH_DB"] = os.path.join(_ROOT, "auth.db")
 os.environ["COUCHELEPHANT_LOGOS"] = os.path.join(_ROOT, "logos")
 os.environ["COUCHELEPHANT_RECORDINGS"] = os.path.join(_ROOT, "recordings")

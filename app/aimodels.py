@@ -170,7 +170,21 @@ def _extract_family(model_id: str, label: str = "") -> str:
         return "qwen-vl"
     if "flash" in toks and "lite" in toks:
         return "flash-lite"
-    for family in ("flash", "sonnet", "haiku", "opus", "fable", "carbon", "hydrogen", "neon"):
+    for family in (
+        "flash",
+        "sonnet",
+        "haiku",
+        "opus",
+        "fable",
+        "carbon",
+        "hydrogen",
+        "neon",
+        "astra",
+        "sol",
+        "terra",
+        "luna",
+        "spark",
+    ):
         if family in toks:
             return family
     if "gpt" in toks:

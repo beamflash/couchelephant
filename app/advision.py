@@ -105,10 +105,17 @@ _busy_lock = threading.Lock()
 _busy_counts: dict[int, int] = {}
 _active_procs: set[subprocess.Popen] = set()
 
+_live_lock = threading.Lock()
 _live_progress: dict[int, float] = {}
 _last_auth_check: int = 0
 _last_day: str | None = None
 _FONT = ImageFont.load_default()
+
+
+def live_frontier(rec_id: int) -> float:
+    """Return the furthest timestamp covered by live AI detection for rec_id."""
+    with _live_lock:
+        return float(_live_progress.get(rec_id, 0.0))
 
 
 def busy(rec_id: int) -> bool:
@@ -486,9 +493,8 @@ def _stitch_pass1(
     """Stitch breaks split across adjacent Pass 1 sheets."""
     stitched: list[dict[str, Any]] = []
     for sheet_idx, (t0, t1, items) in enumerate(sheets):
-        for idx, brk in enumerate(items):
-            if brk["end_s"] <= brk["start_s"]:
-                continue
+        valid = [b for b in items if b["end_s"] > b["start_s"]]
+        for idx, brk in enumerate(valid):
             if (
                 idx == 0
                 and stitched
@@ -864,12 +870,12 @@ def _next_live_candidate() -> tuple[Any, float, float] | None:
         src = _source_path(rec)
         if not src:
             continue
-        with _reading_file(rec["id"]):
-            dur = _probe_duration(src)
+        dur = recorder.view_info(rec["uid"]).get("seconds") or 0.0
         if not dur:
-            dur = recorder.view_info(rec["uid"]).get("seconds") or 0.0
+            with _reading_file(rec["id"]):
+                dur = _probe_duration(src)
         settled_end = float(dur) - adskip.LIVE_SETTLE_SECONDS
-        last_end = _live_progress.get(rec["id"], 0.0)
+        last_end = live_frontier(rec["id"])
         if settled_end - last_end >= LIVE_CHUNK_SECONDS:
             return rec, last_end, settled_end
     return None
@@ -905,7 +911,8 @@ def _process_finished(rec, now: int) -> None:
                 "ads_ai_error = NULL, ads_final = 1, updated_at = ? WHERE id = ?",
                 (now, now, rec_id),
             )
-        _live_progress.pop(rec_id, None)
+        with _live_lock:
+            _live_progress.pop(rec_id, None)
     except Exception as exc:  # noqa: BLE001
         if _stopping.is_set():
             log.info("AI ad detection interrupted during shutdown for recording %s", rec_id)
@@ -930,22 +937,43 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
         new_breaks = scan_recording(rec, live_window=(win_start, win_end))
         if _stopping.is_set():
             return
-        existing = [
+        rows = db.query(
+            "SELECT start_s, end_s, COALESCE(source, 'comskip') AS source "
+            "FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
+            (rec_id,),
+        )
+        covered = [
             (float(r["start_s"]), float(r["end_s"]))
-            for r in db.query(
-                "SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
-                (rec_id,),
-            )
+            for r in rows
+            if r["source"] == "ai" or float(r["start_s"]) < win_end
         ]
-        merged = adskip.merge_breaks(existing + new_breaks, min_gap_s=MERGE_GAP_S)
-        adskip._store(rec_id, merged, final=False, source="ai")
-        _live_progress[rec_id] = win_end
+        future_comskip = [
+            (float(r["start_s"]), float(r["end_s"]))
+            for r in rows
+            if r["source"] != "ai" and float(r["start_s"]) >= win_end
+        ]
+        ai_merged = adskip.merge_breaks(covered + new_breaks, min_gap_s=MERGE_GAP_S)
+        with db.tx() as c:
+            c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+            c.executemany(
+                "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+                "VALUES (?, ?, ?, 0, 'ai')",
+                [(rec_id, s, e) for s, e in ai_merged],
+            )
+            c.executemany(
+                "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+                "VALUES (?, ?, ?, 0, 'comskip')",
+                [(rec_id, s, e) for s, e in future_comskip],
+            )
+        with _live_lock:
+            _live_progress[rec_id] = win_end
     except Exception as exc:  # noqa: BLE001
         if _stopping.is_set():
             log.info("Live AI ad detection interrupted during shutdown for recording %s", rec_id)
             return
         log.warning("Live AI ad detection failed for recording %s: %s", rec_id, exc)
-        _live_progress[rec_id] = win_end
+        with _live_lock:
+            _live_progress[rec_id] = win_end
     try:
         health.refresh_ai_adskip(now)
     except Exception:  # noqa: BLE001
@@ -1062,7 +1090,9 @@ def tick(now: int | None = None) -> None:
 
         _midnight_rollover(cur)
 
-        if _has_work():
+        with _worker_lock:
+            worker_alive = _worker is not None and _worker.is_alive()
+        if not worker_alive and _has_work():
             _start_worker()
     except Exception:  # noqa: BLE001
         log.exception("advision tick failed")
@@ -1092,6 +1122,7 @@ def shutdown() -> None:
         _worker = None
         _worker_stop = None
     _stopping.clear()
-    _live_progress.clear()
+    with _live_lock:
+        _live_progress.clear()
     _last_auth_check = 0
     _last_day = None

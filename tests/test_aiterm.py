@@ -216,6 +216,8 @@ def test_away_mode_allows_home_request():
 
 
 def test_present_cli_preset_runs_command(monkeypatch, tmp_path):
+    from app.routes import aiterm
+
     fake_cli = tmp_path / "claude"
     fake_cli.write_text("#!/bin/sh\necho CLI_RAN:$*\n")
     fake_cli.chmod(0o755)
@@ -226,6 +228,15 @@ def test_present_cli_preset_runs_command(monkeypatch, tmp_path):
         out = _recv_until(ws, b"CLI_RAN:auth status")
         assert b"CLI_RAN:auth status" in out
         ws.send_text("exit\n")
+
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline and aiterm._active_proc is not None:
+        time.sleep(0.05)
+
+    with c.websocket_connect("/ws/settings/ai-terminal?preset=status_agy") as ws:
+        ws.send_text("exit\n")
+        out = _recv_until(ws, b"CLI_RAN:")
+        assert b"CLI_RAN:models" in out
 
 
 def test_unknown_preset_falls_back_safely():

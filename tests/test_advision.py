@@ -707,3 +707,104 @@ def test_shutdown_interruption_keeps_state_and_timed_out_join_preserves_stopping
     assert advision._worker is None
 
 
+def test_process_live_preserves_future_comskip_hints_past_win_end(monkeypatch):
+    _add_provider("gemini", api_key="key-123")
+    db.set_setting("adskip_ai_enabled", "1")
+    db.set_setting("adskip_ai_live", "1")
+    db.set_setting("adskip_ai_live_provider", "gemini")
+
+    rec_id = _insert_recording(uid="u-live-hints", kind="recording", state="recording", ads_final=0)
+    adskip._store(rec_id, [(60.0, 150.0), (950.0, 1040.0)], final=False, source="comskip")
+    monkeypatch.setattr(advision, "scan_recording", lambda rec, live_window=None: [(402.0, 504.0)])
+
+    advision._process_live(recorder.get(rec_id), 0.0, 840.0, now=1_700_005_000)
+
+    assert advision.live_frontier(rec_id) == 840.0
+    rows = db.query(
+        "SELECT start_s, end_s, source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
+        (rec_id,),
+    )
+    assert [(r["start_s"], r["end_s"], r["source"]) for r in rows] == [
+        (60.0, 150.0, "ai"),
+        (402.0, 504.0, "ai"),
+        (950.0, 1040.0, "comskip"),
+    ]
+
+
+def test_stitch_pass1_skips_degenerate_first_item():
+    sheets = [
+        (
+            0.0,
+            720.0,
+            [{"start_s": 700.0, "end_s": 720.0, "continues_left": False, "continues_right": True}],
+        ),
+        (
+            720.0,
+            1440.0,
+            [
+                {"start_s": 730.0, "end_s": 730.0, "continues_left": False, "continues_right": False},
+                {"start_s": 720.0, "end_s": 810.0, "continues_left": True, "continues_right": False},
+            ],
+        ),
+    ]
+    assert advision._stitch_pass1(sheets, step_s=15) == [(700.0, 810.0)]
+
+
+def test_tick_skips_has_work_when_worker_alive_and_live_prefers_view_info(monkeypatch):
+    _add_provider("gemini", api_key="key-123")
+    db.set_setting("adskip_ai_enabled", "1")
+    db.set_setting("adskip_ai_recorded_provider", "gemini")
+    db.set_setting("adskip_ai_live", "1")
+    db.set_setting("adskip_ai_live_provider", "gemini")
+
+    # 1. tick() skips _has_work() while worker is alive.
+    class _AliveWorker:
+        def is_alive(self):
+            return True
+
+        def join(self, timeout=None):
+            pass
+
+    has_work_calls = 0
+
+    def _counting_has_work():
+        nonlocal has_work_calls
+        has_work_calls += 1
+        return False
+
+    monkeypatch.setattr(advision, "_has_work", _counting_has_work)
+    monkeypatch.setattr(advision, "_last_auth_check", 1_700_005_000)
+    monkeypatch.setattr(advision, "_worker", _AliveWorker())
+    try:
+        advision.tick(now=1_700_005_010)
+        assert has_work_calls == 0
+    finally:
+        advision._worker = None
+
+    # 2. _next_live_candidate() reads recorder.view_info() before _probe_duration().
+    rec_id = _insert_recording(uid="u-live-vi", kind="recording", state="recording", ads_final=0)
+    src = recorder.broadcast_path("u-live-vi")
+    os.makedirs(os.path.dirname(src), exist_ok=True)
+    with open(src, "wb") as f:
+        f.write(b"ts")
+
+    probe_calls = 0
+
+    def _counting_probe(path):
+        nonlocal probe_calls
+        probe_calls += 1
+        return 900.0
+
+    monkeypatch.setattr(advision, "_probe_duration", _counting_probe)
+    monkeypatch.setattr(recorder, "view_info", lambda uid: {"seconds": 900.0, "complete": False, "segments": 90})
+    cand = advision._next_live_candidate()
+    assert cand is not None and cand[0]["id"] == rec_id and cand[1:] == (0.0, 840.0)
+    assert probe_calls == 0
+
+    # Fallback to _probe_duration when view_info returns 0.
+    monkeypatch.setattr(recorder, "view_info", lambda uid: {"seconds": 0.0, "complete": False, "segments": 0})
+    cand2 = advision._next_live_candidate()
+    assert cand2 is not None and cand2[0]["id"] == rec_id and cand2[1:] == (0.0, 840.0)
+    assert probe_calls == 1
+
+

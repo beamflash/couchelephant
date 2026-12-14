@@ -194,6 +194,7 @@
     var state = {providers: [], adskip: {}, terminal_available: true};
     var cardMessages = {};
     var activeWs = null;
+    var closingWs = null;
     var activeTerm = null;
     var resizeObs = null;
     var termGen = 0;
@@ -219,6 +220,21 @@
       if (stage) stage.innerHTML = '';
     }
 
+    function closeExistingWs(ws) {
+      if (!ws) return;
+      if (ws.readyState === 0 || ws.readyState === 1) {
+        closingWs = ws;
+        ws.addEventListener('close', function () {
+          if (closingWs === ws) closingWs = null;
+        }, {once: true});
+        try { ws.close(); } catch (e) {
+          if (closingWs === ws) closingWs = null;
+        }
+      } else if (ws.readyState === 2) {
+        closingWs = ws;
+      }
+    }
+
     function closeTerminal(refreshAfter) {
       termGen++;
       clearPendingTimer();
@@ -226,7 +242,7 @@
       if (activeWs) {
         var ws = activeWs;
         activeWs = null;
-        try { ws.close(); } catch (e) {}
+        closeExistingWs(ws);
       }
       if (modal) modal.hidden = true;
       if (refreshAfter) loadStatus();
@@ -246,7 +262,7 @@
         if (activeWs) {
           var prev = activeWs;
           activeWs = null;
-          try { prev.close(); } catch (e) {}
+          closeExistingWs(prev);
         }
         stage.innerHTML = '<div class="aiterm-manual">' +
           '<p>Interactive web terminal is unavailable on this host OS. Run these commands in your local terminal:</p>' +
@@ -318,6 +334,7 @@
         };
         ws.onclose = function (ev) {
           if (activeWs === ws) activeWs = null;
+          if (closingWs === ws) closingWs = null;
           if (gen === termGen && ev && ev.reason && activeTerm === term) {
             term.write('\r\n[' + ev.reason + ']\r\n');
           }
@@ -347,21 +364,27 @@
         }
       }
 
-      if (activeWs && (activeWs.readyState === 0 || activeWs.readyState === 1)) {
-        var oldWs = activeWs;
+      var waitWs = (activeWs && activeWs.readyState !== 3) ? activeWs :
+                   (closingWs && closingWs.readyState !== 3) ? closingWs : null;
+      if (waitWs) {
         activeWs = null;
+        closingWs = waitWs;
         var started = false;
         function proceed() {
           if (started) return;
           started = true;
           clearPendingTimer();
+          if (closingWs === waitWs) closingWs = null;
           if (gen === termGen) openSocket();
         }
-        oldWs.addEventListener('close', proceed, {once: true});
+        waitWs.addEventListener('close', proceed, {once: true});
         pendingCloseTimer = setTimeout(proceed, 1500);
-        try { oldWs.close(); } catch (e) { proceed(); }
+        if (waitWs.readyState === 0 || waitWs.readyState === 1) {
+          try { waitWs.close(); } catch (e) { proceed(); }
+        }
       } else {
         activeWs = null;
+        closingWs = null;
         openSocket();
       }
     }

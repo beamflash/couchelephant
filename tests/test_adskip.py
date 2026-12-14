@@ -200,3 +200,101 @@ def test_store_live_does_not_create_back_to_back_duplicates_when_edge_shifts(tun
     rows = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
                     (rec["id"],))
     assert [(r["start_s"], r["end_s"]) for r in rows] == [(100.5, 212.0), (900.0, 1020.0)]
+
+
+def test_store_live_preserves_ai_breaks_up_to_live_frontier(tuner):
+    from app import advision
+
+    rec = _record()
+    rec_id = rec["id"]
+    try:
+        adskip._store(rec_id, [(120.0, 210.0)], final=False, source="ai")
+        with advision._live_lock:
+            advision._live_progress[rec_id] = 600.0
+
+        # Live comskip reports an older break before 600s and a newer break past 600s.
+        adskip._store_live(rec_id, [(115.0, 205.0), (700.0, 790.0)], edge=800.0)
+        rows = db.query(
+            "SELECT start_s, end_s, source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
+            (rec_id,),
+        )
+        assert [(r["start_s"], r["end_s"], r["source"]) for r in rows] == [
+            (120.0, 210.0, "ai"),
+            (700.0, 790.0, "comskip"),
+        ]
+
+        # Even if AI found zero breaks up to 600s, comskip breaks before 600s are not re-added.
+        with db.tx() as c:
+            c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+        adskip._store_live(rec_id, [(115.0, 205.0), (720.0, 810.0)], edge=850.0)
+        rows2 = db.query(
+            "SELECT start_s, end_s, source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
+            (rec_id,),
+        )
+        assert [(r["start_s"], r["end_s"], r["source"]) for r in rows2] == [
+            (720.0, 810.0, "comskip"),
+        ]
+    finally:
+        with advision._live_lock:
+            advision._live_progress.pop(rec_id, None)
+
+
+def test_finished_comskip_does_not_clobber_done_ai_and_start_final_skips_done_or_busy(tuner, comskip):
+    from app import advision
+
+    # 1. Running comskip scan finishes after ads_ai_state = 'done': AI breaks stay intact.
+    rec_done = _record()
+    rid = rec_done["id"]
+    adskip._store(rid, [(150.0, 240.0)], final=True, source="ai")
+    recorder._set(rid, ads_final=0, ads_ai_state="done")
+
+    class _FinishedScan:
+        live = False
+
+        def running(self):
+            return False
+
+        def succeeded(self):
+            return True
+
+        def breaks(self):
+            return [(100.0, 200.0)]
+
+        def stop(self):
+            pass
+
+    adskip._scans[rid] = _FinishedScan()
+    try:
+        adskip._follow_running(now=1_700_005_000)
+    finally:
+        adskip._scans.pop(rid, None)
+
+    rows = db.query(
+        "SELECT start_s, end_s, source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
+        (rid,),
+    )
+    assert [(r["start_s"], r["end_s"], r["source"]) for r in rows] == [(150.0, 240.0, "ai")]
+    assert recorder.get(rid)["ads_final"] == 1
+
+    # 2. _start_final skips recordings with ads_ai_state = 'done' or advision.busy(rec_id).
+    now = int(time.time())
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO recordings (uid, kind, state, title, show_title, section, ptype, "
+            "ads_final, begins_at, ends_at, starts_at, stops_at, started_at, ended_at, created_at, updated_at) "
+            "VALUES (?, 'recording', 'finished', 'Busy Show', 'Busy Show', 'shows', 'episode', "
+            "0, ?, ?, ?, ?, ?, ?, ?, ?)",
+            ("u-busy-final", now - 1800, now, now - 1860, now + 60, now - 1800, now, now, now),
+        )
+        busy_id = c.execute("SELECT last_insert_rowid()").fetchone()[0]
+    busy_src = recorder.broadcast_path("u-busy-final")
+    os.makedirs(os.path.dirname(busy_src), exist_ok=True)
+    with open(busy_src, "wb") as f:
+        f.write(b"ts")
+    try:
+        with advision._reading_file(busy_id):
+            adskip._start_final(now=now + 10)
+            assert rid not in adskip._scans
+            assert busy_id not in adskip._scans
+    finally:
+        adskip.shutdown()

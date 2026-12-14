@@ -7,6 +7,7 @@ import datetime
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -121,7 +122,11 @@ _QUOTA_MARKERS = (
     "quota exceeded",
     "usage limit",
     "credit balance",
-    "429",
+    "http 429",
+    "status 429",
+    "error 429",
+    "(429)",
+    "429 too many",
 )
 
 _MODEL_NOT_FOUND_MARKERS = (
@@ -183,7 +188,7 @@ def _server_day(now: int | float | None = None) -> str:
 
 
 def _using_persistent_ai_dir() -> bool:
-    return bool(os.environ.get("COUCHELEPHANT_AI_HOME") or paths._in_container())
+    return bool(os.environ.get("COUCHELEPHANT_AI_HOME", "").strip() or paths._in_container())
 
 
 def ai_home() -> str:
@@ -943,7 +948,7 @@ def _classify_cli_failure(provider_id: str, stdout: str, stderr: str, returncode
         )
     if any(m in low for m in _MODEL_NOT_FOUND_MARKERS) or ("model" in low and ("not found" in low or "does not exist" in low)):
         return _ModelNotFoundError(snippet or "model_not_found")
-    if any(m in low for m in _QUOTA_MARKERS):
+    if any(m in low for m in _QUOTA_MARKERS) or re.search(r"(?:^|\s)429(?=$|[\s,;:.])", low):
         return AIError(
             f"{_label(provider_id)} rate limit reached.",
             kind="quota",

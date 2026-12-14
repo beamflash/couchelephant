@@ -425,6 +425,27 @@ print(json.dumps({{"type": "step_finish", "part": {{"tokens": {{"input": 150, "o
     assert aiservices.today_usage("cli_opencode")["tokens_in"] == 300
 
 
+def _pid_dead(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    stat_path = Path(f"/proc/{pid}/stat")
+    if stat_path.exists():
+        try:
+            content = stat_path.read_text(encoding="utf-8", errors="replace")
+            rparen = content.rfind(")")
+            if rparen != -1:
+                state = content[rparen + 1 :].lstrip()[:1]
+                if state == "Z":
+                    return True
+        except OSError:
+            return True
+    return False
+
+
 def test_cli_timeout_kills_process_group_and_cleans_tempdir(tmp_path):
     pid_file = tmp_path / "child.pid"
     cwd_file = tmp_path / "cwd.txt"
@@ -451,15 +472,13 @@ time.sleep(60)
     temp_dir = cwd_file.read_text().strip()
     assert not os.path.exists(temp_dir)
 
-    # Grandchild in process group was killed cleanly.
+    # Grandchild in process group was killed cleanly (including zombie in container).
     child_pid = int(pid_file.read_text().strip())
     deadline = time.time() + 2.0
     while time.time() < deadline:
-        try:
-            os.kill(child_pid, 0)
-            time.sleep(0.05)
-        except ProcessLookupError:
+        if _pid_dead(child_pid):
             break
+        time.sleep(0.05)
     else:
         pytest.fail(f"Child process {child_pid} survived timeout")
 
@@ -579,8 +598,10 @@ def test_expiry_detection_update_needed_and_version_tracking(tmp_path, monkeypat
     fake_now = 1_700_000_000
     monkeypatch.setattr(aiservices, "_now", lambda: fake_now)
 
-    codex_home = tmp_path / "codex_home"
-    codex_home.mkdir()
+    ai_home_dir = tmp_path / "ai_home"
+    monkeypatch.setenv("COUCHELEPHANT_AI_HOME", str(ai_home_dir))
+    codex_home = ai_home_dir / ".codex"
+    codex_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
     (codex_home / "auth.json").write_text(
         json.dumps({"tokens": {"access_token": _make_jwt(fake_now + 12 * 3600)}}),
@@ -730,8 +751,10 @@ def test_models_404_model_not_found_never_leaks_internal_exception(monkeypatch):
 
 
 def test_codex_models_cache_parsing_and_tiering(tmp_path, monkeypatch):
-    codex_home = tmp_path / "codex_home"
-    codex_home.mkdir()
+    ai_home_dir = tmp_path / "ai_home"
+    monkeypatch.setenv("COUCHELEPHANT_AI_HOME", str(ai_home_dir))
+    codex_home = ai_home_dir / ".codex"
+    codex_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
     (codex_home / "models_cache.json").write_text(
         json.dumps(
@@ -805,8 +828,10 @@ def test_codex_auth_refresh_token_stays_ready_vs_missing_expires(tmp_path, monke
     fake_now = 1_700_000_000
     monkeypatch.setattr(aiservices, "_now", lambda: fake_now)
 
-    codex_home = tmp_path / "codex_home"
-    codex_home.mkdir()
+    ai_home_dir = tmp_path / "ai_home"
+    monkeypatch.setenv("COUCHELEPHANT_AI_HOME", str(ai_home_dir))
+    codex_home = ai_home_dir / ".codex"
+    codex_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
     codex_bin = _write_exe(
         tmp_path / "codex_auth",
@@ -1004,3 +1029,16 @@ print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 50, "out
     assert "-m" not in x_runs[0]
     assert "-m" not in x_runs[1]
     assert "-m" in x_runs[2] and "gpt-6-luna" in x_runs[2]
+
+
+def test_quota_markers_ignore_timing_429ms_and_persistent_dir_strips_whitespace(monkeypatch):
+    err_timing = aiservices._classify_cli_failure("cli_claude", "", "completed in 429ms: bad json", 1)
+    assert err_timing.kind == "runtime"
+
+    for msg in ("HTTP 429", "status 429", "error 429", "(429)", "429 too many", "failed with 429"):
+        err_quota = aiservices._classify_cli_failure("cli_claude", "", msg, 1)
+        assert err_quota.kind == "quota", msg
+
+    monkeypatch.setattr(aiservices.paths, "_in_container", lambda: False)
+    monkeypatch.setenv("COUCHELEPHANT_AI_HOME", "   ")
+    assert aiservices._using_persistent_ai_dir() is False

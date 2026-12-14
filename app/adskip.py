@@ -221,10 +221,42 @@ def _store_live(rec_id: int, breaks, edge: float) -> None:
     reached yet (starting past `edge`) are kept: a scan started again (after a
     tuner dropped, or a restart) reads from the beginning, and the breaks shown
     before must not vanish while it catches up."""
-    kept = [(r["start_s"], r["end_s"]) for r in db.query(
-        "SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? AND start_s > ?",
-        (rec_id, edge))]
-    _store(rec_id, merge_breaks(list(breaks) + kept), final=False)
+    from . import advision
+
+    ai_edge = advision.live_frontier(rec_id)
+    ai_rows = [
+        (float(r["start_s"]), float(r["end_s"]))
+        for r in db.query(
+            "SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? "
+            "AND source = 'ai' ORDER BY start_s",
+            (rec_id,),
+        )
+    ]
+    kept = [
+        (float(r["start_s"]), float(r["end_s"]))
+        for r in db.query(
+            "SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? "
+            "AND start_s > ? AND COALESCE(source, 'comskip') != 'ai'",
+            (rec_id, edge),
+        )
+    ]
+    comskip_breaks = merge_breaks(list(breaks) + kept)
+    if ai_rows or ai_edge > 0:
+        comskip_kept = [(s, e) for s, e in comskip_breaks if s >= ai_edge]
+        with db.tx() as c:
+            c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+            c.executemany(
+                "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+                "VALUES (?, ?, ?, 0, 'ai')",
+                [(rec_id, s, e) for s, e in ai_rows],
+            )
+            c.executemany(
+                "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+                "VALUES (?, ?, ?, 0, 'comskip')",
+                [(rec_id, s, e) for s, e in comskip_kept],
+            )
+        return
+    _store(rec_id, comskip_breaks, final=False)
 
 
 def _store(rec_id: int, breaks, final: bool, source: str = "comskip") -> None:
@@ -316,7 +348,9 @@ def _follow_running(now):
             _restarts[rec_id] = _restarts.get(rec_id, 0) + 1
             continue
         if ok and rec["kind"] == "recording":
-            _store(rec_id, merge_breaks(scan.breaks()), final=True)
+            ai_row = db.one("SELECT ads_ai_state FROM recordings WHERE id = ?", (rec_id,))
+            if not ai_row or ai_row["ads_ai_state"] != "done":
+                _store(rec_id, merge_breaks(scan.breaks()), final=True)
             recorder._set(rec_id, ads_final=1, ads_tried_at=now)
             _restarts.pop(rec_id, None)
         elif not ok and not scan.live:
@@ -344,13 +378,16 @@ def _start_final(now):
     """One finished recording at a time: the processor has better things to do."""
     if any(not s.live for s in _scans.values()):
         return
+    from . import advision
     for rec in db.query(
             "SELECT * FROM recordings WHERE kind = 'recording' "
             "AND state IN ('finished', 'moving', 'in_plex') "
             "AND COALESCE(ads_final, 0) = 0 AND COALESCE(ads_fails, 0) < ? "
-            "AND COALESCE(ads_tried_at, 0) <= ? ORDER BY ended_at",
+            "AND COALESCE(ads_tried_at, 0) <= ? "
+            "AND COALESCE(ads_ai_state, '') != 'done' "
+            "ORDER BY ended_at",
             (MAX_FAILS, now - RETRY_SECONDS)):
-        if rec["id"] in _scans:
+        if rec["id"] in _scans or advision.busy(rec["id"]):
             continue
         src = (rec["plex_path"] or ""
                if rec["recorded_by"] == "plex" and rec["state"] == "in_plex"

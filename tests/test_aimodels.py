@@ -352,3 +352,15 @@ def test_codex_astra_sol_terra_luna_spark_tiers():
     assert aimodels.pick_default(catalog, role="balanced") == "gpt-6.2-sol"
     assert aimodels.resolve_model(aimodels.AUTO_FAST, catalog, role="fast")[0] == "gpt-6-luna"
     assert aimodels.resolve_model(aimodels.AUTO_BALANCED, catalog, role="balanced")[0] == "gpt-6.2-sol"
+
+    for retired, expected in (
+        ("gpt-5.1-sol", "gpt-6.2-sol"),
+        ("gpt-5.1-terra", "gpt-6.1-terra"),
+        ("gpt-5-luna", "gpt-6-luna"),
+    ):
+        resolved, note = aimodels.resolve_model(retired, catalog, role="balanced")
+        assert resolved == expected and note
+
+    assert aimodels._extract_family("gpt-6.3-astra") == "astra"
+    assert aimodels._extract_family("gpt-6-spark") == "spark"
+    assert aimodels.resolve_model("gpt-5-spark", [{"id": "gpt-6-spark", "label": "GPT-6 Spark", "tier": "fast"}], role="fast")[0] == "gpt-6-spark"

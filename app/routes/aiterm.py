@@ -73,7 +73,7 @@ _PRESETS: dict[str, dict[str, Any]] = {
     },
     "status_agy": {
         "provider": "cli_agy",
-        "args": ("auth", "status"),
+        "args": ("models",),
         "hint": "AGY CLI (agy) is not installed yet.",
     },
     "status_opencode": {
