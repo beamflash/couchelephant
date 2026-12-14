@@ -231,8 +231,8 @@ def _store(rec_id: int, breaks, final: bool, source: str = "comskip") -> None:
     with db.tx() as c:
         c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
         c.executemany(
-            "INSERT INTO ad_breaks (recording_id, start_s, end_s, final) VALUES (?, ?, ?, ?)",
-            [(rec_id, s, e, 1 if final else 0) for s, e in breaks])
+            "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) VALUES (?, ?, ?, ?, ?)",
+            [(rec_id, s, e, 1 if final else 0, source) for s, e in breaks])
 
 
 def breaks_for(rec) -> dict:
@@ -263,16 +263,20 @@ _lock = threading.RLock()
 
 def tick(now: int | None = None) -> None:
     """Called with the recorder's loop, every few seconds."""
-    if not available():
-        return
     now = now or int(time.time())
-    with _lock:
-        _forget_gone()
-        _follow_running(now)
-        if live_on():
-            _start_live()
-        if final_on():
-            _start_final(now)
+    if available():
+        with _lock:
+            _forget_gone()
+            _follow_running(now)
+            if live_on():
+                _start_live()
+            if final_on():
+                _start_final(now)
+    try:
+        from . import advision
+        advision.tick(now)
+    except Exception:  # noqa: BLE001
+        log.exception("advision tick failed")
 
 
 def _forget_gone():
@@ -370,3 +374,5 @@ def shutdown() -> None:
         for scan in _scans.values():
             scan.stop()
         _scans.clear()
+    from . import advision
+    advision.shutdown()

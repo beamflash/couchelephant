@@ -447,6 +447,7 @@ def due(now: int) -> list:
     """
     if not plex_connected():
         return []           # no Plex, so the recording stays in our library
+    from . import advision
     rows = db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
         "AND recorded_by = 'couchelephant' "
@@ -455,6 +456,7 @@ def due(now: int) -> list:
             if not recorder.watched_recently(r)
             # The viewing copy is still being made from the file we would move.
             and not recorder.busy(r["id"])
+            and not advision.busy(r["id"])
             and (r["tried_at"] or 0) <= now - RETRY_SECONDS]
 
 

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from . import (
     acme_tls,
     adskip,
+    advision,
     announce,
     auth,
     backingstore,
@@ -374,6 +375,7 @@ async def shutdown():
     recorder.shutdown()
     recart.stop()
     adskip.shutdown()
+    advision.shutdown()
     thumbs.shutdown()
     plexrec.shutdown()
 
