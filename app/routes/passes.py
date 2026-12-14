@@ -5,11 +5,23 @@ import time
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
-from .. import db, expectations, passes, recorder, smartfilter, sync, teamcat, tuner
+from .. import (
+    auth,
+    db,
+    demo,
+    expectations,
+    exposure,
+    passes,
+    recorder,
+    smartfilter,
+    sync,
+    teamcat,
+    tuner,
+)
 from ..guides import SHOWN, plex_set_up, shown_ch
 from ..plex import PlexError
 from ..sources import tmdb, tvmaze
-from ._shared import _int, _logo_map, _plex, page, plex_session
+from ._shared import _int, _logo_map, _plex, current_user, page, plex_session
 from .guide import _PASS_ICON, _why_for  # noqa: F401
 from .record import (
     _PASS_HIDDEN,
@@ -25,6 +37,20 @@ router = APIRouter()
 
 # ---------- recordings ----------
 
+def _can_redetect_ads(request: Request) -> bool:
+    if db.get_setting("adskip_ai_enabled") != "1":
+        return False
+    if demo.enabled():
+        return False
+    if exposure.away_on() and not exposure.is_home(request):
+        return False
+    if auth.mode() != "none":
+        user = current_user(request)
+        if not user or user.get("role") != "admin":
+            return False
+    return True
+
+
 @router.get("/recordings", response_class=HTMLResponse)
 def recordings(request: Request):
     """The shell. Everything on it is fetched from /api/schedule and /api/rules.
@@ -34,7 +60,7 @@ def recordings(request: Request):
     reading any of them. The upcoming picks alone ran a full pass evaluation
     and threw it away.
     """
-    return page(request, "recordings.html")
+    return page(request, "recordings.html", can_redetect_ads=_can_redetect_ads(request))
 
 
 # ---------- passes ----------

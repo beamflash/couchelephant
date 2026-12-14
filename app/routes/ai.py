@@ -163,6 +163,14 @@ def _bad_provider(provider: str) -> JSONResponse:
     return JSONResponse({"ok": False, "error": f"Unknown AI service: {provider}"}, status_code=400)
 
 
+def _provider_secret(provider: str) -> str:
+    try:
+        row = aiservices._get_row(provider)
+        return str(row["api_key"] or "") if row else ""
+    except Exception:
+        return ""
+
+
 @router.get("/api/ai/status")
 def ai_status(request: Request):
     denied = _require_admin(request)
@@ -244,7 +252,11 @@ def ai_service_test(request: Request, provider: str):
         result = aiservices.test_provider(provider)
     except Exception as exc:  # noqa: BLE001
         health.refresh_ai_adskip()
-        msg = aiservices._scrub_text(str(exc)) or f"{aiservices.PROVIDER_LABELS.get(provider, provider)} test failed."
+        secret = _provider_secret(provider)
+        msg = (
+            aiservices._scrub_text(str(exc), secret=secret)
+            or f"{aiservices.PROVIDER_LABELS.get(provider, provider)} test failed."
+        )
         return {
             "ok": False,
             "error": msg,
@@ -253,11 +265,15 @@ def ai_service_test(request: Request, provider: str):
 
     health.refresh_ai_adskip()
     backfilled = 0
+    rec_provider = (db.get_setting("adskip_ai_recorded_provider") or "").strip()
     if (
         db.get_setting("adskip_ai_enabled") == "1"
         and db.get_setting("adskip_ai_auto_backfill_failed") != "0"
+        and provider == rec_provider
     ):
         backfilled = advision.queue_backfill("failed")
+        if backfilled > 0:
+            advision.tick()
 
     return {
         "ok": True,
@@ -280,7 +296,8 @@ def ai_service_models(request: Request, provider: str):
         aiservices.refresh_models(provider)
         err = ""
     except Exception as exc:  # noqa: BLE001
-        err = aiservices._scrub_text(str(exc)) or "Could not refresh models."
+        secret = _provider_secret(provider)
+        err = aiservices._scrub_text(str(exc), secret=secret) or "Could not refresh models."
 
     prov = _serialize_provider(aiservices.get_provider(provider))
     return {

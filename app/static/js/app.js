@@ -1753,7 +1753,11 @@ window.wireSettings = function (root) {
   }
   ovl.addEventListener('click', function (e) { if (e.target === ovl) shut(); });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && ovl.classList.contains('settings')) shut();
+    if (e.key === 'Escape' && ovl.classList.contains('settings')) {
+      var termModal = box.querySelector('#aiterm-modal');
+      if (termModal && !termModal.hidden) return;
+      shut();
+    }
   });
 })();
 

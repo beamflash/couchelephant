@@ -2,7 +2,11 @@
 (function (w) {
   'use strict';
 
-  var esc = w.CE && w.CE.esc ? w.CE.esc : function (t) { return String(t == null ? '' : t); };
+  var esc = w.CE && w.CE.esc ? w.CE.esc : function (t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+      return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+    });
+  };
   var readJson = w.CE && w.CE.readJson ? w.CE.readJson : function (r) { return r.json(); };
 
   var CLI_PRESETS = {
@@ -188,41 +192,62 @@
     if (!listEl && !root.querySelector('#aiadsbox')) return;
 
     var state = {providers: [], adskip: {}, terminal_available: true};
+    var cardMessages = {};
     var activeWs = null;
     var activeTerm = null;
     var resizeObs = null;
+    var termGen = 0;
+    var pendingCloseTimer = null;
 
     function byId(pid) {
       return state.providers.filter(function (p) { return p.id === pid; })[0] || null;
     }
 
-    function closeTerminal(refreshAfter) {
-      if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
-      if (activeWs) {
-        try { activeWs.close(); } catch (e) {}
-        activeWs = null;
+    function clearPendingTimer() {
+      if (pendingCloseTimer) {
+        clearTimeout(pendingCloseTimer);
+        pendingCloseTimer = null;
       }
+    }
+
+    function disposeTermView() {
+      if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
       if (activeTerm) {
         try { activeTerm.dispose(); } catch (e) {}
         activeTerm = null;
       }
       if (stage) stage.innerHTML = '';
+    }
+
+    function closeTerminal(refreshAfter) {
+      termGen++;
+      clearPendingTimer();
+      disposeTermView();
+      if (activeWs) {
+        var ws = activeWs;
+        activeWs = null;
+        try { ws.close(); } catch (e) {}
+      }
       if (modal) modal.hidden = true;
       if (refreshAfter) loadStatus();
     }
 
     function connectTerminal(pid, preset) {
       if (!modal || !stage) return;
-      if (activeWs) { try { activeWs.close(); } catch (e) {} activeWs = null; }
-      if (activeTerm) { try { activeTerm.dispose(); } catch (e) {} activeTerm = null; }
-      if (resizeObs) { resizeObs.disconnect(); resizeObs = null; }
-      stage.innerHTML = '';
+      var gen = ++termGen;
+      clearPendingTimer();
+      disposeTermView();
 
       var p = byId(pid);
       var spec = CLI_PRESETS[pid] || {short: 'shell', install: '', update: ''};
       if (termTitle) termTitle.textContent = (p ? p.label : 'AI Tools') + ' Terminal';
 
       if (!state.terminal_available || !w.Terminal) {
+        if (activeWs) {
+          var prev = activeWs;
+          activeWs = null;
+          try { prev.close(); } catch (e) {}
+        }
         stage.innerHTML = '<div class="aiterm-manual">' +
           '<p>Interactive web terminal is unavailable on this host OS. Run these commands in your local terminal:</p>' +
           '<pre>' + esc(spec.install || '') + '</pre>' +
@@ -242,86 +267,133 @@
       }
 
       modal.hidden = false;
-      var term = new w.Terminal({
-        cursorBlink: true,
-        fontSize: 13,
-        theme: {
-          background: cssToken('--bg'),
-          foreground: cssToken('--text'),
-          cursor: cssToken('--accent')
-        }
-      });
-      var fit = w.FitAddon && w.FitAddon.FitAddon ? new w.FitAddon.FitAddon() : null;
-      if (fit) term.loadAddon(fit);
-      term.open(stage);
-      if (fit) fit.fit();
-      activeTerm = term;
 
-      var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      var wsUrl = proto + '//' + location.host + '/ws/settings/ai-terminal?preset=' + encodeURIComponent(preset || 'shell');
-      var ws = new WebSocket(wsUrl);
-      ws.binaryType = 'arraybuffer';
-      activeWs = ws;
+      function openSocket() {
+        if (gen !== termGen || !modal || modal.hidden) return;
+        disposeTermView();
 
-      function sendResize() {
+        var term = new w.Terminal({
+          cursorBlink: true,
+          fontSize: 13,
+          theme: {
+            background: cssToken('--bg'),
+            foreground: cssToken('--text'),
+            cursor: cssToken('--accent')
+          }
+        });
+        var fit = w.FitAddon && w.FitAddon.FitAddon ? new w.FitAddon.FitAddon() : null;
+        if (fit) term.loadAddon(fit);
+        term.open(stage);
         if (fit) fit.fit();
-        if (ws.readyState === 1) {
-          ws.send(JSON.stringify({type: 'resize', cols: term.cols, rows: term.rows}));
-        }
-      }
+        activeTerm = term;
 
-      ws.onopen = function () {
-        sendResize();
-        term.focus();
-      };
-      ws.onmessage = function (ev) {
-        if (ev.data instanceof ArrayBuffer) {
-          term.write(new Uint8Array(ev.data));
-        } else if (typeof ev.data === 'string') {
-          term.write(ev.data);
-        }
-      };
-      ws.onclose = function (ev) {
-        if (ev && ev.reason && activeTerm === term) {
-          term.write('\r\n[' + ev.reason + ']\r\n');
-        }
-      };
-      term.onData(function (data) {
-        if (ws.readyState === 1) {
-          ws.send(JSON.stringify({type: 'input', data: data}));
-        }
-      });
-      if (w.ResizeObserver) {
-        resizeObs = new w.ResizeObserver(function () { sendResize(); });
-        resizeObs.observe(stage);
-      }
+        var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        var wsUrl = proto + '//' + location.host + '/ws/settings/ai-terminal?preset=' + encodeURIComponent(preset || 'shell');
+        var ws = new WebSocket(wsUrl);
+        ws.binaryType = 'arraybuffer';
+        activeWs = ws;
 
-      if (presetsEl) {
-        presetsEl.onclick = function (e) {
-          var btn = e.target.closest('button');
-          if (!btn) return;
-          if (btn.dataset.preset) {
-            connectTerminal(pid, btn.dataset.preset);
-          } else if (btn.dataset.cmd && ws.readyState === 1) {
-            var cmd = btn.dataset.cmd === 'install' ? spec.install : spec.update;
-            if (cmd) ws.send(JSON.stringify({type: 'input', data: cmd + '\n'}));
-            term.focus();
+        function sendResize() {
+          if (fit) fit.fit();
+          if (ws.readyState === 1) {
+            ws.send(JSON.stringify({type: 'resize', cols: term.cols, rows: term.rows}));
+          }
+        }
+
+        ws.onopen = function () {
+          if (gen !== termGen) {
+            try { ws.close(); } catch (e) {}
+            return;
+          }
+          sendResize();
+          term.focus();
+        };
+        ws.onmessage = function (ev) {
+          if (gen !== termGen) return;
+          if (ev.data instanceof ArrayBuffer) {
+            term.write(new Uint8Array(ev.data));
+          } else if (typeof ev.data === 'string') {
+            term.write(ev.data);
           }
         };
+        ws.onclose = function (ev) {
+          if (activeWs === ws) activeWs = null;
+          if (gen === termGen && ev && ev.reason && activeTerm === term) {
+            term.write('\r\n[' + ev.reason + ']\r\n');
+          }
+        };
+        term.onData(function (data) {
+          if (ws.readyState === 1) {
+            ws.send(JSON.stringify({type: 'input', data: data}));
+          }
+        });
+        if (w.ResizeObserver) {
+          resizeObs = new w.ResizeObserver(function () { sendResize(); });
+          resizeObs.observe(stage);
+        }
+
+        if (presetsEl) {
+          presetsEl.onclick = function (e) {
+            var btn = e.target.closest('button');
+            if (!btn) return;
+            if (btn.dataset.preset) {
+              connectTerminal(pid, btn.dataset.preset);
+            } else if (btn.dataset.cmd && ws.readyState === 1) {
+              var cmd = btn.dataset.cmd === 'install' ? spec.install : spec.update;
+              if (cmd) ws.send(JSON.stringify({type: 'input', data: cmd + '\n'}));
+              term.focus();
+            }
+          };
+        }
+      }
+
+      if (activeWs && (activeWs.readyState === 0 || activeWs.readyState === 1)) {
+        var oldWs = activeWs;
+        activeWs = null;
+        var started = false;
+        function proceed() {
+          if (started) return;
+          started = true;
+          clearPendingTimer();
+          if (gen === termGen) openSocket();
+        }
+        oldWs.addEventListener('close', proceed, {once: true});
+        pendingCloseTimer = setTimeout(proceed, 1500);
+        try { oldWs.close(); } catch (e) { proceed(); }
+      } else {
+        activeWs = null;
+        openSocket();
       }
     }
 
+    function onModalKey(e) {
+      if (e.key === 'Escape' && modal && !modal.hidden) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeTerminal(true);
+      }
+    }
     if (modal) {
       modal.addEventListener('click', function (e) {
         if (e.target === modal || e.target.closest('[data-aiterm-close]')) {
           closeTerminal(true);
         }
       });
+      document.addEventListener('keydown', onModalKey, true);
     }
 
     function renderAll() {
       if (listEl) {
         listEl.innerHTML = state.providers.map(renderCard).join('');
+        Object.keys(cardMessages).forEach(function (pid) {
+          var info = cardMessages[pid];
+          if (!info || !info.text) return;
+          var el = listEl.querySelector('.aisvc-card[data-provider="' + pid + '"] .aisvc-msg');
+          if (el) {
+            el.textContent = info.text;
+            el.className = 'aisvc-msg' + (info.kind ? ' ' + info.kind : '');
+          }
+        });
       }
       renderAdControls();
     }
@@ -387,6 +459,12 @@
         var opts = connected.map(function (p) {
           return '<option value="' + esc(p.id) + '">' + esc(p.label) + '</option>';
         });
+        if (curRecProv && !connected.some(function (p) { return p.id === curRecProv; })) {
+          var savedRec = byId(curRecProv);
+          if (savedRec) {
+            opts.unshift('<option value="' + esc(savedRec.id) + '">' + esc(savedRec.label) + ' (needs attention)</option>');
+          }
+        }
         if (!opts.length) opts.push('<option value="">No connected AI service</option>');
         recProvSel.innerHTML = opts.join('');
         if (curRecProv && byId(curRecProv)) recProvSel.value = curRecProv;
@@ -399,6 +477,12 @@
             return '<option value="' + esc(p.id) + '">' + esc(p.label) + '</option>';
           })
         );
+        if (curLiveProv && curLiveProv !== 'same' && !connected.some(function (p) { return p.id === curLiveProv; })) {
+          var savedLive = byId(curLiveProv);
+          if (savedLive) {
+            lopts.push('<option value="' + esc(savedLive.id) + '">' + esc(savedLive.label) + ' (needs attention)</option>');
+          }
+        }
         liveProvSel.innerHTML = lopts.join('');
         liveProvSel.value = curLiveProv;
       }
@@ -429,9 +513,25 @@
         var pid = card.dataset.provider;
         var msg = card.querySelector('.aisvc-msg');
         function say(text, kind) {
+          cardMessages[pid] = {text: text, kind: kind || ''};
           if (!msg) return;
           msg.textContent = text;
           msg.className = 'aisvc-msg' + (kind ? ' ' + kind : '');
+        }
+        function runCardAction(btn, url, payload, onOk, errLabel) {
+          if (btn) btn.disabled = true;
+          postJson(url, payload).then(function (j) {
+            if (btn) btn.disabled = false;
+            if (j && j.ok) {
+              onOk(j);
+            } else {
+              say((j && j.error) || errLabel, 'bad');
+            }
+            loadStatus();
+          }).catch(function () {
+            if (btn) btn.disabled = false;
+            say('Could not reach CouchElephant.', 'bad');
+          });
         }
 
         if (e.target.closest('[data-ai-terminal]')) {
@@ -441,62 +541,46 @@
           connectTerminal(pid, preset);
           return;
         }
-        if (e.target.closest('[data-ai-save]')) {
+        var saveBtn = e.target.closest('[data-ai-save]');
+        if (saveBtn) {
           var payload = {};
           card.querySelectorAll('input').forEach(function (inp) {
             if (inp.name) payload[inp.name] = inp.value;
           });
           say('Saving...', '');
-          postJson('/settings/ai-services/' + encodeURIComponent(pid), payload).then(function (j) {
-            if (j.ok) {
-              say('Saved.', 'ok');
-              loadStatus();
-            } else {
-              say(j.error || 'Could not save.', 'bad');
-            }
-          });
+          runCardAction(saveBtn, '/settings/ai-services/' + encodeURIComponent(pid), payload, function () {
+            say('Saved.', 'ok');
+          }, 'Could not save.');
           return;
         }
-        if (e.target.closest('[data-ai-test]')) {
+        var testBtn = e.target.closest('[data-ai-test]');
+        if (testBtn) {
           say('Testing...', '');
-          postJson('/settings/ai-services/' + encodeURIComponent(pid) + '/test', {}).then(function (j) {
-            if (j.ok) {
-              say('Passed' + (j.backfilled ? ' (' + j.backfilled + ' queued)' : '') + '.', 'ok');
-            } else {
-              say(j.error || 'Test failed.', 'bad');
-            }
-            loadStatus();
-          });
+          runCardAction(testBtn, '/settings/ai-services/' + encodeURIComponent(pid) + '/test', {}, function (j) {
+            say('Passed' + (j.backfilled ? ' (' + j.backfilled + ' queued)' : '') + '.', 'ok');
+          }, 'Test failed.');
           return;
         }
-        if (e.target.closest('[data-ai-models]')) {
+        var modBtn = e.target.closest('[data-ai-models]');
+        if (modBtn) {
           say('Refreshing models...', '');
-          postJson('/settings/ai-services/' + encodeURIComponent(pid) + '/models', {}).then(function (j) {
-            if (j.ok) {
-              say((j.models_count || 0) + ' models loaded.', 'ok');
-            } else {
-              say(j.error || 'Could not refresh models.', 'bad');
-            }
-            loadStatus();
-          });
+          runCardAction(modBtn, '/settings/ai-services/' + encodeURIComponent(pid) + '/models', {}, function (j) {
+            say((j.models_count || 0) + ' models loaded.', 'ok');
+          }, 'Could not refresh models.');
           return;
         }
-        if (e.target.closest('[data-ai-reset]')) {
-          postJson('/settings/ai-services/' + encodeURIComponent(pid) + '/reset-usage', {}).then(function (j) {
-            if (j.ok) {
-              say('Usage reset.', 'ok');
-              loadStatus();
-            }
-          });
+        var resetBtn = e.target.closest('[data-ai-reset]');
+        if (resetBtn) {
+          runCardAction(resetBtn, '/settings/ai-services/' + encodeURIComponent(pid) + '/reset-usage', {}, function () {
+            say('Usage reset.', 'ok');
+          }, 'Could not reset usage.');
           return;
         }
-        if (e.target.closest('[data-ai-disconnect]')) {
-          postJson('/settings/ai-services/' + encodeURIComponent(pid), {action: 'disconnect'}).then(function (j) {
-            if (j.ok) {
-              say('Disconnected.', 'ok');
-              loadStatus();
-            }
-          });
+        var discBtn = e.target.closest('[data-ai-disconnect]');
+        if (discBtn) {
+          runCardAction(discBtn, '/settings/ai-services/' + encodeURIComponent(pid), {action: 'disconnect'}, function () {
+            say('Disconnected.', 'ok');
+          }, 'Could not disconnect.');
         }
       });
     }
@@ -528,12 +612,17 @@
           adskip_ai_auto_backfill_failed: autoBf && autoBf.checked ? '1' : '0'
         };
         postJson('/settings/ai-ads', payload).then(function (j) {
-          if (j.ok) {
+          if (j && j.ok) {
             state.adskip = j.adskip || state.adskip;
             if (showSaved && msgEl) { msgEl.textContent = 'Saved.'; msgEl.className = 'aisvc-msg ok'; }
             renderAdControls();
           } else if (msgEl) {
-            msgEl.textContent = j.error || 'Could not save.';
+            msgEl.textContent = (j && j.error) || 'Could not save.';
+            msgEl.className = 'aisvc-msg bad';
+          }
+        }).catch(function () {
+          if (msgEl) {
+            msgEl.textContent = 'Could not reach CouchElephant.';
             msgEl.className = 'aisvc-msg bad';
           }
         });
@@ -593,11 +682,21 @@
         }
         function runBackfill(scope) {
           postJson('/settings/ai-ads/backfill', {scope: scope}).then(function (j) {
-            if (j.ok && bfMsgEl && scope !== 'dismiss_onboard') {
-              bfMsgEl.textContent = 'Queued ' + (j.queued || 0) + ' recording(s).';
-              bfMsgEl.className = 'aisvc-msg ok';
+            if (j && j.ok) {
+              if (bfMsgEl && scope !== 'dismiss_onboard') {
+                bfMsgEl.textContent = 'Queued ' + (j.queued || 0) + ' recording(s).';
+                bfMsgEl.className = 'aisvc-msg ok';
+              }
+            } else if (bfMsgEl) {
+              bfMsgEl.textContent = (j && j.error) || 'Backfill failed.';
+              bfMsgEl.className = 'aisvc-msg bad';
             }
             loadStatus();
+          }).catch(function () {
+            if (bfMsgEl) {
+              bfMsgEl.textContent = 'Could not reach CouchElephant.';
+              bfMsgEl.className = 'aisvc-msg bad';
+            }
           });
         }
         if (e.target.closest('#aiads-onboard-go')) { runBackfill('existing'); return; }
@@ -607,7 +706,10 @@
       });
     }
 
-    root._aiCleanup = function () { closeTerminal(false); };
+    root._aiCleanup = function () {
+      if (modal) document.removeEventListener('keydown', onModalKey, true);
+      closeTerminal(false);
+    };
     loadStatus();
   };
 

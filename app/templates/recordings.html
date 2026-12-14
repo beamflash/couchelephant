@@ -102,7 +102,7 @@
 <script>
 // Helpers and the kind icons are shared. See static/js/ce.js.
 var esc = CE.esc, fmtTime = CE.fmtTime, fmtDay = CE.fmtDay, KIND_ICON = CE.KIND_ICON;
-window.CE_AI_ADS = {{ 'true' if settings.adskip_ai_enabled == '1' else 'false' }};
+window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
 
 // ---- sub-tabs: Scheduled, Sports pass, Season pass, Recorded ----
 // Sports pass and Season pass are one list seen two ways, so they share a pane.

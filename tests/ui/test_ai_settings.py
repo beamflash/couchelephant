@@ -216,3 +216,61 @@ def test_gear_overlay_wires_advanced_and_ai_settings(page):
     page.click("#setclose")
     assert page.csp_violations == []
 
+
+def test_terminal_preset_switch_and_escape_keeps_settings_overlay(page):
+    page.goto("/guide")
+    page.wait_for_selector(".gprog")
+    page.click("#gearbtn")
+    page.wait_for_selector("#setwin", timeout=15000)
+    page.check("#showadvsettings")
+    page.click('#setnav .nav-item[data-sec="ai"]')
+    page.wait_for_selector("#aisvc-list .aisvc-card", timeout=5000)
+
+    page.locator('#aisvc-list .aisvc-card[data-provider="cli_claude"] [data-ai-terminal]').click()
+    modal = page.locator("#aiterm-modal")
+    modal.wait_for(state="visible", timeout=5000)
+    modal.locator(".xterm").wait_for(state="visible", timeout=5000)
+
+    # Clicking Shell preset while open waits for old socket close and avoids single-session lock conflict
+    modal.locator('#aiterm-presets button[data-preset="shell"]').click()
+    modal.locator(".xterm").wait_for(state="visible", timeout=5000)
+    page.wait_for_timeout(300)
+    assert "Terminal session already active" not in modal.inner_text()
+
+    # Escape closes ONLY the terminal modal, keeping #setwin open
+    page.keyboard.press("Escape")
+    modal.wait_for(state="hidden", timeout=5000)
+    assert page.locator("#setwin").is_visible()
+    assert page.csp_violations == []
+
+
+def test_failed_card_test_preserves_error_and_escapes_xss(page):
+    db.set_setting("show_advanced_settings", "1")
+    xss_url = 'http://127.0.0.1:1/<img src=x onerror=alert(1)>'
+    xss_args = '"><script>window.__xss=1</script>'
+    xss_prefix = 'prefix</textarea><svg onload=alert(1)>'
+    aiservices.save_provider("openai_compat", base_url=xss_url)
+    aiservices.save_provider("cli_opencode", extra_args=xss_args, prompt_prefix=xss_prefix)
+
+    page.goto("/settings")
+    page.wait_for_selector('#setnav .nav-item[data-sec="ai"]')
+    page.click('#setnav .nav-item[data-sec="ai"]')
+    page.wait_for_selector('#aisvc-list .aisvc-card[data-provider="openai_compat"]', timeout=5000)
+
+    # HTML metacharacters are safely escaped into input values, not injected as DOM nodes
+    assert page.locator("#aisvc-list img").count() == 0
+    assert page.evaluate("() => !window.__xss")
+    assert page.locator('#aisvc-list .aisvc-card[data-provider="openai_compat"] input[name="base_url"]').input_value() == xss_url
+    assert page.locator('#aisvc-list .aisvc-card[data-provider="cli_opencode"] input[name="extra_args"]').input_value() == xss_args
+    assert page.locator('#aisvc-list .aisvc-card[data-provider="cli_opencode"] input[name="prompt_prefix"]').input_value() == xss_prefix
+
+    # Failed Test action preserves its error message after loadStatus() re-render
+    compat_card = page.locator('#aisvc-list .aisvc-card[data-provider="openai_compat"]')
+    compat_card.locator("[data-ai-test]").click()
+    msg = compat_card.locator(".aisvc-msg.bad")
+    msg.wait_for(state="visible", timeout=10000)
+    page.wait_for_timeout(300)
+    assert msg.is_visible()
+    assert len(msg.inner_text().strip()) > 0
+
+

@@ -194,7 +194,8 @@ def test_multi_provider_crud_masking_limits_and_disconnect():
 
 def test_test_models_reset_usage_and_recovery_backfill(monkeypatch):
     c = _home_client()
-    aiservices.save_provider("anthropic", api_key="sk-ant-test")
+    aiservices.save_provider("anthropic", api_key="sk-ant-secret-999")
+    aiservices.save_provider("openai", api_key="sk-oa-test")
     _insert_recording(uid="rec-failed-1", state="finished", ads_ai_state="failed")
     _insert_recording(uid="rec-skipped-1", state="finished", ads_ai_state="skipped")
 
@@ -204,27 +205,29 @@ def test_test_models_reset_usage_and_recovery_backfill(monkeypatch):
     assert r_reset.status_code == 200
     assert r_reset.json()["today_usage"]["tokens_in"] == 0
 
-    # Failure in test_provider never 500s
+    # Unexpected exception in test_provider never 500s and scrubs stored api_key
     def boom(_pid):
-        raise aiservices.AIError("bad key", kind="auth_expired", provider="anthropic")
+        raise RuntimeError("boom with sk-ant-secret-999 leaked")
 
     monkeypatch.setattr(aiservices, "test_provider", boom)
     r_fail = c.post("/settings/ai-services/anthropic/test")
     assert r_fail.status_code == 200
     assert r_fail.json()["ok"] is False
-    assert "bad key" in r_fail.json()["error"]
+    assert "sk-ant-secret-999" not in r_fail.json()["error"]
+    assert "[removed]" in r_fail.json()["error"]
 
-    # Refresh models safely handles AIError
+    # Refresh models safely handles exceptions and scrubs stored api_key
     monkeypatch.setattr(
         aiservices,
         "refresh_models",
-        lambda _pid: (_ for _ in ()).throw(aiservices.AIError("offline", kind="network", provider="anthropic")),
+        lambda _pid: (_ for _ in ()).throw(RuntimeError("offline sk-ant-secret-999")),
     )
     r_mod_err = c.post("/settings/ai-services/anthropic/models")
     assert r_mod_err.status_code == 200
     assert r_mod_err.json()["ok"] is False
+    assert "sk-ant-secret-999" not in r_mod_err.json()["error"]
 
-    # Passing test auto-backfills failed recordings when AI & auto-backfill are enabled
+    # Passing test only backfills for the assigned recorded provider and triggers tick()
     monkeypatch.setattr(
         aiservices,
         "test_provider",
@@ -238,13 +241,26 @@ def test_test_models_reset_usage_and_recovery_backfill(monkeypatch):
             "models_count": 2,
         },
     )
+    ticks = []
+    monkeypatch.setattr(advision, "tick", lambda: ticks.append(True))
     db.set_setting("adskip_ai_enabled", "1")
     db.set_setting("adskip_ai_recorded_provider", "anthropic")
     db.set_setting("adskip_ai_auto_backfill_failed", "1")
+
+    # Different provider does NOT trigger recovery backfill or tick
+    r_other = c.post("/settings/ai-services/openai/test")
+    assert r_other.status_code == 200
+    assert r_other.json()["ok"] is True
+    assert r_other.json()["backfilled"] == 0
+    assert ticks == []
+    assert advision.backfill_counts() == {"existing": 1, "failed": 1, "queued": 0}
+
+    # Assigned recorded provider DOES trigger recovery backfill and tick
     r_ok = c.post("/settings/ai-services/anthropic/test")
     assert r_ok.status_code == 200
     assert r_ok.json()["ok"] is True
     assert r_ok.json()["backfilled"] == 1
+    assert ticks == [True]
     assert advision.backfill_counts() == {"existing": 1, "failed": 0, "queued": 1}
 
 
@@ -361,3 +377,43 @@ def test_security_gates_auth_demo_and_away(monkeypatch):
     for method, url in endpoints:
         r_demo = admin.request(method, url)
         assert r_demo.status_code == 403, (method, url, r_demo.status_code)
+
+
+def test_cross_origin_and_recordings_page_ce_ai_ads_gate(monkeypatch):
+    rec_id = _insert_recording(uid="rec-cors-1", state="finished", ads_ai_state="done")
+    db.set_setting("adskip_ai_enabled", "1")
+    db.set_setting("setup_done", "1")
+
+    evil = _home_client()
+    evil.headers["Origin"] = "https://evil.example"
+    for url in (
+        "/settings/ai-advanced",
+        "/settings/ai-services/anthropic",
+        "/settings/ai-ads",
+        "/settings/ai-ads/backfill",
+        f"/api/recordings/{rec_id}/redetect-ads",
+    ):
+        r = evil.post(url, json={})
+        assert r.status_code == 403, (url, r.status_code)
+
+    # CE_AI_ADS flag in /recordings respects admin, demo, and away gates
+    db.set_setting("auth_mode", "local")
+    admin_id = auth.create_user("owner", "a-good-password", role="admin")
+    user_id = auth.create_user("member", "a-good-password", role="user")
+
+    admin = _home_client()
+    admin.cookies.set(auth.SESSION_COOKIE, auth.create_session(admin_id))
+    assert "window.CE_AI_ADS = true;" in admin.get("/recordings").text
+
+    member = _home_client()
+    member.cookies.set(auth.SESSION_COOKIE, auth.create_session(user_id))
+    assert "window.CE_AI_ADS = false;" in member.get("/recordings").text
+
+    db.set_setting("away_mode", "1")
+    away_admin = _home_client("8.8.8.8")
+    away_admin.cookies.set(auth.SESSION_COOKIE, auth.create_session(admin_id))
+    assert "window.CE_AI_ADS = false;" in away_admin.get("/recordings").text
+    db.set_setting("away_mode", "0")
+
+    monkeypatch.setenv("COUCHELEPHANT_DEMO", "1")
+    assert "window.CE_AI_ADS = false;" in admin.get("/recordings").text
