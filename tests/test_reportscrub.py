@@ -233,4 +233,64 @@ def test_cut_take():
     assert cut_take("abc def", 20) == "abc def"
     assert cut_take("abc def ghi", 9) == "abc def "
     assert cut_take("abcdefghij", 5) == ""
-    assert cut_take("a bcdef", 4) == "a "
+    assert cut_take("a\u00a0bcdef", 4) == "a\u00a0"
+
+
+def test_ai_provider_secrets_and_urls_are_scrubbed():
+    import logging
+
+    from app import logring, reportbuild
+    from app.reportscrub import ai_provider_secrets
+
+    logring.install()
+    logring.clear()
+    try:
+        with db.tx() as c:
+            c.execute(
+                "INSERT INTO ai_providers (id, api_key, base_url) VALUES (?, ?, ?)",
+                ("openai_compat", "sk-ant-supersecret999", "http://192.168.1.50:11434/v1"),
+            )
+        secret_values, host_urls = ai_provider_secrets()
+        assert "sk-ant-supersecret999" in secret_values
+        assert "http://192.168.1.50:11434/v1" in host_urls
+
+        log = logging.getLogger("couchelephant")
+        log.info("calling http://192.168.1.50:11434/v1 with sk-ant-supersecret999")
+        scrubber = reportbuild.make_scrubber()
+        part = reportbuild.server_part(scrubber)
+        payload = reportbuild.build_report(
+            source="web",
+            app={"v": "1"},
+            trigger={"note": "key sk-ant-supersecret999 at http://192.168.1.50:11434/v1"},
+            app_log=["POST http://192.168.1.50:11434/v1 sk-ant-supersecret999"],
+            server=part,
+            server_note=None,
+            message="ok",
+            email="",
+            scrub=scrubber,
+        )
+        dumped = json.dumps(payload)
+        assert "sk-ant-supersecret999" not in dumped
+        assert "192.168.1.50" not in dumped
+        assert "private-lan:11434" in dumped
+    finally:
+        logring.clear()
+
+
+def test_ai_settings_classified_in_scrubber():
+    for k in (
+        "adskip_ai_enabled",
+        "adskip_ai_live",
+        "adskip_ai_recorded_provider",
+        "adskip_ai_recorded_model",
+        "adskip_ai_live_provider",
+        "adskip_ai_live_model",
+        "adskip_ai_auto_backfill_failed",
+    ):
+        assert k in SETTINGS_ALLOW
+    assert "adskip_ai_onboarded" in NEVER_SENT_PLAIN
+
+    scrubbed = Scrubber().settings(db.DEFAULTS)
+    assert scrubbed["adskip_ai_enabled"] == "0"
+    assert scrubbed["adskip_ai_recorded_model"] == "auto:fast"
+    assert "adskip_ai_onboarded" not in scrubbed

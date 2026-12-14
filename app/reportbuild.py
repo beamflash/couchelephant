@@ -14,7 +14,13 @@ import time
 
 from . import db, demo, health, logring, paths, recorder, sealing, tunerbox
 from .plexrec import notices as plexrec_notices
-from .reportscrub import HOST_SETTINGS, SECRET_SETTINGS_ALL, SECRET_SOURCE_KEYS, Scrubber
+from .reportscrub import (
+    HOST_SETTINGS,
+    SECRET_SETTINGS_ALL,
+    SECRET_SOURCE_KEYS,
+    Scrubber,
+    ai_provider_secrets,
+)
 from .version import VERSION
 
 SOURCES = ("web", "ios", "ipados", "tvos", "server")
@@ -76,7 +82,9 @@ def make_scrubber() -> Scrubber:
             secrets_ += [str(v) for v in hdrs.values()]
     for r in db.query("SELECT url FROM playlist_channels"):
         secrets_.append(r["url"] or "")
-    hosts = [s.get(k) or "" for k in HOST_SETTINGS]
+    ai_secrets, ai_hosts = ai_provider_secrets()
+    secrets_ += ai_secrets
+    hosts = [s.get(k) or "" for k in HOST_SETTINGS] + ai_hosts
     # A playlist's box address is "playlist:<id>", not a host to hide.
     hosts += [b["address"] for b in db.query(
         "SELECT address FROM tuner_boxes WHERE COALESCE(kind, 'hdhr') != 'm3u'")]

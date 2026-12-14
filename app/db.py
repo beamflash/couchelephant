@@ -344,6 +344,9 @@ CREATE TABLE IF NOT EXISTS recordings (
     ads_final     INTEGER DEFAULT 0,
     ads_fails     INTEGER DEFAULT 0,
     ads_tried_at  INTEGER,
+    ads_ai_state  TEXT,
+    ads_ai_tried_at INTEGER,
+    ads_ai_error  TEXT,
     -- Sports overtime (app/overtime.py): the scoreboard's game, what it last
     -- said, the stop time before any overtime, when it was asked, and a
     -- sentence for people.
@@ -375,7 +378,8 @@ CREATE TABLE IF NOT EXISTS ad_breaks (
     recording_id INTEGER NOT NULL,
     start_s      REAL NOT NULL,
     end_s        REAL NOT NULL,
-    final        INTEGER DEFAULT 0
+    final        INTEGER DEFAULT 0,
+    source       TEXT DEFAULT 'comskip'
 );
 CREATE INDEX IF NOT EXISTS idx_ad_breaks ON ad_breaks(recording_id, start_s);
 CREATE INDEX IF NOT EXISTS idx_recordings_airing ON recordings(airing_id);
@@ -597,6 +601,35 @@ CREATE TABLE IF NOT EXISTS sd_images (
     fetched_at  INTEGER
 );
 
+-- Configured AI services shared by commercial detection and future features.
+CREATE TABLE IF NOT EXISTS ai_providers (
+    id                     TEXT PRIMARY KEY,
+    api_key                TEXT NOT NULL DEFAULT '',
+    base_url               TEXT NOT NULL DEFAULT '',
+    cli_path               TEXT NOT NULL DEFAULT '',
+    daily_tokens_in_limit  INTEGER NOT NULL DEFAULT 0,
+    daily_tokens_out_limit INTEGER NOT NULL DEFAULT 0,
+    models_json            TEXT NOT NULL DEFAULT '[]',
+    models_fetched_at      INTEGER,
+    auth_state             TEXT NOT NULL DEFAULT '',
+    auth_checked_at        INTEGER,
+    auth_expires_at        INTEGER,
+    paused_reason          TEXT NOT NULL DEFAULT '',
+    paused_until           INTEGER,
+    consecutive_fails      INTEGER NOT NULL DEFAULT 0,
+    updated_at             INTEGER
+);
+
+-- Daily token and call counters per AI provider (day is YYYY-MM-DD in server tz).
+CREATE TABLE IF NOT EXISTS ai_usage_daily (
+    provider_id TEXT NOT NULL,
+    day         TEXT NOT NULL,
+    tokens_in   INTEGER NOT NULL DEFAULT 0,
+    tokens_out  INTEGER NOT NULL DEFAULT 0,
+    calls       INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (provider_id, day)
+);
+
 CREATE TABLE IF NOT EXISTS channel_genres (
     genre_bit   INTEGER NOT NULL,
     vcn_major   INTEGER NOT NULL,
@@ -679,6 +712,14 @@ DEFAULTS = {
     # players. One while a recording is still being made, one after it ends.
     "adskip_live": "1",
     "adskip_final": "1",
+    "adskip_ai_enabled": "0",
+    "adskip_ai_onboarded": "0",
+    "adskip_ai_recorded_provider": "",
+    "adskip_ai_recorded_model": "auto:fast",
+    "adskip_ai_live": "0",
+    "adskip_ai_live_provider": "same",
+    "adskip_ai_live_model": "auto:fast",
+    "adskip_ai_auto_backfill_failed": "1",
     # Keep recording a game that runs long, up to this many minutes past the
     # guide's end. Asks a scoreboard; see app/overtime.py.
     "sports_overtime": "1",
@@ -966,6 +1007,11 @@ MIGRATIONS = [
     ("playlists", "numbers_applied", "TEXT"),
     # Where the entry sits in the playlist file, for numbering in file order.
     ("playlist_channels", "position", "INTEGER"),
+    # AI commercial detection state per recording and break origin ('comskip' or 'ai').
+    ("recordings", "ads_ai_state", "TEXT"),
+    ("recordings", "ads_ai_tried_at", "INTEGER"),
+    ("recordings", "ads_ai_error", "TEXT"),
+    ("ad_breaks", "source", "TEXT DEFAULT 'comskip'"),
 ]
 
 
@@ -986,6 +1032,12 @@ def _migrate(conn):
         conn.execute(
             "UPDATE playlists SET live_buffer_seconds = 10 "
             "WHERE live_buffer_seconds IS NULL"
+        )
+    if ("recordings", "ads_ai_state") in added:
+        # Pre-existing finished recordings stay skipped until the user chooses backfill.
+        conn.execute(
+            "UPDATE recordings SET ads_ai_state = 'skipped' "
+            "WHERE ads_ai_state IS NULL AND state IN ('finished', 'moving', 'in_plex')"
         )
 
 

@@ -29,6 +29,9 @@ SETTINGS_ALLOW = (
     "plexrec_list", "plexrec_copy", "plexrec_copies_max",
     "plexrec_delete_in_plex", "plexrec_copy_idle_minutes",
     "plexrec_cancel_keep_hours", "plexrec_scan_finished",
+    "adskip_ai_enabled", "adskip_ai_live", "adskip_ai_recorded_provider",
+    "adskip_ai_recorded_model", "adskip_ai_live_provider", "adskip_ai_live_model",
+    "adskip_ai_auto_backfill_failed",
 )
 # Sent, but only after the address is masked.
 ADDRESS_SETTINGS = ("plex_url", "tuner_url")
@@ -45,7 +48,8 @@ NEVER_SENT_PLAIN = (
     "sd_token_requests_day", "sd_backoff_until", "sd_backoff_code",
     "sd_backoff_action", "sd_backoff_message", "sd_backoff_step",
     "sd_stop_code", "sd_stop_message",
-    "sd_images_until", "sd_images_code", "sd_images_message", "sd_last_attempt")
+    "sd_images_until", "sd_images_code", "sd_images_message", "sd_last_attempt",
+    "adskip_ai_onboarded")
 # Keys inside a guide source's stored settings that are secrets: a location
 # can be a link with a login in it.
 SECRET_SOURCE_KEYS = ("location", "password", "url", "sha1", "username")
@@ -57,6 +61,20 @@ SECRET_SETTINGS_ALL = tuple(sorted(
 # Settings that name a machine; their host part is masked wherever it appears.
 HOST_SETTINGS = ("plex_url", "tuner_url", "tuner_detected", "pg_host", "my_host",
                  "away_domain", "cf_team_domain")
+
+
+def ai_provider_secrets() -> tuple[list[str], list[str]]:
+    """Return (secret_values, host_urls) configured in ai_providers."""
+    from . import db
+
+    secrets_: list[str] = []
+    hosts: list[str] = []
+    for r in db.query("SELECT api_key, base_url FROM ai_providers"):
+        if r["api_key"]:
+            secrets_.append(r["api_key"])
+        if r["base_url"]:
+            hosts.append(r["base_url"])
+    return secrets_, hosts
 
 _PRIVATE_NETS = [ipaddress.ip_network(n) for n in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16",
