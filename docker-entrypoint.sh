@@ -10,6 +10,15 @@
 # on a network disk that refuses a chown is said so and carried on with, never
 # a crash loop.
 
+# Persistent AI tools directory under /data/ai (created before chown so PUID:PGID owns it).
+ai_base="${CE_AI_DIR:-${CE_HOME:-/data}/ai}"
+ai_parent="$(dirname "$ai_base")"
+if [ -d "$ai_parent" ] && [ -w "$ai_parent" ]; then
+  for sub in "" "/.local/bin" "/npm-global/bin" "/.config" "/.local/share" "/.cache"; do
+    mkdir -p "${ai_base}${sub}" 2>/dev/null || true
+  done
+fi
+
 if [ -n "${PUID:-}" ] && [ "$(id -u)" = "0" ]; then
   case "$PUID${PGID:-}" in
     *[!0-9]*) echo "PUID and PGID must each be a number, such as PUID=99 PGID=100." >&2; exit 1 ;;

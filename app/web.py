@@ -42,6 +42,7 @@ from . import (
 from .plex import Plex
 from .routes import (
     account,
+    aiterm,
     art,
     data,
     guide,
@@ -237,7 +238,8 @@ _OUT_NEVER = ("/setup", "/welcome", "/settings", "/partial/settings", "/api/away
               "/api/import", "/api/export", "/api/backups", "/api/backingstore",
               "/api/update/apply", "/api/tv/devices", "/api/connect.svg",
               "/api/recorder/library-suggest", "/api/playlists", "/api/guide-sources",
-              "/api/sd", "/api/library-folder", "/api/guide-channels")
+              "/api/sd", "/api/library-folder", "/api/guide-channels",
+              "/ws/settings")
 
 
 def _out_never(path):
@@ -376,6 +378,7 @@ async def shutdown():
     recart.stop()
     adskip.shutdown()
     advision.shutdown()
+    aiterm.shutdown()
     thumbs.shutdown()
     plexrec.shutdown()
 
@@ -529,6 +532,6 @@ def healthz():
     })
 
 
-for r in (demo, account, art, data, guide, notices, record, report, pass_routes, settings, tv, tv_settings,
+for r in (demo, account, aiterm, art, data, guide, notices, record, report, pass_routes, settings, tv, tv_settings,
           update_routes):
     app.include_router(r.router)

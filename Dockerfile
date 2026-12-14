@@ -31,8 +31,11 @@ ENV PYTHONUNBUFFERED=1 \
 # ffmpeg makes the viewing copy of a recording CouchElephant makes itself. The
 # two VA drivers let it use an Intel or AMD GPU when /dev/dri is passed in, and
 # do nothing when it is not. An install that never records never runs any of it.
+# curl, ca-certificates, bash, nodejs, and npm let power users install and sign
+# into optional AI CLIs inside persistent /data/ai without bundling them.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg libchromaprint-tools mesa-va-drivers libargtable2-0 \
+      curl ca-certificates bash nodejs npm \
  # The Intel driver exists for amd64 only. Asking for it on arm64 fails the build.
  && if [ "$(dpkg --print-architecture)" = "amd64" ]; then \
       apt-get install -y --no-install-recommends intel-media-va-driver; fi \
@@ -51,8 +54,7 @@ VOLUME ["/data"]
 # /recordings and /library are optional. Mount them to turn the recorder on.
 EXPOSE 8710
 
-# Python asks, rather than curl: the slim image ships neither curl nor wget,
-# and adding one to answer a health check is a package to keep patched.
+# Python asks directly, keeping the check uniform across container builds.
 HEALTHCHECK --interval=60s --timeout=5s --start-period=20s --retries=3 \
   CMD python3 -c "import os,urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('COUCHELEPHANT_PORT', '8710'), timeout=4).status == 200 else 1)"
 

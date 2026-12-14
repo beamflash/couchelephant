@@ -66,6 +66,18 @@ Apache License 2.0: https://github.com/video-dev/hls.js/blob/master/LICENSE
 
 ---
 
+## xterm.js (`@xterm/xterm` and `@xterm/addon-fit`)
+
+`app/static/js/vendor/xterm.min.js` (`@xterm/xterm` 6.0.0),
+`app/static/js/vendor/xterm-addon-fit.min.js` (`@xterm/addon-fit` 0.11.0), and
+`app/static/css/xterm.css` are the official UMD/CSS distribution files,
+unmodified. They provide the admin-only browser terminal in Settings.
+Copyright (c) 2017-2019, The xterm.js authors; Copyright (c) 2014-2016,
+SourceLair Private Company; Copyright (c) 2012-2013, Christopher Jeffrey.
+Licensed under the MIT License: https://github.com/xtermjs/xterm.js/blob/master/LICENSE
+
+---
+
 ## Comskip
 
 The container image carries `comskip`, built unmodified from

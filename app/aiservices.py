@@ -266,6 +266,11 @@ def _find_cli_binary(provider_id: str, cli_path: str = "", env: dict[str, str] |
     return shutil.which(bin_name, path=search_path) or ""
 
 
+def find_cli_binary(provider_id: str, cli_path: str = "", env: dict[str, str] | None = None) -> str:
+    """Locate a configured or PATH-installed CLI binary for an AI CLI provider."""
+    return _find_cli_binary(provider_id, cli_path, env)
+
+
 def _parse_extra(raw: str | None) -> dict[str, Any]:
     data = db.unjs(raw, default={})
     return data if isinstance(data, dict) else {}
