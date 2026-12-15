@@ -56,6 +56,10 @@ Community and support: [CouchElephant Discord](https://discord.gg/BYN5ymSXc7).
   side by side in one guide. A game on two channels is booked once.
 - **Watch live and play recordings** in the browser, from the start, while
   they still record. Skip ads in a finished recording.
+- **Local and opt-in anonymous ad recon.** Learns non-invertible audio
+  fingerprints from verified commercial breaks on your standalone or
+  Plex-optional server to sharpen standard ad skipping, save AI tokens, and
+  optionally share zero-PII signatures (off by default).
 - **Optional AI-assisted commercial detection (Beta).** Off by default behind
   the advanced toggle in Settings. Connect an API service (Anthropic, OpenAI,
   Google Gemini, or OpenAI-compatible / Ollama) or a local CLI tool to snap ad

@@ -1710,6 +1710,112 @@ window.wireSettings = function (root) {
     }
   }
 
+  // ---- Ad recon ------------------------------------------------------
+  var adreconBox = root.querySelector('#adreconbox');
+  if (adreconBox) {
+    var arEnabled = root.querySelector('#adrecon-enabled');
+    var arShare = root.querySelector('#adrecon-share');
+    var arStats = root.querySelector('#adrecon-stats');
+    var arSave = root.querySelector('#adrecon-save');
+    var arSync = root.querySelector('#adrecon-sync');
+    var arClear = root.querySelector('#adrecon-clear');
+    var arMsg = root.querySelector('#adrecon-msg');
+    var arButtons = [arSave, arSync, arClear].filter(Boolean);
+
+    function arPaintStats(st) {
+      if (!arStats) return;
+      var s = st || {};
+      arStats.textContent = (s.ad_signatures || 0) + ' ad signatures, ' +
+        (s.feedback || 0) + ' verified skips, ' +
+        (s.outbox || 0) + ' queued to share';
+    }
+    function arSetMsg(text, kind) {
+      if (!arMsg) return;
+      arMsg.className = 'tiny aisvc-msg' + (kind ? ' ' + kind : '');
+      arMsg.textContent = text || '';
+    }
+    function arSetBusy(busy) {
+      arButtons.forEach(function (b) { b.disabled = !!busy; });
+    }
+
+    fetch('/api/adrecon/status').then(CE.readJson).then(function (d) {
+      if (!d || !d.ok || !root.querySelector('#adreconbox')) return;
+      if (arEnabled) arEnabled.checked = !!d.adrecon_enabled;
+      if (arShare) arShare.checked = !!d.adrecon_share;
+      arPaintStats(d.stats);
+    }).catch(function () {
+      if (arStats) arStats.textContent = 'Recon status unavailable.';
+    });
+
+    if (arSave) {
+      arSave.addEventListener('click', function () {
+        arSetBusy(true);
+        arSetMsg('Saving...', '');
+        fetch('/settings/adrecon', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            adrecon_enabled: arEnabled && arEnabled.checked ? '1' : '0',
+            adrecon_share: arShare && arShare.checked ? '1' : '0'
+          })
+        }).then(CE.readJson).then(function (d) {
+          arSetBusy(false);
+          if (!d || !d.ok) {
+            arSetMsg((d && d.error) || 'Could not save.', 'bad');
+            return;
+          }
+          arPaintStats(d.stats);
+          arSetMsg('Saved.', 'ok');
+        }).catch(function () {
+          arSetBusy(false);
+          arSetMsg('Could not save.', 'bad');
+        });
+      });
+    }
+
+    if (arSync) {
+      arSync.addEventListener('click', function () {
+        arSetBusy(true);
+        arSetMsg('Syncing...', '');
+        fetch('/settings/adrecon/sync', {method: 'POST'})
+          .then(CE.readJson).then(function (d) {
+            arSetBusy(false);
+            if (!d) { arSetMsg('Sync failed.', 'bad'); return; }
+            if (d.stats) arPaintStats(d.stats);
+            if (d.ok) {
+              arSetMsg('Synced (pulled ' + (d.pulled || 0) +
+                ', pushed ' + (d.pushed || 0) + ').', 'ok');
+            } else {
+              arSetMsg(d.note || d.error || 'Sync failed.', 'bad');
+            }
+          }).catch(function () {
+            arSetBusy(false);
+            arSetMsg('Sync failed.', 'bad');
+          });
+      });
+    }
+
+    if (arClear) {
+      arClear.addEventListener('click', function () {
+        arSetBusy(true);
+        arSetMsg('Clearing...', '');
+        fetch('/settings/adrecon/clear', {method: 'POST'})
+          .then(CE.readJson).then(function (d) {
+            arSetBusy(false);
+            if (!d || !d.ok) {
+              arSetMsg((d && d.error) || 'Could not clear.', 'bad');
+              return;
+            }
+            arPaintStats(d.stats);
+            arSetMsg('Cleared ' + (d.cleared || 0) + ' local signatures.', 'ok');
+          }).catch(function () {
+            arSetBusy(false);
+            arSetMsg('Could not clear.', 'bad');
+          });
+      });
+    }
+  }
+
   if (window.wirePlexSignin) window.wirePlexSignin(root);
   if (window.wireAISettings) window.wireAISettings(root, {show: show});
   applyAdvanced(advOn());

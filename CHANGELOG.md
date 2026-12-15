@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.85 - 2026-12-14
+
+### Added
+
+- **Local and opt-in anonymous ad recon.** Silently grades commercial break
+  accuracy from normal playback skips and rewinds with zero prompts, extracts
+  non-invertible Chromaprint audio signatures to improve standard `comskip`
+  ad detection and skip redundant AI edge-snap calls on known commercials, and
+  adds a visible **Ad recon** card in **Settings > Recording** with an
+  unchecked-by-default anonymous sharing toggle plus a reference Cloudflare
+  Worker + R2 hub template (`deploy/recon-worker/`).
+
 ## 1.5.84 - 2026-12-14
 
 ### Added

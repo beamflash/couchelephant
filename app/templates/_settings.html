@@ -745,6 +745,34 @@
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
 
+        <div class="setblock" id="adreconbox"
+             data-find="ad recon commercial detection fingerprint share anonymous">
+          <h3>Ad recon</h3>
+          <div class="field">
+            <label class="row">
+              <input type="checkbox" id="adrecon-enabled"
+                     {{ 'checked' if settings.adrecon_enabled != '0' }}>
+              <span>Use ad recon to improve standard ad detection</span>
+            </label>
+            <span class="help">Matches verified commercial audio fingerprints locally to catch missed breaks and reduce false skips without requiring AI. Also skips redundant AI calls on already-known commercials.</span>
+          </div>
+          <div class="field">
+            <label class="row">
+              <input type="checkbox" id="adrecon-share"
+                     {{ 'checked' if settings.adrecon_share == '1' }}>
+              <span>Share anonymous ad recon with other CouchElephant users</span>
+            </label>
+            <span class="help">Off by default. Shares only non-invertible audio fingerprints of verified ad breaks and anonymous skip-accuracy votes to help yourself and other users save on AI usage and improve standard ad detection. No personal information, filenames, show titles, viewing history, IP addresses, or video frames are ever shared.</span>
+          </div>
+          <div class="tiny dim" id="adrecon-stats" style="margin:8px 0 12px">Loading recon status...</div>
+          <div class="row">
+            <button type="button" class="primary" id="adrecon-save">Save</button>
+            <button type="button" id="adrecon-sync">Sync now</button>
+            <button type="button" id="adrecon-clear">Clear local recon</button>
+            <span class="tiny aisvc-msg" id="adrecon-msg"></span>
+          </div>
+        </div>
+
         <div class="setblock" id="aiadsbox" data-advanced="1"
              data-find="ai commercial ad detection vision backfill live token"
              {{ 'hidden' if settings.show_advanced_settings != '1' }}>

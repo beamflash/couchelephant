@@ -55,6 +55,7 @@ from .routes import (
     tv,
     tv_settings,
 )
+from .routes import adrecon as adrecon_routes
 from .routes import passes as pass_routes
 from .routes import update as update_routes
 from .routes._shared import ASSET_V, BASE, VERSION, current_user, setup_done  # noqa: F401
@@ -95,7 +96,7 @@ _OPEN_PREFIX = ("/static/",)
 # What a signed-in non-administrator may not change: the Plex connection,
 # accounts, artwork, and anything that copies or replaces the database. They
 # keep the guide, the schedule and the passes, which is what the app is for.
-_ADMIN_PREFIX = ("/settings", "/api/ai", "/api/recordings", "/api/backups", "/api/backingstore", "/api/import",
+_ADMIN_PREFIX = ("/settings", "/api/ai", "/api/adrecon", "/api/recordings", "/api/backups", "/api/backingstore", "/api/import",
                  "/api/export", "/api/tv/devices", "/api/update/apply",
                  "/api/connect.svg", "/api/away", "/api/tv/tuners")
 
@@ -201,7 +202,7 @@ async def _auth_gate(request: Request, call_next):
     user = current_user(request)
     if user:
         if _admin_only(path, request.method) and user.get("role") != "admin":
-            if path.startswith("/api/") or path.startswith("/settings/ai-"):
+            if path.startswith(("/api/", "/settings/ai-", "/settings/adrecon")):
                 return JSONResponse({"ok": False, "error": "administrators only"},
                                     status_code=403)
             return HTMLResponse("Administrators only.", status_code=403)
@@ -209,7 +210,7 @@ async def _auth_gate(request: Request, call_next):
     # A fresh switch to local sign-in has no accounts yet, so send the first
     # visitor to create one rather than to a login they cannot pass.
     where = "/setup" if auth.needs_setup() else "/login"
-    if path.startswith("/api/") or path.startswith("/partial/") or path.startswith("/settings/ai-"):
+    if path.startswith(("/api/", "/partial/", "/settings/ai-", "/settings/adrecon")):
         return JSONResponse({"ok": False, "error": "sign in required"}, status_code=401)
     return RedirectResponse(where, status_code=303)
 
@@ -241,7 +242,7 @@ _OUT_NEVER = ("/setup", "/welcome", "/settings", "/partial/settings", "/api/away
               "/api/update/apply", "/api/tv/devices", "/api/connect.svg",
               "/api/recorder/library-suggest", "/api/playlists", "/api/guide-sources",
               "/api/sd", "/api/library-folder", "/api/guide-channels",
-              "/api/ai", "/api/recordings", "/ws/settings")
+              "/api/ai", "/api/adrecon", "/api/recordings", "/ws/settings")
 
 
 def _out_never(path):
@@ -539,6 +540,6 @@ def healthz():
     })
 
 
-for r in (demo, account, ai, aiterm, art, data, guide, notices, record, report, pass_routes, settings, tv, tv_settings,
+for r in (demo, account, adrecon_routes, ai, aiterm, art, data, guide, notices, record, report, pass_routes, settings, tv, tv_settings,
           update_routes):
     app.include_router(r.router)

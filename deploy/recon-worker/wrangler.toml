@@ -1,0 +1,13 @@
+name = "couchelephant-recon"
+main = "worker.js"
+compatibility_date = "2025-12-01"
+
+# Bind your R2 bucket for storing the compressed signature bundle.
+[[r2_buckets]]
+binding = "RECON_BUCKET"
+bucket_name = "couchelephant-recon"
+
+# Attach to your custom domain or route in Cloudflare:
+# routes = [
+#   { pattern = "recon.couchelephant.app/*", custom_domain = true }
+# ]
