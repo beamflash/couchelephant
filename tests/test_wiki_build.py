@@ -413,8 +413,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def _plexrec_setting_labels() -> list[str]:
     html = (ROOT / "app" / "templates" / "_settings.html").read_text(encoding="utf-8")
-    m = re.search(r'<section[^>]*data-tab="plex-recordings"[^>]*>(.*?)</section>', html, re.S)
-    assert m, "plex-recordings section missing from _settings.html"
+    m = re.search(r'<div class="setblock" id="plexrecbox">(.*?)</form>', html, re.S)
+    assert m, "Plex DVR recordings block missing from _settings.html"
     return re.findall(r'(?:<span>|<label for="[^"]+">)([^<]+)</(?:span|label)>', m.group(1))
 
 

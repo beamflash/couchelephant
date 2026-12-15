@@ -9,8 +9,8 @@ def test_the_block_shows_only_in_mode_1(client, monkeypatch):
     assert plexrec.mode() == 1
     for path in ("/settings", "/partial/settings"):
         html = client.get(path).text
-        assert 'data-tab="plex-recordings"' in html
-        assert 'data-tab-label="Plex recordings"' in html
+        assert 'id="plexrecbox"' in html
+        assert '<h3>Plex DVR recordings</h3>' in html
         for key in ("plexrec_list", "plexrec_delete_in_plex", "plexrec_scan_finished"):
             assert key in html
 
@@ -100,5 +100,5 @@ def test_why_off_is_shown_without_a_recordings_folder(client, monkeypatch):
     assert plexrec.mode() == 1
     for path in ("/settings", "/partial/settings"):
         html = client.get(path).text
-        assert 'data-tab="plex-recordings"' in html
+        assert 'id="plexrecbox"' in html
         assert why in html
