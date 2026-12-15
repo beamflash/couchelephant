@@ -38,7 +38,7 @@ readable by whoever inherits it.
 | `app/recart.py` | The picture a recording keeps, so it stays after the show has aired |
 | `app/ondemand.py`, `app/tsstart.py` | The viewing copy: segments made when a player asks, and where a stream can start |
 | `app/expectations.py`, `app/sources/` | Looking past the end of the guide, see below |
-| `app/exposure.py`, `app/tls.py`, `app/acme_tls.py`, `app/oneport.py`, `app/ratelimit.py` | Use away from home: who is at home, the server's certificate, a Let's Encrypt certificate, one port for HTTP and HTTPS, sign-in limits |
+| `app/exposure.py`, `app/tls.py`, `app/acme_tls.py`, `app/oneport.py`, `app/ratelimit.py` | Allow access from outside your home network: who is at home, the server's certificate, a Let's Encrypt certificate, one port for HTTP and HTTPS, sign-in limits |
 | `app/announce.py` | Telling the home network the server is here (Bonjour), so the apps find it |
 | `app/plextv.py` | plex.tv: the PIN sign-in and the account's server list |
 | `app/updates.py`, `app/tray.py`, `app/menubar.py` | Noticing a new release, and the Windows tray and macOS menu bar icons |

@@ -108,11 +108,11 @@ def test_plex_recordings_settings(page, plex_recording):
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="recording"]')
-    tab = page.locator('#settabs .tab[data-tab="plex-recordings"]')
-    assert tab.inner_text().strip() == "Plex recordings"
+    tab = page.locator('#settabs .tab[data-tab="plex"]')
+    assert tab.inner_text().strip() == "Plex"
     tab.click()
 
-    sec = page.locator('section[data-tab="plex-recordings"]')
+    sec = page.locator('#plexrecbox')
     assert sec.is_visible()
     labels = [t.strip() for t in sec.locator("label.row span").all_text_contents()]
     assert labels == [
@@ -148,7 +148,7 @@ def test_plex_recordings_settings(page, plex_recording):
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="recording"]')
-    page.click('#settabs .tab[data-tab="plex-recordings"]')
+    page.click('#settabs .tab[data-tab="plex"]')
     assert not copy_box.is_checked()
     assert max_input.input_value() == "4"
     assert idle_input.input_value() == "20"
@@ -185,7 +185,7 @@ def test_plex_recordings_settings(page, plex_recording):
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="recording"]')
-    page.click('#settabs .tab[data-tab="plex-recordings"]')
+    page.click('#settabs .tab[data-tab="plex"]')
     sec.locator('input[name="plexrec_list"][type="checkbox"]').check()
     with page.expect_response(lambda r: r.url.endswith("/settings/plex-recordings")
                               and r.request.method == "POST"):

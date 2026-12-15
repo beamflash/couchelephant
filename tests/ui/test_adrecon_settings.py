@@ -38,30 +38,35 @@ def _seed_sig_and_feedback() -> None:
 
 
 def _open_recording_tab(page) -> None:
+    """Commercial fingerprints sit on Recording, Commercials, behind Show
+    advanced settings."""
+    if not page.is_checked("#showadvsettings"):
+        page.check("#showadvsettings")
     page.click('#setnav .nav-item[data-sec="recording"]')
-    rec_tab = page.locator('#settabs .tab[data-tab="recorder"]')
-    if rec_tab.count() > 0:
-        rec_tab.click()
+    page.click('#settabs .tab[data-tab="commercials"]')
 
 
 def test_adrecon_card_visible_without_advanced_and_share_opt_in_persists(page):
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
 
+    # A power-user option: hidden until Show advanced settings is on.
     assert not page.is_checked("#showadvsettings")
+    page.click('#setnav .nav-item[data-sec="recording"]')
+    page.click('#settabs .tab[data-tab="commercials"]')
+    assert not page.locator("#adreconbox").is_visible()
     _open_recording_tab(page)
 
     box = page.locator("#adreconbox")
     assert box.is_visible()
-    assert not page.locator("#aiadsbox").is_visible()
 
     assert page.is_checked("#adrecon-enabled")
     assert not page.is_checked("#adrecon-share")
-    assert "No personal information" in box.inner_text()
+    assert "nothing about you" in box.inner_text()
     page.wait_for_function(
-        "() => document.getElementById('adrecon-stats')?.textContent.includes('0 ad signatures')"
+        "() => document.getElementById('adrecon-stats')?.textContent.includes('0 commercials known')"
     )
-    assert "0 ad signatures, 0 verified skips, 0 queued to share" in page.locator("#adrecon-stats").inner_text()
+    assert "0 commercials known, 0 skips checked, 0 waiting to share" in page.locator("#adrecon-stats").inner_text()
 
     # Check share, save, reload, and verify persistence.
     page.check("#adrecon-share")
@@ -112,7 +117,7 @@ def test_adrecon_sync_clear_and_gear_overlay_with_csp(browser, base_url, synced,
         page.locator("#adreconbox").wait_for(state="visible", timeout=5000)
         page.locator("#adrecon-stats").wait_for(state="visible", timeout=5000)
         page.wait_for_timeout(300)
-        assert "1 ad signatures, 1 verified skips, 1 queued to share" in page.locator("#adrecon-stats").inner_text()
+        assert "1 commercials known, 1 skips checked, 1 waiting to share" in page.locator("#adrecon-stats").inner_text()
 
         # Sync now against closed port degrades cleanly with inline status.
         with page.expect_response(lambda r: r.url.endswith("/settings/adrecon/sync") and r.request.method == "POST"):
@@ -124,7 +129,7 @@ def test_adrecon_sync_clear_and_gear_overlay_with_csp(browser, base_url, synced,
         with page.expect_response(lambda r: r.url.endswith("/settings/adrecon/clear") and r.request.method == "POST"):
             page.click("#adrecon-clear")
         page.locator("#adrecon-msg.ok").wait_for(state="visible", timeout=5000)
-        assert "0 ad signatures, 0 verified skips, 0 queued to share" in page.locator("#adrecon-stats").inner_text()
+        assert "0 commercials known, 0 skips checked, 0 waiting to share" in page.locator("#adrecon-stats").inner_text()
 
         page.click("#setclose")
         assert page.csp_violations == []

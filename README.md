@@ -56,7 +56,7 @@ Community and support: [CouchElephant Discord](https://discord.gg/BYN5ymSXc7).
   side by side in one guide. A game on two channels is booked once.
 - **Watch live and play recordings** in the browser, from the start, while
   they still record. Skip ads in a finished recording.
-- **Local and opt-in anonymous ad recon.** Learns non-invertible audio
+- **Local and opt-in anonymous commercial fingerprints.** Learns non-invertible audio
   fingerprints from verified commercial breaks on your standalone or
   Plex-optional server to sharpen standard ad skipping, save AI tokens, and
   optionally share zero-PII signatures (off by default).
@@ -72,10 +72,10 @@ Community and support: [CouchElephant Discord](https://discord.gg/BYN5ymSXc7).
   both ways without ever writing to Plex's folders.
 - **Keep or tidy recordings** with keep rules per pass: all, the newest N, or
   some days after you watch them.
-- **Keep your decisions somewhere else.** Export them to a file, snapshot them
+- **Keep your decisions somewhere else.** Export them to a file, back them up
   on a schedule, or keep a live two-way copy in PostgreSQL, MySQL or another
   SQLite file.
-- **Say it somewhere you will actually see it.** Alerts go out to Discord,
+- **Say it somewhere you will actually see it.** Notifications go out to Discord,
   Telegram, Notifiarr or a relay on your own network, and you choose which
   events reach which channel.
 
@@ -215,7 +215,7 @@ the condition clears, and cannot be dismissed.
 A notice on a page nobody has open is a notice nobody reads. So the same checks
 send.
 
-Add as many destinations as you like. Each one is named, and each carries its
+Add as many notifications as you like. Each one is named, and each carries its
 own list of events, so faults can go to one channel and recordings to another.
 
 - **Discord needs no bot.** A webhook URL from your own channel settings is the
@@ -240,7 +240,7 @@ own list of events, so faults can go to one channel and recordings to another.
 
 A fault reports its whole life: once when it opens, a reminder on the interval
 you pick while it stays open, and once when it clears. A one-off event, like a
-pass booking something, is said exactly once. A channel added today is not sent
+pass booking something, is said exactly once. A notification added today is not sent
 a backlog of what is already open.
 
 ![Notifications](docs/images/settings-notifications.png)
@@ -250,25 +250,25 @@ a backlog of what is already open.
 Sections down the left, sub-tabs inside each, and a search that reads all of
 them.
 
-A **Sources** tab holds your guide sources and playlists, and looks past the
-end of the guide.
+A **Channel sources** section holds your guide data and IPTV playlists. Its
+**Program info** tab looks past the end of the guide.
 TVmaze covers announced series and needs no key and no account, so that works
 out of the box. Two optional free keys widen it: TheSportsDB for a team's
 published season, and TMDB for films. Neither is required, and you are only
 told about one if it would add something to what you already follow.
 
-| Plex | Accounts | Channel artwork |
+| Plex | Remote access | Channels |
 | --- | --- | --- |
 | ![Settings, Plex](docs/images/settings-plex.png) | ![Settings, accounts](docs/images/settings-accounts.png) | ![Settings, artwork](docs/images/settings-artwork.png) |
 
 ### Getting your decisions out, and back
 
-Export them to a file, snapshot them on a schedule, or keep a live two-way copy
+Export them to a file, back them up on a schedule, or keep a live two-way copy
 in another database.
 
-| Export and import | Backing store |
+| Export and import | Database copy |
 | --- | --- |
-| ![Export and import](docs/images/settings-data.png) | ![Backing store](docs/images/settings-backingstore.png) |
+| ![Export and import](docs/images/settings-data.png) | ![Database copy](docs/images/settings-backingstore.png) |
 
 ### First run
 
@@ -281,8 +281,8 @@ leave for later.
 
 ### CouchElephant DVR settings
 
-Settings, Recording, CouchElephant DVR says whether the recorder can run,
-which tuners it found, and, in a Plex house, who makes new recordings.
+Settings, Recording, Recording says whether the recorder can run and, in a
+Plex house, which DVR is the default for new recordings (**Default DVR**).
 
 ![CouchElephant DVR settings](docs/images/settings-recorder.png)
 
@@ -341,12 +341,12 @@ too (see [docs/INSTALL.md](docs/INSTALL.md)).
 
 **In a Plex house, preview mode is on for a new install.** Rules work out
 which airing they would choose and show it, but nothing is written to your
-Plex DVR. Turn it off under **Settings, Recording** once the choices look
+Plex DVR. Turn it off under **Settings, Recording, Plex** once the choices look
 right. With no Plex there is nothing to preview against, so it is off.
 
 **Nobody is asked to sign in** on a new install, which suits a box on your own
 network. Turn on local accounts or Cloudflare Access under **Settings,
-Accounts** before this is reachable from anywhere else.
+Devices and remote access, Remote access** before this is reachable from anywhere else.
 
 Full instructions are in [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -357,7 +357,7 @@ Full instructions are in [docs/INSTALL.md](docs/INSTALL.md).
 ```
 
 More than 2,600 checks: the airing choice, the pin, the smart filter compiler, the
-three-way merge behind the backing store, the Plex client and the three alert
+three-way merge behind the database copy, the Plex client and the three notification
 services against fake servers that reproduce the real ones' quirks, every
 endpoint, and a browser suite that drives the guide, the record panel, the
 recordings page, the smart filter builder, backup and restore, settings, the
@@ -379,7 +379,7 @@ and they can be remade whenever the interface changes.
 | [Architecture](docs/ARCHITECTURE.md) | Modules, the database, the sync loop |
 | [HTTP API](docs/API.md) | Every endpoint |
 | [Accounts](docs/AUTH.md) | Off, local, or Cloudflare Access |
-| [Your data](docs/DATA.md) | Export and import, snapshots, and a two-way backing store |
+| [Your data](docs/DATA.md) | Export and import, scheduled backups, and a two-way database copy |
 | [Developing](docs/DEVELOPING.md) | Running it locally, the test suite, the deploy script |
 | [Releasing](docs/RELEASING.md) | Tagging a version, the published image, Unraid Community Applications |
 | [Plex API notes](docs/PLEX-NOTES.md) | For Plex houses: what Plex really returns, and the traps in it |

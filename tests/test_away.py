@@ -228,7 +228,7 @@ def test_sign_in_cannot_be_weakened_while_away_is_on():
     _away()
     c = _signed_in(at(HOME), uid)
     r = c.post("/settings/auth", data={"auth_mode": "none"})
-    assert "Turn off Use away from home first" in urllib.parse.unquote(r.headers["location"])
+    assert "Turn off Allow access from outside your home network first" in urllib.parse.unquote(r.headers["location"])
     assert auth.mode() == "local" and exposure.away_on()
     # A user with no password is the same hole.
     auth._con().execute("INSERT INTO users (username, pw_hash, pw_salt, role, created_at) "
@@ -236,7 +236,7 @@ def test_sign_in_cannot_be_weakened_while_away_is_on():
     auth._con().commit()
     db.set_setting("auth_mode", "cloudflare")
     r = c.post("/settings/auth", data={"auth_mode": "local"})
-    assert "Turn off Use away from home first" in urllib.parse.unquote(r.headers["location"])
+    assert "Turn off Allow access from outside your home network first" in urllib.parse.unquote(r.headers["location"])
     assert auth.mode() == "cloudflare"
     # And the last account cannot be removed.
     db.set_setting("auth_mode", "local")

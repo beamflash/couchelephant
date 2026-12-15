@@ -149,4 +149,5 @@ def test_the_behavior_tab_keeps_its_key_and_says_behavior():
     """The key is stable (a saved link or a script may name it); the label
     is what people read."""
     html = (ROOT / "app/templates/_settings.html").read_text(encoding="utf-8")
-    assert 'data-tab="behaviour" data-tab-label="Behavior"' in html
+    assert 'data-tab="plex" data-tab-label="Plex"' in html
+    assert "Behaviour" not in html

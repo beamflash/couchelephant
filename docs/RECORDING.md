@@ -218,7 +218,7 @@ carries one choice:
 
 The choice only appears in a Plex house, and only where the recorder can run,
 which means a recordings folder (`/recordings` in Docker) exists. See [Install](INSTALL.md#couchelephant-dvr).
-**Settings, Recording, Who records** picks what a new recording starts
+**Settings, Recording, Recording**, **Default DVR**, picks what a new recording starts
 with. Left alone, that is CouchElephant wherever CouchElephant DVR is on.
 A pass that names CouchElephant is always CouchElephant's rule, because Plex
 cannot hold it. Changing the choice on a pass moves what it has already booked
@@ -300,7 +300,7 @@ What it does not do:
 
 A house set up with **No Plex** can still hand its finished recordings to a
 Plex server, without Plex becoming anything else. In **Settings, Recording,
-Who records**, tick **Also send recordings to Plex** (it is off until
+Recording**, tick **Also send recordings to Plex** at the bottom of the tab (it is off until
 you do). Sign in with Plex, or type the server's address and token and press
 **Connect**. The server only has to answer and have a TV or movie library; it
 needs no DVR. Then pick the folder and the Plex library for TV and sports and
@@ -331,7 +331,7 @@ To make Plex your guide and recorder instead, turn this off first, then use
 
 ### When Plex makes the recording (Mode 1)
 
-If Plex is connected and **Who makes a new recording** is **Plex** (and a
+If Plex is connected and **Default DVR** is **Plex DVR** (and a
 recordings folder exists), CouchElephant lists and plays Plex's DVR
 recordings alongside its own while keeping Plex's library and `.grab` folders
 strictly read-only.
@@ -391,12 +391,12 @@ where it is now, so it is live at once. If the first is closed while a
 second size still plays, its capture is kept for the follower (its own copy
 stops) and ends with the last follower; a recording that needs the tuner ends
 them all. Live TV with no free tuner is refused at once, with the reason,
-instead of waiting. **Most live channels at once** (Settings, Recording,
-Who records; 0 for no limit) caps how many live copies the server
+instead of waiting. **Maximum live streams at once** (Settings, Live TV;
+0 for no limit) caps how many live copies the server
 makes; a channel joined on a second screen does not count.
 
 Padding comes from Plex's own start and end settings when the recording or
-pass carries them, and from the two padding settings under **Who records**
+pass carries them, and from the two padding settings under **Start early and end late** (Settings, Recording, Recording)
 when it does not.
 
 **A game that runs long keeps recording.** Padding is a guess; a scoreboard
@@ -409,7 +409,7 @@ before the guide's end, the scoreboard is asked every two minutes:
 - Final: it stops five minutes later, or when the padding ends, whichever is
   later. A recording is never made shorter than its padding.
 - Never more than 180 minutes past the guide's end. **Games that run long**
-  under **Who records** turns it off or changes that limit.
+  (Settings, Recording, Recording) turns it off or changes that limit.
 - A game the scoreboard does not list, or a scoreboard that does not answer,
   leaves the padding as it was.
 - Another recording that needs a tuner wins. If one is due, CouchElephant's
@@ -425,7 +425,7 @@ be moved while it runs, so this is for CouchElephant DVR only.
 iPhone) show a **Skip ad** button during an ad break. comskip finds the breaks
 while the recording is made and again from the whole file once it ends.
 Nothing is skipped unless you press it. Both are settings under
-**Who records**, on by default. The file Plex receives is never changed.
+**Settings, Recording, Commercials** (**Skip ad button**: **In finished recordings** and **In live TV and recordings still in progress**), on by default. The file Plex receives is never changed.
 
 ## Keeping and tidying
 

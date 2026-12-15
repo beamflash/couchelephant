@@ -86,6 +86,7 @@ def _settings_ctx(tested: str, autherror: str, notified: str) -> dict:
         faults=notify.faults_for(plex_set_up(), guides.plex_connected()),
         activity=notify.ACTIVITY, cf_ready=cf_access.available(),
         plexrec_mode=plexrec.mode(), plexrec_why_off=recorder.why_unavailable(),
+        data_dir=str(paths.data_dir()), rec_root=recorder.rec_root(), port=paths.port(),
     )
 
 
@@ -246,23 +247,26 @@ def settings_plex_recordings(
 
 @router.post("/settings/recorder")
 def settings_recorder(tuner_url: str = Form(""), recorder_default: str | None = Form(None),
-                      recorder_encoder: str = Form("auto"),
-                      recorder_lead_minutes: str = Form("1"),
-                      recorder_trail_minutes: str = Form("3"),
+                      recorder_encoder: str | None = Form(None),
+                      recorder_lead_minutes: str | None = Form(None),
+                      recorder_trail_minutes: str | None = Form(None),
                       recorder_shows_folder: str | None = Form(None),
                       recorder_shows_section: str | None = Form(None),
                       recorder_movies_folder: str | None = Form(None),
                       recorder_movies_section: str | None = Form(None),
                       recorder_keep_days: str | None = Form(None),
-                      live_pause_minutes: str = Form("30"),
+                      live_pause_minutes: str | None = Form(None),
                       live_start_early: str | None = Form(None),
                       live_start_max_wait: str | None = Form(None),
                       live_copies_max: str | None = Form(None),
-                      adskip_live: str = Form("0"), adskip_final: str = Form("0"),
-                      sports_overtime: str = Form("0"),
-                      overtime_cap_minutes: str = Form("180"),
+                      adskip_live: str | None = Form(None), adskip_final: str | None = Form(None),
+                      sports_overtime: str | None = Form(None),
+                      overtime_cap_minutes: str | None = Form(None),
                       oneoff_keep: str = Form(""), oneoff_keep_days: str = Form("")):
-    """CouchElephant's own recorder: the tuner, the default, the handover."""
+    """CouchElephant's own recorder: the tuner, the default, the handover.
+
+    A field not sent is left as it is, so each Settings tab can save only its
+    own fields through this one route. A checkbox sends a hidden 0 first."""
     # An old app may still send the single address: it becomes a typed box.
     if tuner_url.strip():
         try:
@@ -1119,7 +1123,15 @@ def _channel_out(r) -> dict:
             "iptv": r["made_by"] == "m3u", "clash": bool(r["clash"]),
             "favorite": bool(r["fav"]), "prefer": r["prefer"] or "",
             "guide_channel_id": r["guide_channel_id"], "guide_link_by": r["guide_link_by"],
-            "guide_name": r["gname"], "guide_source": r["sname"]}
+            "guide_name": r["gname"], "guide_source": r["sname"],
+            # The Channels table shows each channel's logo and language too.
+            "network": r["network"] or "",
+            "language_detected": r["language"] or "",
+            "language_override": r["language_override"] or "",
+            "custom_logo": bool(r["custom_logo"] and os.path.exists(r["custom_logo"])),
+            "has_logo": bool((r["custom_logo"] and os.path.exists(r["custom_logo"]))
+                             or (r["logo_path"] and os.path.exists(r["logo_path"]))),
+            "logo_v": r["custom_logo_at"] or r["logo_fetched_at"] or 0}
 
 
 _CHANNEL_SQL = """SELECT c.*, g.name AS gname, s.name AS sname,
@@ -1440,7 +1452,7 @@ def settings_auth(request: Request, auth_mode: str = Form("none"),
             mode == "local" and _away_blocker("local"))):
         return RedirectResponse(
             "/settings?autherror=" + urllib.parse.quote(
-                "Turn off Use away from home first."), status_code=303)
+                "Turn off Allow access from outside your home network first."), status_code=303)
     if mode == "cloudflare":
         ok, detail = cf_access.check(cf_team_domain.strip(), cf_aud.strip())
         if not ok:
@@ -1460,7 +1472,7 @@ def _away_blocker(mode=None):
         return None
     if mode == "none" or auth.user_count() == 0:
         return {"ok": False, "fix": "make_account",
-                "error": "Make an account first. Away from home needs a sign-in."}
+                "error": "Create an account first. Access from outside your home needs a sign-in."}
     bare = [{"id": u["id"], "username": u["username"]}
             for u in auth.list_users() if not u["has_password"]]
     if bare:
@@ -1501,7 +1513,7 @@ def settings_away_domain(domain: str = Form("")):
         return JSONResponse({"ok": False, "error": str(e)})
     if not exposure.away_on():
         return JSONResponse({"ok": False,
-                             "error": "Turn on Use away from home first."})
+                             "error": "Turn on Allow access from outside your home network first."})
     wait = acme_tls.too_soon(name)
     if wait:
         return JSONResponse({"ok": False, "error":
@@ -1645,6 +1657,27 @@ def settings_user_add(username: str = Form(""), password: str = Form(""),
     return JSONResponse({"ok": True, "id": uid, "username": username.strip(), "role": role})
 
 
+@router.post("/settings/users/{uid}")
+def settings_user_edit(request: Request, uid: int, password: str = Form(""),
+                       role: str = Form("")):
+    """An administrator changes a user's password or access."""
+    row = next((u for u in auth.list_users() if u["id"] == uid), None)
+    if not row:
+        return JSONResponse({"ok": False, "error": "That user no longer exists."})
+    try:
+        if role and role != row["role"]:
+            auth.set_role(uid, role)
+        if password:
+            auth.set_password(uid, password)
+            me = current_user(request)
+            keep = request.cookies.get(auth.SESSION_COOKIE) if me and me["id"] == uid else None
+            auth.drop_sessions(uid, keep)
+    except ValueError as e:
+        msg = str(e)
+        return JSONResponse({"ok": False, "error": msg[:1].upper() + msg[1:] + "."})
+    return JSONResponse({"ok": True, "role": role or row["role"]})
+
+
 @router.post("/settings/users/{uid}/delete")
 def settings_user_delete(request: Request, uid: int):
     me = current_user(request)
@@ -1655,7 +1688,7 @@ def settings_user_delete(request: Request, uid: int):
     if exposure.away_on() and auth.mode() == "local" and auth.user_count() <= 1:
         return RedirectResponse(
             "/settings?autherror=" + urllib.parse.quote(
-                "Turn off Use away from home first."), status_code=303)
+                "Turn off Allow access from outside your home network first."), status_code=303)
     auth.delete_user(uid)
     return RedirectResponse("/settings", status_code=303)
 
@@ -2365,3 +2398,16 @@ def settings_app_address(address: str = Form("")):
                              "or 192.168.1.20:8710."})
     db.set_setting("app_address", address)
     return JSONResponse({"ok": True})
+
+
+@router.get("/api/server-log")
+def server_log(lines: int = 300, download: int = 0):
+    """The server's recent log, newest last, for Help and about."""
+    from fastapi.responses import PlainTextResponse
+
+    from .. import logring
+    text = "\n".join(logring.recent(max_lines=max(10, min(lines, 5000)), max_age=7 * 86400))
+    if download:
+        return PlainTextResponse(text + "\n", headers={
+            "Content-Disposition": 'attachment; filename="couchelephant-log.txt"'})
+    return JSONResponse({"ok": True, "text": text})

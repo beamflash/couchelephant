@@ -69,8 +69,8 @@ on the default bridge, type its address in the app. Everything else is configure
 If CouchElephant DVR moves recordings into a Plex library, add two variables, **PUID** and **PGID**, and set
 them to the user and group Plex runs as (on Unraid usually `99` and `100`).
 Plex makes each show's folder as its own user, and CouchElephant can write
-into whatever Plex makes only when it runs as that same user. Settings,
-Recording says which user made your library's folders. If a folder still
+into whatever Plex makes only when it runs as that same user. **Settings,
+Recording, Plex** says which user made your library's folders. If a folder still
 blocks a recording, CouchElephant tells you which one and gives the command to
 run. On Unraid, **Tools, New Permissions** on the share fixes every folder at
 once.
@@ -104,7 +104,7 @@ up.
 | `COUCHELEPHANT_LOGOS` | `/data/logos` | Cached channel artwork |
 | `COUCHELEPHANT_RECORDINGS` | `/recordings` | Where CouchElephant DVR keeps its files. It is off unless this folder exists. **Settings, Recording, Storage** can pick another folder later, and the choice there wins |
 | `COUCHELEPHANT_LIBRARY` | `/library` | Plex houses only: the Plex library folder a finished recording is moved into. With no Plex, finished recordings go to `library/` inside the recordings folder |
-| `COUCHELEPHANT_ADDRESS` | none | The address of this machine on your home network, such as `192.168.1.20`. The QR code under Settings carries it. Set it when the container is on Docker's bridge network, where it cannot see that address itself. **Address the apps use** in **Settings, Devices and remote access, Devices** does the same and wins over this. With **Use away from home** on, the QR code is an `https://` address |
+| `COUCHELEPHANT_ADDRESS` | none | The address of this machine on your home network, such as `192.168.1.20`. The QR code under Settings carries it. Set it when the container is on Docker's bridge network, where it cannot see that address itself. **Address the apps use** in **Settings, Devices and remote access, Devices** does the same and wins over this. With **Allow access from outside your home network** on, the QR code is an `https://` address |
 | `PUID`, `PGID` | none | Docker only. Run CouchElephant as this user and group, so it can write the folders Plex makes in your library. Set them to the user Plex runs as (on Unraid, usually `99` and `100`). Without them the container runs as root, as before. `PGID` defaults to `PUID`. The user keeps the group of every `/dev/dri` device, so hardware encoding still works CouchElephant takes over only `/data` and `/recordings`, never the library |
 | `COUCHELEPHANT_FFMPEG`, `COUCHELEPHANT_FFPROBE`, `COUCHELEPHANT_COMSKIP` | the bundled copy, else `PATH` | Use this program instead |
 | `TZ` | `UTC` | The container's clock |
@@ -138,7 +138,7 @@ docker run -d --name couchelephant --restart unless-stopped \
 
 Host networking lets it find HDHomeRun boxes on your network. Finished
 recordings are filed in `library/` inside the recordings folder, with the
-same folders and names Plex uses. Settings, Recording can point that
+same folders and names Plex uses. **Settings, Recording, Storage** can point that
 somewhere else.
 
 In a Plex house that moves recordings into Plex:
@@ -162,8 +162,8 @@ docker run -d --name couchelephant --restart unless-stopped \
 
 The container must be able to write to both folders.
 
-Then open **Settings, Recording, Who records**. It says whether the recorder
-can run and why not, and shows the tuners it found. In a Plex house it also asks two things for the
+Then open **Settings, Recording, Recording**. It says whether the recorder
+can run and why not. In a Plex house, **Settings, Recording, Plex** asks two things for the
 move into Plex: which folder inside `/library` takes shows and which takes
 films, and which Plex library each belongs to. In a Plex house the tuner
 address is read from Plex. Type one only if that fails.
@@ -182,12 +182,11 @@ not in this repository; they come from Apple's TestFlight for now.
 The first run lists every CouchElephant on your home network by name; pick
 yours. If none shows after a few seconds, or the app was not allowed to look
 for devices on your network, type the address instead. You can also scan the
-QR code under **Settings, Devices and remote access** with an iPhone or iPad
-camera. The server announces itself unless you turn off **Let the apps find
-this server on the home network** in that same place. If the server's address
+QR code under **Settings, Devices and remote access, Devices** with an iPhone or iPad
+camera. The server announces itself unless you turn off **Let apps find this server on your network** in that same place. If the server's address
 changes later, a paired app finds it again by itself. With sign-in on the
 app shows a six-letter code, and you type that code under **Settings,
-Devices and remote access** to let that device in. A phone is listed there too,
+Devices and remote access, Devices** and press **Approve** to let that device in. A phone is listed there too,
 with the same per-device settings as a television.
 
 The **Home** tab in the web app shows the same three lists and plays in a
@@ -199,22 +198,21 @@ Open `http://your-host:8710` and pick **No Plex** on the welcome page.
 
 1. **Tuners.** It lists the HDHomeRun boxes it finds on your network. Add a
    box or an emulator by address if it is not listed.
-2. **Playlists.** Optional. Add an M3U playlist by link or file, with its
+2. **IPTV playlists.** Optional. Add an M3U playlist by link or file, with its
    own user agent, headers and stream limit.
 3. **Guide.** Add an XMLTV file or link. Channels link to the guide by
    `tvg-id`, number or name. You can change any link under **Settings,
-   Channels**. A channel with no guide can still be watched live and recorded
+   Guide, Channels**. A channel with no guide can still be watched live and recorded
    by time.
 
 Everything works from here: the guide, passes, recording, live TV, and
 playing recordings in the browser. Later, add, refresh or remove guide
-sources and playlists under **Settings, Guide, Sources** (the section is
-called **Plex** in a Plex house).
+sources and playlists under **Settings, Channel sources** (guide data and IPTV playlists have their own tabs).
 
 ## Point it at Plex (optional)
 
 Only if you use Plex's DVR. Pick **Plex** on the welcome page. The welcome
-page, and later **Settings, Plex**, has a **Sign in with Plex** button.
+page, and later **Settings, Channel sources, Plex server**, has a **Sign in with Plex** button.
 
 1. Press **Sign in with Plex**. A four-character code shows on the page.
 2. Open [plex.tv/link](https://plex.tv/link), sign in to Plex if it asks, and
@@ -234,7 +232,7 @@ button again for a new one. On a new install this also turns on Preview mode.
 
 If plex.tv cannot be reached, or you would rather not sign in, type the address
 and token. On the welcome page, press the **Enter it yourself** link. In
-**Settings, Plex** the address and token form is already shown.
+**Settings, Channel sources, Plex server** the address and token form is already shown.
 
 **Address.** The address must work from inside the container. `127.0.0.1` only
 works if Plex is running in that same container, which it is not, so use the
@@ -258,13 +256,13 @@ one failed:
 
 ## Timezone
 
-Under **Settings, Plex, Guide**. Every time in the app is shown in this zone.
+Under **Settings, Guide**. Every time in the app is shown in this zone.
 The guide itself is stored as UTC timestamps, so changing this never moves a
 recording.
 
 ## Recording folders
 
-Under **Settings, Recording, Who records**, CouchElephant suggests the TV
+Under **Settings, Recording, Plex**, CouchElephant suggests the TV
 and Movies folders from your Plex libraries, and checks it can write to each.
 Nothing is saved until you press **Use these folders**. A folder that belongs
 to another computer, such as Plex on a NAS, shows why it cannot be used here;
@@ -273,29 +271,30 @@ type a folder this computer can reach instead.
 ## Preview mode
 
 Plex houses only. On for a new install that uses Plex, under **Settings,
-Recording**. With no Plex it is off.
+Recording, Plex** (the **Preview mode** checkbox). With no Plex it is off.
 
 With it on, rules work out which airing they would choose and show it to you,
 but nothing is written to your DVR. It exists so you can watch CouchElephant
 make its choices before you trust it with your server. Turn it off when the
 choices look right.
 
-## Alerts
+## Notifications
 
 Off for a new install. **Settings, Notifications.**
 
-Nothing is sent until you add a destination. Add as many as you like, name each
-one, and tick which events it carries, so faults can go to one channel and
+Nothing is sent until you press **Add a notification**. Add as many as you like, name each
+one, pick its **Type**, and tick which events it carries (**Problems** and **Activity**), so faults can go to one channel and
 recordings to another.
 
-| Where | What you need | How to get it |
+| Type | What you need | How to get it |
 | --- | --- | --- |
-| **Discord** | a webhook URL | Channel settings, Integrations, Webhooks, New Webhook, Copy URL. No bot, no application, no OAuth |
+| **Discord (webhook)** | a webhook URL | Channel settings, Integrations, Webhooks, New Webhook, Copy URL. No bot, no application, no OAuth |
+| **Discord (bot)** | a bot token, and a Discord channel id | For a bot you already run. Turn on Developer Mode in Discord, right-click the channel, Copy Channel ID |
 | **Telegram** | a bot token, and a chat | Ask `@BotFather` for a token. Paste it, save, message your bot once, then press **Find chat** and it reads the id for you |
 | **Notifiarr** | your **global** API key, and a Discord channel id | The key is on your Notifiarr account. Integration-specific keys are rejected by the passthrough. For the channel: turn on Developer Mode in Discord, right-click the channel, Copy Channel ID |
 | **Webhook (JSON)** | the full URL, and optionally a bearer token | For your own script, relay, Home Assistant or n8n. The URL looks like `http://192.168.1.10:8791/notify`. It needs no channel: it is handed the severity and picks the channel itself. One POST per message, with `Authorization: Bearer <token>` only when a token is set. Severity is `ok`, `warn` or `bad`. Any 2xx answer counts as delivered, unless the reply is JSON with `"ok": false` |
 
-All four are outbound only. Nothing listens, nothing polls, and nothing here
+All of them are outbound only. Nothing listens, nothing polls, and nothing here
 ever needs a port forwarded, which matters on a home server with no public
 address.
 
@@ -315,9 +314,9 @@ that cleared, goes to the channel you read later. Nothing has to be configured
 twice, and this end never learns which channels exist.
 
 A fault is announced when it opens, mentioned again on the interval you choose
-while it stays open, and announced once more when it clears. A one-off event,
+(**Repeat a problem alert**) while it stays open, and announced once more when it clears. A one-off event,
 like a pass booking a recording, is said exactly once however many syncs run.
-A destination added today is not sent a backlog of what is already open.
+A notification added today is not sent a backlog of what is already open.
 
 Suggestions are never sent. Only a fault, or something that actually happened,
 is worth interrupting you for.
@@ -325,7 +324,7 @@ is worth interrupting you for.
 ## Use it away from home
 
 Not needed if you reach the box over a VPN or an existing tunnel. Leave
-**Use away from home** off and nothing below applies.
+**Allow access from outside your home network** off and nothing below applies.
 
 To open it to the internet, see [AUTH.md](AUTH.md) first. Then, on your
 router, forward:
@@ -347,7 +346,6 @@ Turn it on before this is reachable from anywhere but your own network.
 
 ## Sync
 
-The guide refreshes on a timer, default 60 minutes, set under **Settings, Plex,
-Guide**. Each sync pulls channels, programs, airings, teams and Plex's own
+The guide refreshes on a timer, default 60 minutes, set under **Settings, Guide** (**Update the guide every**). Each sync pulls channels, programs, airings, teams and Plex's own
 recordings, then re-runs every pass. The sync icon in the header runs one now,
 and its tooltip carries the last result.

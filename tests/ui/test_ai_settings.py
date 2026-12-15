@@ -8,6 +8,12 @@ import time
 from app import aiservices, db
 
 
+def _open_cards(page):
+    """Each service is one line until its Set up or Edit button is pressed."""
+    for b in page.locator("#aisvc-list [data-ai-toggle]").all():
+        if b.get_attribute("aria-expanded") != "true":
+            b.click()
+
 def _seed_finished_recording(uid: str = "ui-ai-rec-1") -> int:
     now = int(time.time())
     with db.tx() as c:
@@ -47,7 +53,7 @@ def test_advanced_checkbox_gates_ai_sections_and_search(page):
 
     # Recording section hides AI-Assisted Ad Detection (Beta) while unchecked
     page.click('#setnav .nav-item[data-sec="recording"]')
-    page.click('#settabs .tab[data-tab="recorder"]')
+    page.click('#settabs .tab[data-tab="commercials"]')
     assert not page.locator("#aiadsbox").is_visible()
 
     # Search does not match inside hidden advanced items
@@ -61,7 +67,7 @@ def test_advanced_checkbox_gates_ai_sections_and_search(page):
     page.wait_for_timeout(200)
     assert ai_nav.is_visible()
     page.click('#setnav .nav-item[data-sec="recording"]')
-    page.click('#settabs .tab[data-tab="recorder"]')
+    page.click('#settabs .tab[data-tab="commercials"]')
     assert page.locator("#aiadsbox").is_visible()
 
     page.reload()
@@ -97,6 +103,7 @@ def test_ai_services_cards_limits_and_terminal_modal(browser, base_url, synced):
         # All 8 service cards render with 0 default token limits
         cards = page.locator("#aisvc-list .aisvc-card")
         assert cards.count() == 8
+        _open_cards(page)
         for pid in aiservices.PROVIDERS:
             card = page.locator(f'#aisvc-list .aisvc-card[data-provider="{pid}"]')
             assert card.is_visible()
@@ -128,7 +135,7 @@ def test_recording_ai_controls_pickers_disclaimer_and_backfill(page, monkeypatch
     page.goto("/settings")
     page.wait_for_selector('#aisvc-list .aisvc-card', state="attached")
     page.click('#setnav .nav-item[data-sec="recording"]')
-    page.click('#settabs .tab[data-tab="recorder"]')
+    page.click('#settabs .tab[data-tab="commercials"]')
 
     # Master toggle OFF by default and body collapsed
     assert not page.is_checked("#aiads-enabled")
@@ -158,7 +165,7 @@ def test_recording_ai_controls_pickers_disclaimer_and_backfill(page, monkeypatch
     page.reload()
     page.wait_for_selector('#aisvc-list .aisvc-card', state="attached")
     page.click('#setnav .nav-item[data-sec="recording"]')
-    page.click('#settabs .tab[data-tab="recorder"]')
+    page.click('#settabs .tab[data-tab="commercials"]')
     page.check("#aiads-enabled")
 
     # Initial backfill prompt appears when skipped recordings exist
@@ -213,6 +220,7 @@ def test_gear_overlay_wires_advanced_and_ai_settings(page):
     page.click('#setnav .nav-item[data-sec="ai"]')
     page.wait_for_selector("#aisvc-list .aisvc-card", timeout=5000)
     assert page.locator("#aisvc-list .aisvc-card").count() == 8
+    _open_cards(page)
     page.click("#setclose")
     assert page.csp_violations == []
 
@@ -225,6 +233,7 @@ def test_terminal_preset_switch_and_escape_keeps_settings_overlay(page):
     page.check("#showadvsettings")
     page.click('#setnav .nav-item[data-sec="ai"]')
     page.wait_for_selector("#aisvc-list .aisvc-card", timeout=5000)
+    _open_cards(page)
 
     page.locator('#aisvc-list .aisvc-card[data-provider="cli_claude"] [data-ai-terminal]').click()
     modal = page.locator("#aiterm-modal")
@@ -256,6 +265,7 @@ def test_failed_card_test_preserves_error_and_escapes_xss(page):
     page.wait_for_selector('#setnav .nav-item[data-sec="ai"]')
     page.click('#setnav .nav-item[data-sec="ai"]')
     page.wait_for_selector('#aisvc-list .aisvc-card[data-provider="openai_compat"]', timeout=5000)
+    _open_cards(page)
 
     # HTML metacharacters are safely escaped into input values, not injected as DOM nodes
     assert page.locator("#aisvc-list img").count() == 0

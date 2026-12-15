@@ -28,7 +28,7 @@ def test_add_a_playlist_pick_a_group_see_the_clash_and_remove_it(page, tmp_path)
         page.goto("/settings")
         page.wait_for_selector("#setnav .nav-item")
         page.click('.nav-item[data-sec="sources"]')
-        page.click('#settabs .tab:has-text("Playlists and guides")')
+        page.click('#settabs .tab[data-tab="playlists"]')
         page.fill("#plstname", "Cable box")
         page.fill("#plstloc", str(m3u))
         page.select_option("#plstbuf", "15")
@@ -56,7 +56,7 @@ def test_add_a_playlist_pick_a_group_see_the_clash_and_remove_it(page, tmp_path)
         assert db.one("SELECT enabled FROM playlist_channels WHERE name = 'Old Movie'")["enabled"] == 0
         # The Channels page shows the taken number.
         page.click('.nav-item[data-sec="guide"]')
-        page.click('#settabs .tab:has-text("Numbers and guide")')
+        page.click('#settabs .tab[data-tab="numbers"]')
         page.wait_for_selector("#cnlist .cnrow")
         text = page.locator("#cnlist").inner_text()
         assert "Daily News" in text or "1000" in text
@@ -64,7 +64,7 @@ def test_add_a_playlist_pick_a_group_see_the_clash_and_remove_it(page, tmp_path)
         assert "Old Movie" not in text
         # Remove it through the red dialog.
         page.click('.nav-item[data-sec="sources"]')
-        page.click('#settabs .tab:has-text("Playlists and guides")')
+        page.click('#settabs .tab[data-tab="playlists"]')
         page.locator('#plstlist button[data-act="pl-remove"]').click()
         page.locator("#confirmremove").wait_for()
         assert page.locator("#crtext").inner_text() == "Removes 3 channels."
@@ -87,7 +87,7 @@ def test_ignore_playlist_numbers_is_set_when_adding_and_edited_after(page, tmp_p
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="sources"]')
-    page.click('#settabs .tab:has-text("Playlists and guides")')
+    page.click('#settabs .tab[data-tab="playlists"]')
     page.fill("#plstname", "Numbered")
     page.fill("#plstloc", str(m3u))
     page.check("#plstignore")

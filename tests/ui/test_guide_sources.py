@@ -12,7 +12,7 @@ def test_add_an_xmltv_source_and_see_its_last_result(page, no_plex, tmp_path):
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="sources"]')
-    page.click('#settabs .tab:has-text("Playlists and guides")')
+    page.click('#settabs .tab[data-tab="sources"]')
     page.fill("#gsrcname", "Cable")
     page.fill("#gsrcloc", path)
     page.click("#gsrcadd")
@@ -36,7 +36,7 @@ def test_edit_a_channel_number_and_pick_a_guide_link(page):
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="guide"]')
-    page.click('#settabs .tab:has-text("Numbers and guide")')
+    page.click('#settabs .tab[data-tab="numbers"]')
     # Wait for the debounced filter redraw before editing the row.
     with page.expect_response(lambda r: "/api/channels" in r.url and "ZZTEST" in r.url):
         page.fill("#cnq", "ZZTEST")

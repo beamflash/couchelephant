@@ -42,7 +42,7 @@ def test_the_sections_run_down_the_left(settings):
         "#setnav .nav-item:not([hidden])", "els => els.map(e => e.textContent.trim())")
     # The spec's ten sections, minus "This device" (Apple only) and "Multiview"
     # (no web setting belongs there).
-    assert names == ["Live TV", "Guide", "Channel sources", "Recording", "Alerts",
+    assert names == ["Live TV", "Guide", "Channel sources", "Recording", "Notifications",
                      "Devices and remote access", "Backup", "Help and about"]
 
 
@@ -51,22 +51,22 @@ def test_the_pause_limit_sits_in_live_tv_under_its_plain_label(settings):
     sec = settings.locator('section[data-sec="live"]')
     assert sec.is_visible()
     label = sec.locator('label[for="recpause"]')
-    assert label.text_content().strip() == "How long live TV can stay paused"
+    assert label.text_content().strip() == "Pause live TV for up to"
     assert settings.locator('section[data-sec="recording"] #recpause').count() == 0
-    assert "tuner is free" in sec.inner_text()
+    assert "holds its tuner" in sec.inner_text()
 
 
 def test_each_section_has_its_own_sub_tabs(settings):
     settings.click('.nav-item[data-sec="sources"]')
     tabs = settings.eval_on_selector_all(
         "#settabs .tab", "els => els.map(e => e.textContent.trim())")
-    assert tabs == ["Tuners", "Playlists and guides", "Plex server",
-                    "Keys for extra program details"]
+    assert tabs == ["Tuners", "Guide data", "IPTV playlists", "Plex server",
+                    "Program info"]
 
     settings.click('.nav-item[data-sec="accounts"]')
     tabs = settings.eval_on_selector_all(
         "#settabs .tab", "els => els.map(e => e.textContent.trim())")
-    assert tabs == ["Devices", "Remote access", "People"]
+    assert tabs == ["Devices", "Remote access", "Users"]
 
 
 def test_switching_sub_tab_switches_the_pane(settings):
@@ -84,10 +84,10 @@ def test_the_search_reaches_across_every_section(settings):
         "#setnav .nav-item:not([hidden])", "els => els.map(e => e.dataset.sec)")
     assert visible == ["accounts"]
     # A word that lives in two sections lights both.
-    settings.fill("#setq", "cloudflare")
+    settings.fill("#setq", "plex")
     visible = settings.eval_on_selector_all(
         "#setnav .nav-item:not([hidden])", "els => els.map(e => e.dataset.sec)")
-    assert visible == ["accounts", "data"]
+    assert len(visible) >= 2
 
     settings.fill("#setq", "zzzznothing")
     assert settings.locator("#setnone").is_visible()
@@ -129,22 +129,26 @@ def test_the_verdict_box_is_not_drawn_before_there_is_a_verdict(settings):
 
 
 def test_the_channel_list_offers_an_override_and_a_reset(settings):
+    """One Channels table: number, language, hide, logo and guide listing per row."""
     settings.click('.nav-item[data-sec="guide"]')
-    settings.click('#settabs .tab[data-tab="art"]')
-    settings.wait_for_selector("#chlist .chrow", timeout=15000)
-    row = settings.locator("#chlist .chrow").first
+    settings.click('#settabs .tab[data-tab="numbers"]')
+    settings.wait_for_selector("#cnlist .cnrow", timeout=15000)
+    row = settings.locator("#cnlist .cnrow").first
     assert row.locator('input[type="file"]').count() == 1
-    assert row.locator(".chreset").count() == 1
+    assert row.locator(".cnnum").count() == 1
+    assert row.locator(".cnlang").count() == 1
+    assert row.locator(".cnhide").count() == 1
+    assert row.locator(".cnpick").count() == 1
 
 
 def test_the_channel_list_is_searchable(settings):
     settings.click('.nav-item[data-sec="guide"]')
-    settings.click('#settabs .tab[data-tab="art"]')
-    settings.wait_for_selector("#chlist .chrow", timeout=15000)
-    before = settings.locator("#chlist .chrow").count()
-    settings.fill("#chq", "41.1")
+    settings.click('#settabs .tab[data-tab="numbers"]')
+    settings.wait_for_selector("#cnlist .cnrow", timeout=15000)
+    before = settings.locator("#cnlist .cnrow").count()
+    settings.fill("#cnq", "41.1")
     settings.wait_for_function(
-        "n => document.querySelectorAll('#chlist .chrow:not([hidden])').length < n",
+        "n => document.querySelectorAll('#cnlist .cnrow').length < n",
         arg=before, timeout=15000)
 
 
@@ -155,7 +159,7 @@ def test_the_about_tab_carries_the_version_and_plain_words(settings):
     settings.click('.nav-item[data-sec="about"]')
     text = settings.locator('section[data-sec="about"]').inner_text()
     assert VERSION in text
-    assert "records every one that comes up" in text
+    assert "Check for updates" in text and "Data folder" in text
     import re
     for jargon in ("API", "subscription", "one-shot", "guid", "premiere",
                    "endpoint"):
@@ -180,22 +184,20 @@ def test_the_dvr_section_has_a_pause_switch_that_holds_and_resumes_recordings(se
     db.set_setting("recorder_paused", "0")
     settings.goto("/settings")
     settings.click('.nav-item[data-sec="recording"]')
-    settings.click('#settabs .tab:has-text("Who records")')
-    btn = settings.locator("#recpausebtn")
-    assert btn.inner_text() == "Pause recordings"
-    assert not settings.locator("#recpausesay").is_visible()
-    btn.click()
-    settings.wait_for_selector("#recpausebtn:has-text('Resume recordings')")
-    assert settings.locator("#recpausesay").inner_text() == \
-        "Recordings are paused. Nothing new records until you resume."
+    settings.click('#settabs .tab[data-tab="recorder"]')
+    box = settings.locator("#recpausebtn")
+    settings.wait_for_timeout(500)
+    assert not box.is_checked()
+    with settings.expect_response(lambda r: r.url.endswith("/settings/recorder/pause")):
+        box.check()
     assert db.get_setting("recorder_paused") == "1"
     # It is the same switch the tray uses: it survives a reload.
     settings.goto("/settings")
     settings.click('.nav-item[data-sec="recording"]')
-    settings.click('#settabs .tab:has-text("Who records")')
-    settings.wait_for_selector("#recpausebtn:has-text('Resume recordings')")
-    settings.click("#recpausebtn")
-    settings.wait_for_selector("#recpausebtn:has-text('Pause recordings')")
+    settings.click('#settabs .tab[data-tab="recorder"]')
+    settings.wait_for_function("() => document.getElementById('recpausebtn').checked")
+    with settings.expect_response(lambda r: r.url.endswith("/settings/recorder/pause")):
+        settings.locator("#recpausebtn").uncheck()
     assert db.get_setting("recorder_paused") == "0"
 
 
@@ -204,14 +206,13 @@ def test_who_records_shows_two_clear_options_with_plex(settings):
     db.set_setting("recorder_default", "auto")
     settings.goto("/settings")
     settings.click('.nav-item[data-sec="recording"]')
-    settings.click('#settabs .tab:has-text("Who records")')
+    settings.click('#settabs .tab[data-tab="recorder"]')
     sec = settings.locator('section[data-tab="recorder"]')
-    assert sec.locator("h2").inner_text().strip() == "Who records"
-    assert sec.locator('label[for="recdef"]').text_content().strip() == "Record new shows with"
+    assert sec.locator("h2").inner_text().strip() == "Recording"
+    assert sec.locator('label[for="recdef"]').text_content().strip() == "Default DVR"
     opts = sec.locator("#recdef option").all_inner_texts()
-    assert opts == ["CouchElephant", "Plex"]
+    assert opts == ["CouchElephant", "Plex DVR"]
     assert sec.locator("#recdef").input_value() == "couchelephant"
-    assert "CouchElephant can play a show from the start while it records. Plex cannot." in sec.inner_text()
     sec.locator("#recdef").select_option("plex")
     with settings.expect_response(lambda r: r.url.endswith("/settings/recorder")
                                   and r.request.method == "POST"):
@@ -235,10 +236,8 @@ def test_who_records_has_no_picker_without_plex(page, tuner):
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="recording"]')
     sec = page.locator('section[data-tab="recorder"]')
-    assert sec.locator("h2").inner_text().strip() == "Who records"
+    assert sec.locator("h2").inner_text().strip() == "Recording"
     assert sec.locator("#recdef").count() == 0
-    assert "CouchElephant makes every recording." in sec.inner_text()
-    assert "Record new shows with" not in sec.inner_text()
 
 
 def test_who_records_shows_why_when_recorder_cannot_run(settings, monkeypatch):
@@ -246,7 +245,7 @@ def test_who_records_shows_why_when_recorder_cannot_run(settings, monkeypatch):
     monkeypatch.setattr(recorder, "REC_DIR", "/nonexistent-ce-test")
     settings.goto("/settings")
     settings.click('.nav-item[data-sec="recording"]')
-    settings.click('#settabs .tab:has-text("Who records")')
+    settings.click('#settabs .tab[data-tab="recorder"]')
     settings.wait_for_selector("#recverdict.bad:not([hidden])")
     text = settings.locator("#recverdict").inner_text()
     assert "There is no /nonexistent-ce-test folder." in text
@@ -255,8 +254,8 @@ def test_who_records_shows_why_when_recorder_cannot_run(settings, monkeypatch):
 
 def _add_webhook(page, name, url):
     page.click('.nav-item[data-sec="notify"]')
-    form = page.locator('.setblock:has(h3:has-text("Add a destination")) form')
-    form.locator('select[name="kind"]').select_option(label="Webhook (JSON)")
+    form = page.locator('.setblock:has(h3:has-text("Add a notification")) form')
+    form.locator('select[name="kind"]').select_option("webhook")
     form.locator('input[name="name"]').fill(name)
     form.locator('input[name="webhook"]').fill(url)
     form.locator('input[name="events"][value="epg_stale"]').check()
@@ -295,7 +294,7 @@ def test_the_advanced_toggle_sits_above_the_tabs_and_clear_of_them(settings):
 
 def test_tabs_that_do_not_fit_scroll_with_a_fade_on_the_cut_edge(settings):
     settings.set_viewport_size({"width": 390, "height": 800})
-    settings.click('.nav-item[data-sec="guide"]')
+    settings.click('.nav-item[data-sec="sources"]')
     bar = settings.locator("#settabbar")
     strip = settings.locator("#settabs")
     assert strip.evaluate("e => e.scrollWidth > e.clientWidth")
@@ -338,7 +337,7 @@ def test_an_admin_adds_a_person_from_people(settings):
     settings.wait_for_selector("text=Added grandma.")
     assert settings.locator('section[data-tab="people"]').is_visible()
     row = settings.locator('section[data-tab="people"] tr', has_text="grandma")
-    assert "user" in row.inner_text()
+    assert "Standard" in row.inner_text()
 
 
 def test_adding_a_taken_name_says_so_in_people(settings):

@@ -81,26 +81,27 @@ def test_the_preferred_language_is_changed_in_settings(settings):
 def test_a_channels_language_is_overridden_from_its_row(settings):
     from app import db
     settings.click('.nav-item[data-sec="guide"]')
-    settings.click('#settabs .tab[data-tab="language"]')
-    row = settings.locator('.lgrow[data-vcn="41.1"]')
-    assert "Not detected" in row.inner_text()
-    row.locator(".lgsel").select_option("es")
-    settings.wait_for_function(
-        "() => /Saved/.test(document.querySelector('.lgrow[data-vcn=\"41.1\"] .chsay').textContent)")
-    assert db.one("SELECT language_override o FROM channels WHERE vcn = '41.1'")["o"] == "es"
-    # Wait for the save itself, not a fixed sleep.
+    settings.click('#settabs .tab[data-tab="numbers"]')
+    row = settings.locator('.cnrow[data-vcn="41.1"]')
+    row.wait_for()
+    assert "Preferred language" in row.locator(".cnlang").inner_text()
     with settings.expect_response(lambda r: r.url.endswith("/language") and r.request.method == "POST"):
-        row.locator(".lgsel").select_option("")
+        row.locator(".cnlang").select_option("es")
+    settings.wait_for_function(
+        "() => /Saved/.test(document.querySelector('.cnrow[data-vcn=\"41.1\"] .chsay').textContent)")
+    assert db.one("SELECT language_override o FROM channels WHERE vcn = '41.1'")["o"] == "es"
+    with settings.expect_response(lambda r: r.url.endswith("/language") and r.request.method == "POST"):
+        row.locator(".cnlang").select_option("")
     assert db.one("SELECT language_override o FROM channels WHERE vcn = '41.1'")["o"] is None
 
 
 def test_the_channel_language_list_can_be_searched(settings):
     settings.click('.nav-item[data-sec="guide"]')
-    settings.click('#settabs .tab[data-tab="language"]')
-    settings.fill("#lgq", "41.1")
-    visible = settings.eval_on_selector_all(
-        "#lglist .lgrow", "els => els.filter(e => !e.hidden).map(e => e.dataset.vcn)")
-    assert visible == ["41.1"]
+    settings.click('#settabs .tab[data-tab="numbers"]')
+    settings.wait_for_selector("#cnlist .cnrow")
+    settings.fill("#cnq", "41.1")
+    settings.wait_for_function(
+        "() => [...document.querySelectorAll('#cnlist .cnrow')].map(e => e.dataset.vcn).join() === '41.1'")
 
 
 # ---- the pass form ----

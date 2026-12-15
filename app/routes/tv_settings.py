@@ -19,7 +19,7 @@ from .tv import device_for
 
 router = APIRouter()
 
-WEB_ONLY = ("Sign-in, people, televisions, backups, logo uploads and secret keys "
+WEB_ONLY = ("Sign-in, users, devices, backups, logo uploads and secret keys "
             "are changed on the web page.")
 
 
@@ -37,7 +37,7 @@ def may_change(request: Request) -> bool:
 
 def _refused():
     return JSONResponse({"ok": False, "error":
-                         "This television may not change settings. An administrator "
+                         "This device may not change settings. An administrator "
                          "can allow it in Settings, Devices, on the web page."},
                         status_code=403)
 

@@ -405,7 +405,7 @@ def test_finding_a_telegram_chat_id(chat):
 def test_the_settings_page_carries_the_section_and_the_catalog(chat, client):
     body = client.get("/settings").text
     assert 'data-sec="notify"' in body
-    assert "Add a destination" in body
+    assert "Add a notification" in body
     # Every catalog code has a checkbox, and the tip has none.
     for code, _ in notify.CATALOG:
         assert f'value="{code}"' in body, code

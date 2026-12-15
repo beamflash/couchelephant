@@ -201,6 +201,32 @@ def list_users() -> list[dict]:
 
 
 @_writes
+def set_role(uid: int, role: str) -> None:
+    """admin or user. The last administrator cannot be made a plain user."""
+    if role not in ("admin", "user"):
+        raise ValueError("the access must be admin or user")
+    con = _con()
+    if role == "user":
+        admins = [r[0] for r in con.execute("SELECT id FROM users WHERE role='admin'")]
+        if admins == [uid]:
+            raise ValueError("this is the only administrator")
+    con.execute("UPDATE users SET role=? WHERE id=?", (role, uid))
+    con.commit()
+
+
+@_writes
+def drop_sessions(uid: int, keep_token: str | None = None) -> None:
+    """Sign a user out everywhere, after their password changed."""
+    con = _con()
+    if keep_token:
+        con.execute("DELETE FROM sessions WHERE user_id=? AND token_hash<>?",
+                    (uid, _tok_hash(keep_token)))
+    else:
+        con.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+    con.commit()
+
+
+@_writes
 def delete_user(uid: int) -> None:
     con = _con()
     con.execute("DELETE FROM users WHERE id=?", (uid,))

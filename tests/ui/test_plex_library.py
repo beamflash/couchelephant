@@ -60,7 +60,7 @@ def test_turning_it_on_then_picking_folders(standalone, plex_url):
     page.click("#plexlibsave")
     # Saved, and the page comes back on this tab with the folders to pick.
     page.wait_for_selector("#plexlibon-say", timeout=20000)
-    assert page.locator('section[data-tab="recorder"]').is_visible()
+    assert page.locator('section[data-tab="plex"]').is_visible()
     assert page.locator("#plexlibon").is_checked()
     _no_plex_house_left()
     assert page.locator("#recdef").count() == 0
@@ -73,7 +73,7 @@ def test_turning_it_on_then_picking_folders(standalone, plex_url):
     page.select_option("#recms", "1")
     with page.expect_response(lambda r: r.url.endswith("/settings/recorder")
                               and r.request.method == "POST"):
-        page.click("#recform button.primary")
+        page.click("#handoverform button.primary")
     assert db.get_setting("recorder_shows_folder") == "tv"
     assert db.get_setting("recorder_shows_section") == "2"
     assert db.get_setting("recorder_movies_folder") == "films"

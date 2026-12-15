@@ -59,12 +59,19 @@
   function renderCard(p) {
     var badge = statusBadge(p);
     var cls = badge[0] ? 'pill ' + badge[0] : 'pill';
+    // A short list: one line per service with its state. Its fields open
+    // only when asked, or by themselves when the service needs attention.
+    var inUse = p.configured || (p.kind === 'cli' && p.installed);
+    var open = badge[0] === 'bad' || badge[0] === 'warn';
     var h = '<div class="aisvc-card" data-provider="' + esc(p.id) + '">';
     h += '<div class="aisvc-head"><h3>' + esc(p.label) + '</h3>';
     h += '<div class="aisvc-badges">';
     if (p.cli_version) h += '<span class="pill">' + esc(p.cli_version) + '</span>';
     h += '<span class="' + cls + '">' + esc(badge[1]) + '</span>';
+    h += '<button type="button" class="tiny" data-ai-toggle aria-expanded="' + (open ? 'true' : 'false') + '">' +
+         (inUse ? 'Edit' : 'Set up') + '</button>';
     h += '</div></div>';
+    h += '<div class="aisvc-body"' + (open ? '' : ' hidden') + '>';
 
     if (p.kind === 'api') {
       if (p.id === 'openai_compat') {
@@ -75,13 +82,13 @@
       h += '<div class="field"><label>API key' + (p.id === 'openai_compat' ? ' (optional)' : '') + '</label>' +
            '<input name="api_key" type="password" value="' + (p.has_api_key ? '••••••••••••' : '') + '" ' +
            'placeholder="Paste API key" autocomplete="off">' +
-           '<span class="help">Kept on the server and never sent to TV apps. Leave the dots alone to keep the saved key.</span></div>';
+           '<span class="help">Leave the dots to keep the saved key.</span></div>';
     } else {
       h += '<div class="field"><label>CLI binary path (optional)</label>' +
            '<input name="cli_path" value="' + esc(p.cli_path) + '" ' +
            'placeholder="' + esc(p.detected_cli_path || 'Auto-detect from PATH') + '">' +
-           (p.detected_cli_path ? '<span class="help">Detected: <code>' + esc(p.detected_cli_path) + '</code></span>'
-                                : '<span class="help">Leave blank to auto-detect, or open the terminal to install.</span>') +
+           (p.detected_cli_path ? '<span class="help">Found: <code>' + esc(p.detected_cli_path) + '</code></span>'
+                                : '<span class="help">Leave empty to find it, or use Open terminal to install it.</span>') +
            '</div>';
       if (p.id === 'cli_opencode') {
         h += '<div class="aisvc-limits">';
@@ -117,9 +124,9 @@
     if (p.kind === 'cli') {
       h += '<button type="button" class="tiny" data-ai-terminal>Open terminal</button>';
     }
-    h += '<button type="button" class="tiny danger" data-ai-disconnect>Disconnect</button>';
+    if (inUse) h += '<button type="button" class="tiny danger" data-ai-disconnect>Disconnect</button>';
     h += '<span class="aisvc-msg"></span>';
-    h += '</div></div>';
+    h += '</div></div></div>';
     return h;
   }
 
@@ -531,6 +538,13 @@
 
     if (listEl) {
       listEl.addEventListener('click', function (e) {
+        var tog = e.target.closest('[data-ai-toggle]');
+        if (tog) {
+          var body = tog.closest('.aisvc-card').querySelector('.aisvc-body');
+          body.hidden = !body.hidden;
+          tog.setAttribute('aria-expanded', body.hidden ? 'false' : 'true');
+          return;
+        }
         var card = e.target.closest('.aisvc-card');
         if (!card) return;
         var pid = card.dataset.provider;

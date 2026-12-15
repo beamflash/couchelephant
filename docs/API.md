@@ -7,7 +7,7 @@ so you can drive it from a script if you want to.
 With sign-in on, every path except the sign-in screens and `/healthz` needs a
 session. An unauthenticated call to anything under `/api/` gets `401` with a
 JSON body rather than a redirect. A signed-in account without the `admin`
-role gets `403` on settings, accounts, backups, the backing store, and
+role gets `403` on settings, accounts, backups, the database copy, and
 export/import. See [AUTH.md](AUTH.md).
 
 ## Guide
@@ -117,7 +117,7 @@ Recorded list.
 | | |
 | --- | --- |
 | `GET /api/tv/hello` | Open. Who this server is (`id` is the install id, the same as in its Bonjour record), and whether a client must pair first |
-| `GET /api/connect.svg` | Administrators only once sign-in is on. A QR code of `couchelephant://connect?url=<address>`, the address a phone on the home network can reach. With Use away from home on, the address is `https://` and the link ends `&fp=<fingerprint>`, the server's key (SHA-256 of the public key, base64url). 409 with `detail` when there is none |
+| `GET /api/connect.svg` | Administrators only once sign-in is on. A QR code of `couchelephant://connect?url=<address>`, the address a phone on the home network can reach. With Allow access from outside your home network on, the address is `https://` and the link ends `&fp=<fingerprint>`, the server's key (SHA-256 of the public key, base64url). 409 with `detail` when there is none |
 | `POST /api/tv/pair` | Open. A client asks to be let in. `name`. Answers a six-letter `code` to show and a `secret` to poll with |
 | `POST /api/tv/pair/poll` | Open. `secret`. Answers `approved`, and the client's `key` exactly once |
 | `GET /api/tv/schedule` | Paired device. `offset`, `limit`, `start`, `end`. The schedule the web Agenda and Calendar draw: bookings and failed ones, with `more` for paging |
@@ -176,8 +176,8 @@ Recorded list.
 | `GET /hls/{uid}/master.m3u8` | The same, as a master playlist (carries `?e=<epoch>` when present) |
 | `GET /hls/{uid}/seg00000.ts` ... | Its segments (inherit `?e=<epoch>` from the playlist) |
 | `GET /api/recorder/library-suggest` | TV and Movies folders read from the Plex libraries, each with `writable` and `why`. Administrators only. Nothing is saved |
-| `GET /api/recorder/status` | What the Who records settings show: can it run, the tuner, the library folders and Plex libraries to choose from |
-| `POST /settings/recorder` | Save the Who records settings |
+| `GET /api/recorder/status` | What the Recording settings show: can it run, the tuner, the library folders and Plex libraries to choose from |
+| `POST /settings/recorder` | Save the Recording settings |
 | `POST /settings/plex-recordings` | Save Mode 1 Plex recordings settings (`plexrec_list`, `plexrec_copy`, `plexrec_copies_max`, `plexrec_delete_in_plex`, `plexrec_copy_idle_minutes`, `plexrec_cancel_keep_hours`, `plexrec_scan_finished`) |
 
 With sign-in on, a paired client sends `Authorization: Bearer <key>`. The key
@@ -264,7 +264,7 @@ sync fills in its games.
 
 ## Away from home
 
-With **Use away from home** on, a request from outside the home network
+With **Allow access from outside your home network** on, a request from outside the home network
 reaches only `/login`, `/favicon.ico`, `/api/tv/hello`, static files, paired
 device routes and `/hlsk/` video links that carry a valid pass. Everything
 else answers 401 (API paths) or redirects to `/login`. `/setup`, `/welcome`,
@@ -297,7 +297,7 @@ and `tls=0` otherwise. `GET /api/tv/hello` has no new fields.
 | `POST /settings/plex/signin/{pin}/use` | Form `server` (an id from the poll), optional `timezone`. Tests each address (for a local server, the `plex.direct` name then the plain `http://host:port`) and saves the first direct one that works; a relay is never saved: `{ok, detail, address}`, or `{ok: false, detail, tried}` |
 | `POST /settings/test` | Check the Plex connection. Send `Accept: application/json` for `{ok, detail}` |
 | `POST /settings/auth` | Sign-in mode and the Cloudflare fields. Turning sign-in off is refused while away is on |
-| `POST /settings/away` | `on` is `1` or `0`. Use away from home. Refused with the reason while any way in has no password |
+| `POST /settings/away` | `on` is `1` or `0`. Allow access from outside your home network. Refused with the reason while any way in has no password |
 | `POST /settings/away/domain` | `domain`. Saves the name and starts a Let's Encrypt order in the background. Empty drops back to the own certificate. `{ok, domain}` or `{ok: false, error}`. Needs away on |
 | `GET /api/away/domain` | How the order is going: `{domain, state, say, until}`, `state` being `none`, `working`, `ok`, `error` or `waiting` |
 | `GET /api/away/check` | The self-check in plain words: a list of `{name, ok, say}`, with an Encryption item |
@@ -311,10 +311,10 @@ and `tls=0` otherwise. `GET /api/tv/hello` has no new fields.
 | `GET /api/tv/settings` and `POST /api/tv/settings` | The settings the apps read and change. `values` carries `preferred_language`, and `languages` lists the choices |
 | `GET /api/tv/settings/channels` | The same channel list, for the apps |
 | `POST /api/tv/settings/test`, `/sync`, `/logos` | The Plex test, a guide sync and a logo refresh, for the apps |
-| `POST /api/tv/settings/notify/{id}/enabled` and `/test` | Turn an alert destination on or off, or send it a test, for the apps |
+| `POST /api/tv/settings/notify/{id}/enabled` and `/test` | Turn a notification on or off, or send it a test, for the apps |
 | `POST /api/tv/settings/channels/{vcn}/language` | The same override, for the apps. Needs the right to change settings, like `POST /api/tv/settings` |
 | `POST /settings/users/{id}/delete` | Remove an account |
-| `POST /settings/notify/save` | Create or update an alert destination. `events` repeats, once per ticked event. A masked secret posted back is dropped rather than saved over the real one |
+| `POST /settings/notify/save` | Create or update a notification. `events` repeats, once per ticked event. A masked secret posted back is dropped rather than saved over the real one |
 | `POST /settings/notify/{id}/test` | Send a real test message. Redirects with the verdict in `?notified=` |
 | `POST /settings/notify/{id}/enabled` | Turn one destination on or off. `on` is `1` or `0` |
 | `POST /settings/notify/{id}/delete` | Remove a destination, and everything it had been told |
@@ -382,7 +382,7 @@ See [Your data](DATA.md).
 | `GET /api/export` | Download everything you decided, as a zip. `secrets=1` includes the Plex token |
 | `POST /api/import/inspect` | What is in an uploaded export, without writing anything. Multipart, field `file` |
 | `POST /api/import` | Read an export back in. `file`, `replace`, `secrets` |
-| `GET /api/backups/jobs` | Every snapshot job. A stored passphrase is reported as `encrypted`, never returned |
+| `GET /api/backups/jobs` | Every scheduled backup job. A stored passphrase is reported as `encrypted`, never returned |
 | `POST /api/backups/jobs` | Create or change one. `job_id` to change, `name`, `dest_path`, `every_hours`, `retention`, `passphrase`, `enabled`, `raw_db`, `with_secrets` |
 | `POST /api/backups/jobs/{id}/run` | Run it now |
 | `POST /api/backups/jobs/{id}/delete` | Remove it |

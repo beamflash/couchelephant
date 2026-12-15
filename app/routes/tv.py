@@ -388,7 +388,7 @@ def device_approve(code: str = Form(...)):
                  "AND created_at > ?", (code, int(time.time()) - PAIR_SECONDS))
     if not row:
         return JSONResponse({"ok": False, "error":
-                             "No television is showing that code. Check it and try again."},
+                             "No device is showing that code. Check it and try again."},
                             status_code=404)
     with db.tx() as c:
         c.execute("UPDATE tv_devices SET approved_at = ? WHERE id = ?",
@@ -401,7 +401,7 @@ def device_settings(device_id: int, allow_delete: str = Form(""),
                     allow_settings: str = Form("")):
     """What one television may do. Only what is sent is changed."""
     if not db.one("SELECT 1 FROM tv_devices WHERE id = ?", (device_id,)):
-        return JSONResponse({"ok": False, "error": "That television is gone."},
+        return JSONResponse({"ok": False, "error": "That device is gone."},
                             status_code=404)
     with db.tx() as c:
         for col, sent in (("allow_delete", allow_delete), ("allow_settings", allow_settings)):

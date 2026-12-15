@@ -162,8 +162,11 @@ def test_the_apps_can_set_a_channel_language_too(client, synced):
 
 
 def test_the_settings_page_lists_each_channel_with_a_language_select(client, synced):
+    # One Channels table now: its rows come from /api/channels with the language.
     body = client.get("/partial/settings").text
-    assert 'id="lglist"' in body and "Not detected" in body
+    assert 'id="cnlist"' in body and "data-langs" in body
+    ch = client.get("/api/channels").json()["channels"]
+    assert all("language_override" in c and "language_detected" in c for c in ch)
 
 
 def test_an_override_travels_in_an_export(client, synced):

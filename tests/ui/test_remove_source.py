@@ -30,7 +30,7 @@ def test_remove_shows_red_counts_then_deletes(page):
     page.goto("/settings")
     page.wait_for_selector("#setnav .nav-item")
     page.click('.nav-item[data-sec="sources"]')
-    page.click('#settabs .tab:has-text("Playlists and guides")')
+    page.click('#settabs .tab[data-tab="sources"]')
     row = page.locator(f'#gsrclist .tbox[data-id="{sid}"]')
     row.wait_for()
     row.locator('button[data-act="gsrc-remove"]').click()

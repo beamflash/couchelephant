@@ -1,76 +1,102 @@
 {# One destination's editor, used for adding and for editing. Both halves of
    every secret are masked on the way out, and a masked value posted back is
    dropped rather than saved over the real one. #}
+{% macro plexlib_block() %}
+        {# Also send recordings to Plex: Plex takes finished recordings and
+           nothing else. CouchElephant stays the guide and the recorder. #}
+        <div class="setblock" id="plexlib" data-find="also send recordings to plex library server move">
+          <label class="row">
+            <input type="checkbox" id="plexlibon" {{ 'checked' if plex_library }}>
+            <span>Also send recordings to Plex</span>
+          </label>
+          <span class="help">When a recording ends,
+            it moves into your Plex library and Plex scans it.
+            CouchElephant stays your guide and your recorder.</span>
+          <div id="plexlibbox"{{ '' if plex_library else ' hidden' }}>
+            {% if plex_library %}
+            <p id="plexlibon-say">Sending to <b>{{ settings.plex_url }}</b>. Pick the
+              folders below.</p>
+            {% else %}
+            <div data-plex-signin data-after="/settings#recording/plex" data-role="library"
+                 id="plexlibsignin" style="margin-top:10px">
+              <button class="psi-go" type="button">Sign in with Plex</button>
+              <div class="psi-out" hidden></div>
+              <span class="help">Pick your server from your Plex account, or type
+                its address and token below.</span>
+            </div>
+            <form id="plexlibform" autocomplete="off" style="margin-top:10px">
+              <div class="field">
+                <label for="plexliburl">Address</label>
+                <input id="plexliburl" name="plex_url" placeholder="http://192.168.1.10:32400">
+              </div>
+              <div class="field">
+                <label for="plexlibtoken">Token</label>
+                <input id="plexlibtoken" name="plex_token" type="password" placeholder="Token">
+              </div>
+              <div class="row"><button class="primary" id="plexlibsave">Connect</button></div>
+            </form>
+            {% endif %}
+            <div class="verdict" id="plexlibverdict" hidden>
+              <span class="vmark" aria-hidden="true"></span><span class="vtext"></span></div>
+          </div>
+        </div>
+{% endmacro %}
+
 {% macro dest_form(d) %}
 <form method="post" action="/settings/notify/save" class="setform">
   <input type="hidden" name="dest_id" value="{{ d.id if d else '' }}">
   <div class="field">
     <label>Name</label>
     <input name="name" value="{{ (d.name or '') if d else '' }}" placeholder="DVR alerts">
-    <span class="help">Yours, so you can tell two channels apart.</span>
   </div>
   <div class="field">
-    <label>Where</label>
-    <select name="kind">
-      <option value="discord" {{ 'selected' if d and d.kind == 'discord' }}>Discord</option>
-      <option value="discord_bot" {{ 'selected' if d and d.kind == 'discord_bot' }}>Discord bot</option>
+    <label>Type</label>
+    <select name="kind" class="destkind">
+      <option value="discord" {{ 'selected' if d and d.kind == 'discord' }}>Discord (webhook)</option>
+      <option value="discord_bot" {{ 'selected' if d and d.kind == 'discord_bot' }}>Discord (bot)</option>
       <option value="telegram" {{ 'selected' if d and d.kind == 'telegram' }}>Telegram</option>
       <option value="notifiarr" {{ 'selected' if d and d.kind == 'notifiarr' }}>Notifiarr</option>
       <option value="webhook" {{ 'selected' if d and d.kind == 'webhook' }}>Webhook (JSON)</option>
     </select>
-    <span class="help">Fill in only the fields for the one you picked. The rest
-      are ignored.</span>
   </div>
-  <div class="field">
-    <label>Discord webhook URL, or Webhook (JSON) URL</label>
+  {# One set of fields; each type shows only the ones it uses, with its own
+     label and help (destkind in app.js). #}
+  <div class="field" data-kinds="discord webhook"
+       data-labels='{"discord": "Webhook URL", "webhook": "URL"}'
+       data-helps='{"discord": "In Discord: channel settings, Integrations, Webhooks, New Webhook, Copy URL.", "webhook": "CouchElephant sends a JSON POST here. See the wiki for the fields."}'>
+    <label>Webhook URL</label>
     <input name="webhook" type="{{ 'text' if d and d.kind == 'webhook' else 'password' }}"
            value="{{ d.webhook if d else '' }}"
            placeholder="https://discord.com/api/webhooks/...">
-    <span class="help">Discord: anyone holding this can post to your channel, so
-      it is kept like a password and never logged. Leave the dots alone to keep
-      it. Only a Discord address is accepted. Webhook (JSON): the full URL of
-      your own script, relay, Home Assistant or n8n, such as
-      <code>http://192.168.1.10:8791/notify</code>, http or https. That one
-      is an address rather than a secret, so it is shown back to you.
-      Sends a POST with JSON: source, severity, title, body, event and
-      sent_at. Severity is "ok", "warn" or "bad". Any 2xx answer counts as
-      delivered, unless the reply is JSON with <code>"ok": false</code>.</span>
+    <span class="help"></span>
+  </div>
+  <div class="field" data-kinds="discord_bot telegram notifiarr webhook"
+       data-labels='{"discord_bot": "Bot token", "telegram": "Bot token", "notifiarr": "API key", "webhook": "Bearer token (optional)"}'
+       data-helps='{"discord_bot": "From the Discord Developer Portal. Add the bot to the channel first.", "telegram": "From @BotFather in Telegram.", "notifiarr": "Your global API key.", "webhook": "Sent as Authorization: Bearer when set."}'>
+    <label>Token</label>
+    <input name="token" type="password" value="{{ d.token if d else '' }}">
+    <span class="help"></span>
+  </div>
+  <div class="field" data-kinds="discord_bot telegram notifiarr"
+       data-labels='{"discord_bot": "Channel ID", "telegram": "Chat ID", "notifiarr": "Discord channel ID"}'
+       data-helps='{"discord_bot": "In Discord, turn on Developer Mode, then right-click the channel and Copy Channel ID.", "telegram": "Save, send your bot one message, then press Find chat.", "notifiarr": "In Discord, turn on Developer Mode, then right-click the channel and Copy Channel ID."}'>
+    <label>Chat ID</label>
+    <input name="chat_id" value="{{ (d.chat_id or '') if d else '' }}">
+    <span class="help"></span>
   </div>
   <div class="field">
-    <label>Discord bot token, Telegram bot token, Notifiarr API key, or webhook bearer token</label>
-    <input name="token" type="password" value="{{ d.token if d else '' }}"
-           placeholder="123456:ABC-DEF...">
-    <span class="help">Discord bot: from the Developer Portal, and the bot has to
-      be in the channel already. Telegram: from BotFather. Nothing runs or listens; this is
-      one outgoing message at a time. Notifiarr: your <b>global</b> API key, not
-      an integration-specific one, which the passthrough will not accept. Webhook (JSON):
-      optional, sent as <code>Authorization: Bearer ...</code> only when set.
-      Kept like a password and never logged.</span>
-  </div>
-  <div class="field">
-    <label>Telegram chat, or Discord channel id</label>
-    <input name="chat_id" value="{{ (d.chat_id or '') if d else '' }}" placeholder="found for you">
-    <span class="help">Telegram: message the bot once, save, then press Find chat
-      below. Notifiarr: the numeric Discord channel it should post into. Turn on
-      Developer Mode in Discord, right-click the channel, Copy Channel ID. A
-      webhook needs nothing here: it is handed the severity and picks the
-      channel itself, so what you have to act on and what you can read later
-      can land in two different places.</span>
-  </div>
-  <div class="field">
-    <label>Remind me while it is still wrong</label>
+    <label>Repeat a problem alert</label>
     <select name="remind_hours">
-      {% for h, lab in [(0, 'Never, tell me once'), (6, 'Every 6 hours'),
+      {% for h, lab in [(0, 'Never'), (6, 'Every 6 hours'),
                         (12, 'Every 12 hours'), (24, 'Once a day'),
                         (72, 'Every 3 days')] %}
         <option value="{{ h }}" {{ 'selected' if (d.remind_hours if d else 24) == h }}>{{ lab }}</option>
       {% endfor %}
     </select>
-    <span class="help">A fault is always announced when it opens and when it clears.
-      This is only how often it is mentioned again in between.</span>
+    <span class="help">You always get one alert when a problem starts and one when it is fixed.</span>
   </div>
   <div class="field">
-    <label>Send these faults</label>
+    <label>Problems</label>
     {# A new destination starts with every fault ticked: one saved with none
        would pass its test and then never say anything. #}
     {% for code, label in faults %}
@@ -80,14 +106,12 @@
     {% endfor %}
   </div>
   <div class="field">
-    <label>And this activity</label>
+    <label>Activity</label>
     {% for code, label in activity %}
       <label class="tiny" style="display:block;font-weight:400">
         <input type="checkbox" name="events" value="{{ code }}"
                {{ 'checked' if d and code in d.event_list }}> {{ label }}</label>
     {% endfor %}
-    <span class="help">Suggestions are never sent. Only a fault or a thing that
-      actually happened is worth interrupting you for.</span>
   </div>
   <div class="row">
     <button class="primary">Save</button><span class="saved"></span>
@@ -116,7 +140,7 @@
       <button type="button" class="nav-item" data-sec="recording">Recording</button>
       <button type="button" class="nav-item" data-sec="ai" data-advanced="1"
               {{ 'hidden' if settings.show_advanced_settings != '1' }}>AI Services (Beta)</button>
-      <button type="button" class="nav-item" data-sec="notify">Alerts</button>
+      <button type="button" class="nav-item" data-sec="notify">Notifications</button>
       <button type="button" class="nav-item" data-sec="accounts">Devices and remote access</button>
       <button type="button" class="nav-item" data-sec="data">Backup</button>
       <button type="button" class="nav-item" data-sec="about">Help and about</button>
@@ -131,7 +155,7 @@
         <label class="settings-adv-toggle">
           <input type="checkbox" id="showadvsettings"
                  {{ 'checked' if settings.show_advanced_settings == '1' }}>
-          <span>Show advanced power-user settings</span>
+          <span>Show advanced settings</span>
         </label>
       </div>
       <div class="settings-tabbar" id="settabbar">
@@ -144,85 +168,81 @@
       {# ---------------- Live TV ---------------- #}
       <section data-sec="live" data-tab="live" data-tab-label="Live TV">
         <h2>Live TV</h2>
-        <p class="dim">How live TV plays on this server. These save together with the
-          recording settings, so a save here keeps both.</p>
+        <form method="post" action="/settings/recorder" class="setform" id="liveform">
           <div class="field" data-find="pause live tv buffer timeshift minutes">
-            <label for="recpause">How long live TV can stay paused</label>
+            <label for="recpause">Pause live TV for up to</label>
             <label class="row">
-              <input form="recform" id="recpause" name="live_pause_minutes" type="number" min="5" max="240"
+              <input id="recpause" name="live_pause_minutes" type="number" min="5" max="240"
                      value="{{ settings.live_pause_minutes or 30 }}" style="width:76px">
               <span>minutes</span>
             </label>
-            <span class="help">A paused channel keeps its tuner this long. After that the tuner is free
-              for others.</span>
+            <span class="help">A paused channel holds its tuner this long.</span>
           </div>
           <div class="field" id="livestartbox" data-find="live tv start early buffer wait seconds playback">
             <label class="row">
-              <input form="recform" type="hidden" name="live_start_early" value="0">
-              <input form="recform" type="checkbox" id="livestartearly" name="live_start_early" value="1"
+              <input type="hidden" name="live_start_early" value="0">
+              <input type="checkbox" id="livestartearly" name="live_start_early" value="1"
                      {{ 'checked' if settings.live_start_early != '0' }}>
-              <span>Start playback before the buffer is full</span>
+              <span>Start playing before the buffer is full</span>
             </label>
             <label class="row" id="livestartwaitrow" for="livestartwait">
-              <span>Longest wait before starting anyway</span>
-              <input form="recform" id="livestartwait" name="live_start_max_wait" type="number" min="1" max="120"
+              <span>Wait at most</span>
+              <input id="livestartwait" name="live_start_max_wait" type="number" min="1" max="120"
                      value="{{ settings.live_start_max_wait or 10 }}" style="width:76px">
               <span>seconds</span>
             </label>
-            <span class="help">Live TV normally waits until its buffer is full. With this on, it starts
-              after the longest wait even if the buffer is not full. A source that sends in
-              bursts may then stall.</span>
+            <span class="help">Faster channel changes. A weak signal may stutter at first.</span>
           </div>
-          <div class="field" data-find="multiview live channels at once copies limit">
-            <label for="reccopies">Most live channels at once</label>
+          <div class="field" data-find="multiview live streams channels at once copies limit maximum">
+            <label for="reccopies">Maximum live streams at once</label>
             <label class="row">
-              <input form="recform" id="reccopies" name="live_copies_max" type="number" min="0" max="9"
+              <input id="reccopies" name="live_copies_max" type="number" min="0" max="9"
                      value="{{ settings.live_copies_max or 0 }}" style="width:76px">
             </label>
-            <span class="help">The most channels this server prepares for watching at the same time.
-              0 means no limit.</span>
+            <span class="help">0 means no limit.</span>
           </div>
-          <div class="field" data-find="encoder hardware vaapi quicksync software ffmpeg">
-            <label for="recenc">Picture quality of the copy you watch</label>
-            <select form="recform" id="recenc" name="recorder_encoder">
+          <div class="field" data-advanced="1" data-find="transcoder video conversion encoder hardware vaapi quicksync software ffmpeg"
+               {{ 'hidden' if settings.show_advanced_settings != '1' }}>
+            <label for="recenc">Video conversion</label>
+            <select id="recenc" name="recorder_encoder">
               <option value="auto" {{ 'selected' if settings.recorder_encoder == 'auto' }}>Automatic</option>
-              <option value="vaapi" {{ 'selected' if settings.recorder_encoder == 'vaapi' }}>Hardware (graphics chip)</option>
-              <option value="software" {{ 'selected' if settings.recorder_encoder == 'software' }}>Software</option>
+              <option value="vaapi" {{ 'selected' if settings.recorder_encoder == 'vaapi' }}>Use the graphics chip</option>
+              <option value="software" {{ 'selected' if settings.recorder_encoder == 'software' }}>Processor only</option>
             </select>
-            <span class="help">How this server prepares the picture you watch. Hardware is faster;
-              software works everywhere. <span id="recencsay"></span></span>
+            <span class="help"><span id="recencsay"></span></span>
           </div>
-          <div class="field" data-find="ad skip commercials comskip breaks live airing">
-            <label>Skip ads in shows still airing</label>
-            <label class="row">
-              <input form="recform" type="hidden" name="adskip_live" value="0">
-              <input form="recform" type="checkbox" name="adskip_live" value="1"
-                     {{ 'checked' if settings.adskip_live != '0' }}>
-              <span>Offer a Skip ad button</span>
-            </label>
-            <span class="help">Offers Skip ad in live TV and in recordings that are still being
-              made, once each break has ended.</span>
-          </div>
-          <div class="row"><button class="primary" form="recform">Save</button><span class="saved"></span></div>
+          <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
+        </form>
       </section>
 
       {# ---------------- Guide ---------------- #}
       <section data-sec="guide" data-tab="guide" data-tab-label="Guide" hidden>
         <h2>Guide</h2>
-        <p class="dim">How time is read, and how often the guide is refreshed.</p>
         <form method="post" action="/settings" class="setform">
           <input type="hidden" name="plex_url" value="{{ settings.plex_url }}">
           <input type="hidden" name="plex_token" value="{{ '*' * 12 if settings.plex_token else '' }}">
           {% if plex %}<input type="hidden" name="dry_run" value="{{ settings.dry_run }}">{% endif %}
           <div class="field" data-find="timezone time zone clock">
             <label>Time zone</label>
+            {% set us_zones = [('America/New_York', 'Eastern'), ('America/Chicago', 'Central'),
+                               ('America/Denver', 'Mountain'), ('America/Phoenix', 'Arizona'),
+                               ('America/Los_Angeles', 'Pacific'), ('America/Anchorage', 'Alaska'),
+                               ('Pacific/Honolulu', 'Hawaii')] %}
+            {% set us_ids = us_zones|map('first')|list %}
             <select name="timezone">
-              {% for z in zones %}
-                <option value="{{ z }}" {{ 'selected' if z == settings.timezone }}>{{ z }}</option>
-              {% endfor %}
+              <optgroup label="United States">
+                {% for z, name in us_zones %}
+                <option value="{{ z }}" {{ 'selected' if z == settings.timezone }}>{{ name }} ({{ z }})</option>
+                {% endfor %}
+              </optgroup>
+              <optgroup label="All time zones">
+                {% for z in zones %}
+                <option value="{{ z }}" {{ 'selected' if z == settings.timezone and z not in us_ids }}>{{ z }}</option>
+                {% endfor %}
+              </optgroup>
             </select>
-            <span class="help">Every time here is shown in this zone. The guide itself is
-              stored as UTC, so changing this never moves a recording.</span>
+            <button type="button" class="tiny" id="tzbrowser" hidden></button>
+            <span class="help">Changing it never moves a recording.</span>
           </div>
           <div class="field" data-find="preferred language tv spanish english">
             <label>Preferred language for TV</label>
@@ -231,22 +251,23 @@
                 <option value="{{ code }}" {{ 'selected' if code == (settings.preferred_language or 'en') }}>{{ names[0] }}</option>
               {% endfor %}
             </select>
-            <span class="help">Used by a pass that records every channel carrying a game in your
-              language. Under <b>Guide, Languages</b> you can say which language each
-              channel is.</span>
+            <span class="help">Used when a game airs on several channels.</span>
           </div>
           <div class="field" data-find="sync interval minutes refresh">
-            <label>Refresh the guide every</label>
-            <input name="sync_minutes" value="{{ settings.sync_minutes }}" style="max-width:120px">
-            <span class="help">How often this server reads the guide again. Your recording passes run again each time.</span>
+            <label for="syncmin">Update the guide every</label>
+            <label class="row">
+              <input id="syncmin" name="sync_minutes" type="number" min="5" max="1440"
+                     value="{{ settings.sync_minutes }}" style="width:90px">
+              <span>minutes</span>
+            </label>
           </div>
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
 
         {% if plex %}
-        <div class="setblock" data-find="epg provider sections discovered">
-          <h3>Discovered from the server</h3>
-          <p class="dim">Found on its own. Nothing to set.</p>
+        <div class="setblock" data-advanced="1" data-find="epg provider sections plex details"
+             {{ 'hidden' if settings.show_advanced_settings != '1' }}>
+          <h3>Plex details</h3>
           <table class="stack">
             <tr><td class="dim">EPG provider</td>
                 <td><code>{{ settings.epg_provider or 'not discovered yet' }}</code></td></tr>
@@ -259,7 +280,7 @@
 
         {% if last_sync %}
         <div class="setblock" data-find="last sync result">
-          <h3>Last sync</h3>
+          <h3>Last guide update</h3>
           <table class="stack kv">
             <tr><td class="dim">Finished</td><td><time data-ts="{{ last_sync.ended_at }}" data-fmt="when">{{ last_sync.ended_at|fmt }}</time></td></tr>
             <tr><td class="dim">Result</td><td>
@@ -272,23 +293,11 @@
         {% endif %}
       </section>
 
-            <section data-sec="guide" data-tab="logos" data-tab-label="Logos" hidden>
-        <h2>Channel logos</h2>
-        <p class="dim">Taken from the guide on every sync. A logo is fetched again if its
-          URL changes, the file goes missing, or the copy passes 30 days old.</p>
-        <table class="stack" data-find="logos channels artwork">
-          <tr><td class="dim">Channels</td><td>{{ logos.channels }}</td></tr>
-          <tr><td class="dim">With a logo</td><td>{{ logos.with_logo }}</td></tr>
-          <tr><td class="dim">No logo offered upstream</td><td>{{ logos.no_logo_upstream }}</td></tr>
-        </table>
-        <form method="post" action="/settings/logos" class="setform" style="margin-top:12px">
-          <button>Get channel logos again</button><span class="saved"></span></form>
-      </section>
 
-      <section data-sec="guide" data-tab="numbers" data-tab-label="Numbers and guide" hidden>
-        <h2>Channel numbers and guide</h2>
-        <p class="dim">Give a channel your own number, hide it from the guide, or choose
-          which guide channel it shows. A link you choose is kept.</p>
+      <section data-sec="guide" data-tab="numbers" data-tab-label="Channels" hidden>
+        <h2>Channels</h2>
+        <p class="dim">Change a channel's number, logo or language, hide it, or pick its
+          guide listing. Changes save as you make them.</p>
         <input class="settings-search chq" id="cnq" placeholder="Search channels..."
                autocomplete="off" style="margin-bottom:12px">
         {% if not plex %}
@@ -301,75 +310,24 @@
           </select><span class="help" id="preferkindsay"></span>
         </div>
         {% endif %}
-        <div class="chlist" id="cnlist" data-find="channel number hide guide link favorite prefer"></div>
+        <div class="chlist" id="cnlist"
+             data-langs='{{ languages|tojson }}'
+             data-find="channel number hide guide listing link logo artwork language spanish english"></div>
         <span class="help bad" id="cnerr"></span>
-      </section>
-
-      <section data-sec="guide" data-tab="language" data-tab-label="Languages" hidden>
-        <h2>Channel languages</h2>
-        <p class="dim">{{ "Plex's guide" if plex else "A guide" }} does not say what language a channel is in, so
-          CouchElephant reads it from the titles and descriptions. Where it is wrong or
-          cannot tell, choose the language yourself. Yours wins until you go back to
-          the detected one.</p>
-        <input class="settings-search chq" id="lgq" placeholder="Search channels..."
-               autocomplete="off" style="margin-bottom:12px">
-        <div class="chlist" id="lglist" data-find="channel language spanish english detected">
-          {% for c in channels %}
-          <div class="chrow lgrow" data-vcn="{{ c.vcn }}"
-               data-find="{{ c.vcn }} {{ c.call_sign }} {{ c.network }}">
-            <div class="chmeta">
-              <b>{{ c.vcn }} {{ c.call_sign }}</b>
-              <span class="dim tiny lgdet">{% if c.language_detected %}Detected: {{ languages[c.language_detected][1] }}{% else %}Not detected{% endif %}</span>
-            </div>
-            <select class="lgsel" aria-label="Language of {{ c.vcn }} {{ c.call_sign }}">
-              <option value="" {{ 'selected' if not c.language_override }}>{% if c.language_detected %}Use detected ({{ languages[c.language_detected][1] }}){% else %}Use preferred language{% endif %}</option>
-              {% for code, names in languages.items() %}
-                <option value="{{ code }}" {{ 'selected' if code == c.language_override }}>{{ names[0] }}</option>
-              {% endfor %}
-            </select>
-            <span class="chsay"></span>
-          </div>
-          {% endfor %}
+        <div class="setblock" data-find="logos refresh get again guide">
+          <p class="help">{{ logos.with_logo }} of {{ logos.channels }} channels have a logo
+            from the guide.</p>
+          <form method="post" action="/settings/logos" class="setform">
+            <button>Get logos again</button><span class="saved"></span></form>
         </div>
       </section>
 
-      <section data-sec="guide" data-tab="art" data-tab-label="Artwork" hidden>
-        <h2>Channel artwork</h2>
-        <p class="dim">Use your own logo where the guide's is wrong, or missing. Yours wins
-          until you reset it, and a guide re-fetch never touches it.</p>
-        <input class="settings-search chq" id="chq" placeholder="Search channels..."
-               autocomplete="off" style="margin-bottom:12px">
-        <div class="chlist" id="chlist" data-find="channel logo artwork upload override reset">
-          {% for c in channels %}
-          <div class="chrow" data-vcn="{{ c.vcn }}"
-               data-find="{{ c.vcn }} {{ c.call_sign }} {{ c.network }}">
-            <img src="/logo/{{ c.vcn }}?v={{ c.v }}" alt="" class="chart">
-            <div class="chmeta">
-              <b>{{ c.vcn }} {{ c.call_sign }}</b>
-              <span class="dim tiny">{{ c.network or 'no network listed' }}</span>
-            </div>
-            <span class="pill {{ 'ce' if c.custom else '' }} chsrc">
-              {{ 'yours' if c.custom else ('guide' if c.has_logo else 'none') }}</span>
-            <div class="chacts">
-              <label class="chup">
-                <input type="file" accept="image/*" hidden>
-                <span class="btnlike">{{ 'Replace' if c.has_logo else 'Add' }}</span>
-              </label>
-              <button type="button" class="tiny chreset"
-                      {{ '' if c.custom else 'hidden' }}>Reset</button>
-            </div>
-            <span class="chsay"></span>
-          </div>
-          {% endfor %}
-        </div>
-      </section>
+
 
       {# ---------------- Channel sources ---------------- #}
       <section data-sec="sources" data-tab="tuners" data-tab-label="Tuners" hidden>
         <h2>Tuners</h2>
-        <p class="dim">The antenna boxes live TV and recordings come from.</p>
           <div class="field" id="tunerbox" data-find="tuner tuners hdhomerun address box boxes">
-            <label>Tuners</label>
             <span class="help" id="tunersay">Looking for your tuners.</span>
             <div id="tunerlist" class="tunerlist"></div>
             <span class="help" id="tunerfeeds" hidden></span>
@@ -378,7 +336,8 @@
             <div class="row">
               <input id="tuneraddr" placeholder="192.0.2.10" autocomplete="off"
                      aria-label="Tuner address" style="max-width:220px">
-              <select id="tunerbuf" aria-label="Live buffer" style="width:auto">
+              <label for="tunerbuf" class="inline-label">Buffer</label>
+              <select id="tunerbuf" style="width:auto">
                 <option value="0" selected>Minimal (0s)</option>
                 <option value="6">Small (6s)</option>
                 <option value="10">Standard (10s)</option>
@@ -388,70 +347,76 @@
               <button type="button" id="tuneradd">Add by address</button>
               <span class="help bad" id="tunererr"></span>
             </div>
-            <span class="help">HDHomeRun boxes.{% if plex %} CouchElephant finds the boxes Plex uses and the
-              ones on your network by itself.{% endif %}</span>
+            <span class="help">HDHomeRun tuners on your network are found automatically.</span>
           </div>
       </section>
 
-            <section data-sec="sources" data-tab="sources" data-tab-label="Playlists and guides" hidden>
-        <div class="setblock" id="gsources" data-find="guide sources remove xmltv">
-          <h3>Guide sources</h3>
+      <section data-sec="sources" data-tab="sources" data-tab-label="Guide data" hidden>
+        <div id="gsources" data-find="guide data sources remove xmltv schedules direct">
+          <h2>Guide data</h2>
           <div id="gsrclist" class="tunerlist"></div>
           <div class="field" data-find="add xmltv guide url file">
             <label for="gsrcloc">Add an XMLTV guide</label>
-            <div class="row">
-              <input id="gsrcname" placeholder="Name" autocomplete="off">
-              <input id="gsrcloc" type="password" placeholder="Web address or file path" autocomplete="off">
-              <input id="gsrchours" type="number" min="1" max="168" value="12" style="width:76px"
-                     aria-label="Refresh every this many hours">
-              <input id="gsrcoff" type="number" min="-24" max="24" value="0" style="width:76px"
-                     aria-label="Time fix in hours">
+            <div class="row minirow">
+              <label class="mini"><span>Name</span>
+                <input id="gsrcname" autocomplete="off"></label>
+              <label class="mini grow"><span>Web address or file path</span>
+                <input id="gsrcloc" type="password" autocomplete="off"></label>
+              <label class="mini"><span>Update every (hours)</span>
+                <input id="gsrchours" type="number" min="1" max="168" value="12" style="width:90px"></label>
+              <label class="mini"><span>Time correction (hours)</span>
+                <input id="gsrcoff" type="number" min="-24" max="24" value="0" style="width:90px"></label>
               <button type="button" class="primary" id="gsrcadd">Add</button>
             </div>
-            <span class="help">Refresh hours, then a time fix in hours for a file whose times are off.</span>
+            <span class="help">Use a time correction only if every program shows at the wrong hour.</span>
           </div>
           {# The Schedules Direct form goes here. Off, nothing renders. #}
           {% include "_sd_choice.html" %}
           <span class="help bad" id="gsrcerr"></span>
         </div>
-        <div class="setblock" id="playlists" data-find="playlists m3u iptv channels groups remove">
-          <h3>Playlists</h3>
+      </section>
+
+      <section data-sec="sources" data-tab="playlists" data-tab-label="IPTV playlists" hidden>
+        <div id="playlists" data-find="playlists m3u iptv channels groups remove">
+          <h2>IPTV playlists</h2>
           <div id="plstlist" class="tunerlist"></div>
           <div class="field" data-find="add playlist m3u iptv url file">
             <label for="plstloc">Add a playlist (M3U)</label>
-            <div class="row">
-              <input id="plstname" placeholder="Name" autocomplete="off">
-              <input id="plstloc" type="password" placeholder="Web address or file path" autocomplete="off">
-              <input id="plststreams" type="number" min="1" max="16" value="1" style="width:76px"
-                     aria-label="Streams at once">
-              <input id="plsthours" type="number" min="1" max="168" value="24" style="width:76px"
-                     aria-label="Refresh every this many hours">
-              <select id="plstbuf" aria-label="Live buffer" style="width:auto">
-                <option value="0">Minimal (0s)</option>
-                <option value="6">Small (6s)</option>
-                <option value="10" selected>Standard (10s)</option>
-                <option value="15">Large (15s)</option>
-                <option value="20">Extra large (20s)</option>
-              </select>
+            <div class="row minirow">
+              <label class="mini"><span>Name</span>
+                <input id="plstname" autocomplete="off"></label>
+              <label class="mini grow"><span>Web address or file path</span>
+                <input id="plstloc" type="password" autocomplete="off"></label>
+              <label class="mini"><span>Streams at once</span>
+                <input id="plststreams" type="number" min="1" max="16" value="1" style="width:90px"></label>
+              <label class="mini"><span>Update every (hours)</span>
+                <input id="plsthours" type="number" min="1" max="168" value="24" style="width:90px"></label>
+              <label class="mini"><span>Buffer</span>
+                <select id="plstbuf" style="width:auto">
+                  <option value="0">Minimal (0s)</option>
+                  <option value="6">Small (6s)</option>
+                  <option value="10" selected>Standard (10s)</option>
+                  <option value="15">Large (15s)</option>
+                  <option value="20">Extra large (20s)</option>
+                </select></label>
               <button type="button" class="primary" id="plstadd">Add</button>
             </div>
             <div class="row">
-              <label><input type="checkbox" id="plstignore"> Ignore playlist numbers, start at</label>
+              <label class="row"><input type="checkbox" id="plstignore"> <span>Number channels myself, starting at</span></label>
               <input id="plstfirst" type="number" min="1" max="99999" value="1" style="width:100px"
                      aria-label="First channel number">
             </div>
-            <span class="help">Streams at once (most providers allow one or two), refresh hours, and live buffer.
-              A long playlist starts with every channel off. Pick the groups you want after it is added.</span>
+            <span class="help">Most providers allow one or two streams at once. A big playlist
+              starts with all channels off; pick the groups you want after adding it.</span>
           </div>
           <span class="help bad" id="plsterr"></span>
         </div>
-        {% include "_confirm_remove.html" %}
       </section>
 
             <section data-sec="sources" data-tab="server" data-tab-label="{{ 'Plex server' if plex else 'Other server' }}" hidden>
         {% if plex %}
         <h2>Plex server</h2>
-        <p class="dim">The server CouchElephant rides on.</p>
+        <p class="dim">Optional. Use your Plex server's guide, tuners and DVR.</p>
         {% else %}
         {# Where a house with no Plex can make Plex its guide and recorder later.
            Sending only the recordings is in Recording, Who records. #}
@@ -481,16 +446,14 @@
             <label>Address</label>
             <input name="plex_url" value="{{ settings.plex_url }}"
                    placeholder="http://127.0.0.1:32400">
-            <span class="help">The server address, as the CouchElephant container sees it.</span>
+            <span class="help">As this server reaches it, such as http://192.168.1.10:32400.</span>
           </div>
           <div class="field" data-find="plex token authentication">
             <label>Token</label>
             <input name="plex_token" type="password"
                    value="{{ '*' * 12 if settings.plex_token else '' }}"
                    placeholder="{{ 'X-Plex-Token' if plex else 'Token' }}">
-            <span class="help">Kept in the local database, never logged. Leave the dots
-              alone to keep the current token.{% if plex %} On the server it is the
-              <code>PlexOnlineToken</code> in Preferences.xml.{% endif %}</span>
+            <span class="help">Leave the dots to keep the saved token.</span>
           </div>
           {# These two live on the other tab, and a form only submits its own
              fields. Carrying them here keeps a save from wiping them. #}
@@ -516,143 +479,69 @@
         {% endif %}
       </section>
 
-      <section data-sec="sources" data-tab="keys" data-tab-label="Keys for extra program details" hidden>
-        <h2>Keys for extra program details</h2>
-        <p class="dim">
-          The {{ 'Plex ' if plex }}guide reaches about twelve days ahead. No guide source
-          anywhere reaches much further, paid ones included, because no
-          broadcaster has decided that far out. These fill in what has been
-          announced beyond it, so you can follow a series or a season before the
-          guide has heard of it.
-        </p>
-        <p class="dim">
-          TVmaze covers announced series. It needs no key and no account, and
-          it is always on. Both keys below are free and entirely optional.
-        </p>
+      <section data-sec="sources" data-tab="keys" data-tab-label="Program info" hidden>
+        <h2>Program info</h2>
+        <p class="dim">Optional keys that add details and dates past the end of the guide.
+          TVmaze is always on and needs no key.</p>
         <form method="post" action="/settings/sources" class="setform">
-          <label for="sdbkey">TheSportsDB key</label>
-          <input id="sdbkey" name="sportsdb_key"
-                 value="{{ settings.sportsdb_key or "" }}" placeholder="optional">
-          <p class="dim tiny">
-            Fills in a team season the guide has not reached. This works
-            without a key: a followed team gets its published season either
-            way. A subscriber key at thesportsdb.com raises the rate limit and
-            the depth of what comes back.
-          </p>
-          <label for="tmdbkey">TMDB key</label>
-          <input id="tmdbkey" name="tmdb_key" type="password"
-                 value="{{ "*" * 12 if settings.tmdb_key else "" }}"
-                 placeholder="optional">
-          <p class="dim tiny">
-            Adds movies and their release dates. Free at
-            themoviedb.org/settings/api.
-          </p>
-          <button type="submit" class="primary">Save</button>
+          <div class="field" data-find="thesportsdb sports key teams seasons">
+            <label for="sdbkey">TheSportsDB key</label>
+            <input id="sdbkey" name="sportsdb_key"
+                   value="{{ settings.sportsdb_key or "" }}" placeholder="optional">
+            <span class="help">Team schedules. Works without a key; a paid key allows more.</span>
+          </div>
+          <div class="field" data-find="tmdb movies key">
+            <label for="tmdbkey">TMDB key</label>
+            <input id="tmdbkey" name="tmdb_key" type="password"
+                   value="{{ "*" * 12 if settings.tmdb_key else "" }}"
+                   placeholder="optional">
+            <span class="help">Movies and release dates. Free at themoviedb.org.</span>
+          </div>
+          <div class="row"><button type="submit" class="primary">Save</button><span class="saved"></span></div>
         </form>
       </section>
 
-      {# ---------------- Recording ---------------- #}
-            {% if plex %}
-      <section data-sec="recording" data-tab="behaviour" data-tab-label="Behavior" hidden>
+      {% include "_confirm_remove.html" %}
+
+      {# ---------------- Recording ----------------
+         Recording, Commercials, Storage, Plex: the names other DVRs use. Each
+         tab saves only its own fields (the route leaves the rest alone). #}
+      <section data-sec="recording" data-tab="recorder" data-tab-label="Recording" hidden>
         <h2>Recording</h2>
-        <p class="dim">What CouchElephant is allowed to do to your DVR.</p>
-        <form method="post" action="/settings" class="setform">
-          <input type="hidden" name="plex_url" value="{{ settings.plex_url }}">
-          <input type="hidden" name="plex_token" value="{{ '*' * 12 if settings.plex_token else '' }}">
-          <input type="hidden" name="timezone" value="{{ settings.timezone }}">
-          <input type="hidden" name="sync_minutes" value="{{ settings.sync_minutes }}">
-          <div class="field" data-find="preview mode dry run safety">
-            <label>Preview mode</label>
-            <label class="row">
-              <input type="checkbox" name="dry_run" value="1"
-                     {{ 'checked' if settings.dry_run == '1' }}>
-              <span>Do not write anything to Plex</span>
-            </label>
-            <span class="help">On for a new install. Rules still work out which airing they
-              would choose and show it, but nothing is created. Turn it off once the
-              choices look right.</span>
-          </div>
-          <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
-        </form>
-      </section>
-      {% endif %}
-
-      <section data-sec="recording" data-tab="recorder" data-tab-label="Who records" hidden>
-        <h2>Who records</h2>
-        {% if not plex %}
-        <p class="dim">CouchElephant makes every recording.</p>
-        {% endif %}
-        <div class="verdict{{ ' bad' if not recorder_info.available else '' }}" id="recverdict"{{ '' if not recorder_info.available else ' hidden' }}>
-          <span class="vmark">{{ '!' if not recorder_info.available else '' }}</span><span class="vtext">{{ (recorder_info.why or 'CouchElephant cannot record on this server.') ~ (' Until then every recording is made by Plex.' if plex else '') if not recorder_info.available else '' }}</span></div>
-        <div class="field" id="recpausebox" data-find="pause resume recordings stop">
-          <button type="button" id="recpausebtn">Pause recordings</button>
-          <span class="help" id="recpausesay" hidden>Recordings are paused. Nothing new records until you resume.</span>
-        </div>
-        {% if not plex %}
-        {# Also send recordings to Plex: Plex takes finished recordings and
-           nothing else. CouchElephant stays the guide and the recorder. #}
-        <div class="setblock" id="plexlib" data-find="also send recordings to plex library server move">
+        <div class="verdict bad" id="recverdict"{{ '' if not recorder_info.available else ' hidden' }}>
+          <span class="vmark">!</span><span class="vtext">{{ (recorder_info.why or 'This server cannot record.') ~ (' Until then every recording is made by Plex.' if plex else '') if not recorder_info.available else '' }}</span></div>
+        <div class="field" id="recpausebox" data-find="pause resume recordings stop dvr">
           <label class="row">
-            <input type="checkbox" id="plexlibon" {{ 'checked' if plex_library }}>
-            <span>Also send recordings to Plex</span>
+            <input type="checkbox" id="recpausebtn">
+            <span>Pause the DVR</span>
           </label>
-          <span class="help">When a recording ends,
-            it moves into your Plex library and Plex scans it.
-            CouchElephant stays your guide and your recorder.</span>
-          <div id="plexlibbox"{{ '' if plex_library else ' hidden' }}>
-            {% if plex_library %}
-            <p id="plexlibon-say">Sending to <b>{{ settings.plex_url }}</b>. Pick the
-              folders below.</p>
-            {% else %}
-            <div data-plex-signin data-after="/settings#recording/recorder" data-role="library"
-                 id="plexlibsignin" style="margin-top:10px">
-              <button class="psi-go" type="button">Sign in with Plex</button>
-              <div class="psi-out" hidden></div>
-              <span class="help">Pick your server from your Plex account, or type
-                its address and token below.</span>
-            </div>
-            <form id="plexlibform" autocomplete="off" style="margin-top:10px">
-              <div class="field">
-                <label for="plexliburl">Address</label>
-                <input id="plexliburl" name="plex_url" placeholder="http://192.168.1.10:32400">
-              </div>
-              <div class="field">
-                <label for="plexlibtoken">Token</label>
-                <input id="plexlibtoken" name="plex_token" type="password" placeholder="Token">
-              </div>
-              <div class="row"><button class="primary" id="plexlibsave">Connect</button></div>
-            </form>
-            {% endif %}
-            <div class="verdict" id="plexlibverdict" hidden>
-              <span class="vmark" aria-hidden="true"></span><span class="vtext"></span></div>
-          </div>
+          <span class="help" id="recpausesay">Nothing new starts recording while this is on.
+            A recording already running finishes.</span>
         </div>
-        {% endif %}
-        <form method="post" action="/settings/recorder" class="setform" id="recform"
-              style="margin-top:14px">
+        <form method="post" action="/settings/recorder" class="setform" id="recform">
           {% if plex %}
-          <div class="field" data-find="who records new shows default recorder dvr couchelephant plex">
-            <label for="recdef">Record new shows with</label>
+          <div class="field" data-find="default dvr who records new shows recorder couchelephant plex">
+            <label for="recdef">Default DVR</label>
             <select id="recdef" name="recorder_default">
               <option value="couchelephant" {{ 'selected' if settings.recorder_default != 'plex' }}>CouchElephant</option>
-              <option value="plex" {{ 'selected' if settings.recorder_default == 'plex' }}>Plex</option>
+              <option value="plex" {{ 'selected' if settings.recorder_default == 'plex' }}>Plex DVR</option>
             </select>
-            <span class="help">CouchElephant can play a show from the start while it records. Plex cannot.</span>
+            <span class="help">Records new shows and rules. Only CouchElephant can play a
+              show from the start while it is still recording.</span>
           </div>
           {% endif %}
-          <div class="field" data-find="padding early late lead trail minutes">
+          <div class="field" data-find="padding start early end late lead trail minutes">
             <label>Start early and end late</label>
             <label class="row">
               <span>Start</span>
               <input name="recorder_lead_minutes" type="number" min="0" max="240"
                      value="{{ settings.recorder_lead_minutes }}" style="width:76px">
-              <span>minutes early, stop</span>
+              <span>minutes early, end</span>
               <input name="recorder_trail_minutes" type="number" min="0" max="240"
                      value="{{ settings.recorder_trail_minutes }}" style="width:76px">
               <span>minutes late</span>
             </label>
-            <span class="help">Used when a recording does not carry its own padding.
-              A pass keeps the padding it was given.</span>
+            <span class="help">The default for new recordings. A rule can set its own.</span>
           </div>
           <div class="field" data-find="sports overtime game runs long extend">
             <label>Games that run long</label>
@@ -660,120 +549,80 @@
               <input type="hidden" name="sports_overtime" value="0">
               <input type="checkbox" name="sports_overtime" value="1"
                      {{ 'checked' if settings.sports_overtime != '0' }}>
-              <span>Keep recording until the game is over, up to</span>
+              <span>Keep recording until the game ends, up to</span>
               <input name="overtime_cap_minutes" type="number" min="0" max="360"
                      value="{{ settings.overtime_cap_minutes or 180 }}" style="width:76px">
-              <span>minutes past its scheduled end</span>
+              <span>minutes extra</span>
             </label>
-            <span class="help">For games CouchElephant DVR records. A live scoreboard
-              (ESPN) says whether the game is still being played. A game it cannot
-              find keeps its padding, so a recording is never made shorter. Another
-              recording that needs the tuner wins.</span>
+            <span class="help">Uses live scores to see if the game is still on.</span>
           </div>
-          <div class="field" data-find="ad skip commercials comskip breaks finished">
-            <label>Skip ads in finished recordings</label>
+          <div class="field" data-find="keep delete one-time one-off recordings watched">
+            <label for="oneoffkeep">One-time recordings</label>
+            <label class="row">
+              <select id="oneoffkeep" name="oneoff_keep">
+                <option value="all"{% if settings.oneoff_keep != 'days_after_watched' %} selected{% endif %}>Keep until I delete them</option>
+                <option value="days_after_watched"{% if settings.oneoff_keep == 'days_after_watched' %} selected{% endif %}>Delete after watched, wait</option>
+              </select>
+              <input name="oneoff_keep_days" type="number" min="1" max="365"
+                     value="{{ settings.oneoff_keep_days }}" style="width:76px">
+              <span>days</span>
+            </label>
+            <span class="help">Recordings that no rule made. A rule sets its own on its page.</span>
+          </div>
+          <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
+        </form>
+        {% if not (plex or plex_library or plexrec_mode == 1) %}{{ plexlib_block() }}{% endif %}
+      </section>
+
+      <section data-sec="recording" data-tab="commercials" data-tab-label="Commercials" hidden>
+        <h2>Commercials</h2>
+        <form method="post" action="/settings/recorder" class="setform" id="adskipform">
+          <div class="field" data-find="skip ad commercials comskip breaks finished live airing button">
+            <label>Skip ad button</label>
             <label class="row">
               <input type="hidden" name="adskip_final" value="0">
               <input type="checkbox" name="adskip_final" value="1"
                      {{ 'checked' if settings.adskip_final != '0' }}>
-              <span>Offer a Skip ad button</span>
+              <span>In finished recordings</span>
             </label>
-            <span class="help">Offers Skip ad in finished recordings. Nothing is skipped unless you press it.{% if plex %} The copy Plex gets is never changed;
-              Plex finds its own ad markers if its library's "Ad detection" is set to "For all items".{% endif %}</span>
-          </div>
-
-          {% if plex or plex_library %}
-          {% if settings.recorder_shows_folder and not settings.recorder_shows_section %}
-          <p class="help" id="rechalf-shows">Shows are saved in the CouchElephant library because no Plex library is chosen.</p>
-          {% endif %}
-          {% if settings.recorder_movies_folder and not settings.recorder_movies_section %}
-          <p class="help" id="rechalf-movies">Movies are saved in the CouchElephant library because no Plex library is chosen.</p>
-          {% endif %}
-          {% endif %}
-          {% if plex or plex_library %}
-          <h3>Moving a finished recording into Plex</h3>
-          <p class="dim" id="rechandsay">When a recording has ended and nobody is watching
-            it, it is copied into your Plex library and Plex is asked to scan it.</p>
-          <div class="field" id="recsuggest" data-find="plex library folder suggested use" hidden>
-            <label>Folders Plex uses</label>
-            <ul class="tiny" id="recsuglist"></ul>
-            <p class="tiny dim" id="recsugadvice" hidden></p>
-            <div class="row"><button type="button" class="primary" id="recsugbtn">Use these folders</button></div>
-          </div>
-          <div class="field" data-find="plex library folder tv shows handover move">
-            <label for="recsf">TV and sports</label>
             <label class="row">
-              <select id="recsf" name="recorder_shows_folder"
-                      data-value="{{ settings.recorder_shows_folder }}"></select>
-              <span>in the Plex library</span>
-              <select id="recss" name="recorder_shows_section"
-                      data-value="{{ settings.recorder_shows_section }}"></select>
+              <input type="hidden" name="adskip_live" value="0">
+              <input type="checkbox" name="adskip_live" value="1"
+                     {{ 'checked' if settings.adskip_live != '0' }}>
+              <span>In live TV and recordings still in progress</span>
             </label>
-            <span class="help">The Plex folder and library that get your TV and sports recordings.</span>
-          </div>
-          <div class="field" data-find="plex library folder films movies handover move">
-            <label for="recmf">Movies</label>
-            <label class="row">
-              <select id="recmf" name="recorder_movies_folder"
-                      data-value="{{ settings.recorder_movies_folder }}"></select>
-              <span>in the Plex library</span>
-              <select id="recms" name="recorder_movies_section"
-                      data-value="{{ settings.recorder_movies_section }}"></select>
-            </label>
-            <span class="help">The Plex folder and library that get your movie recordings.</span>
-          </div>
-          <div class="field" data-find="keep days viewing copy disk space">
-            <label for="reckeep">Keep the copy you watch</label>
-            <label class="row">
-              <input id="reckeep" name="recorder_keep_days" type="number" min="0" max="240"
-                     value="{{ settings.recorder_keep_days }}" style="width:76px">
-              <span>days after Plex has the recording</span>
-            </label>
-            <span class="help">After that it is made again the first time somebody
-              plays the recording here.</span>
-          </div>
-          {% endif %}
-          <div class="field" data-find="keep delete one-off recordings watched">
-            <label for="oneoffkeep">Recordings no pass made</label>
-            <label class="row">
-              <select id="oneoffkeep" name="oneoff_keep">
-                <option value="all"{% if settings.oneoff_keep != 'days_after_watched' %} selected{% endif %}>Keep them all</option>
-                <option value="days_after_watched"{% if settings.oneoff_keep == 'days_after_watched' %} selected{% endif %}>Delete them after they are watched</option>
-              </select>
-              <input name="oneoff_keep_days" type="number" min="1" max="365"
-                     value="{{ settings.oneoff_keep_days }}" style="width:76px">
-              <span>days later</span>
-            </label>
-            <span class="help">Deleting is for good. Only recordings CouchElephant
-              keeps are deleted. A pass can have its own rule on its page.</span>
+            <span class="help">Nothing is skipped until you press the button.{% if plex %} The
+              file Plex gets is never changed.{% endif %}</span>
           </div>
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
 
-        <div class="setblock" id="adreconbox"
-             data-find="ad recon commercial detection fingerprint share anonymous">
-          <h3>Ad recon</h3>
+        <div class="setblock" id="adreconbox" data-advanced="1"
+             data-find="shared commercial database ad recon detection fingerprint share anonymous"
+             {{ 'hidden' if settings.show_advanced_settings != '1' }}>
+          <h3>Commercial fingerprints</h3>
           <div class="field">
             <label class="row">
               <input type="checkbox" id="adrecon-enabled"
                      {{ 'checked' if settings.adrecon_enabled != '0' }}>
-              <span>Use ad recon to improve standard ad detection</span>
+              <span>Use commercial fingerprints to find breaks</span>
             </label>
-            <span class="help">Matches verified commercial audio fingerprints locally to catch missed breaks and reduce false skips without requiring AI. Also skips redundant AI calls on already-known commercials.</span>
+            <span class="help">Recognizes commercials it has seen before by their sound.</span>
           </div>
           <div class="field">
             <label class="row">
               <input type="checkbox" id="adrecon-share"
                      {{ 'checked' if settings.adrecon_share == '1' }}>
-              <span>Share anonymous ad recon with other CouchElephant users</span>
+              <span>Share fingerprints with other CouchElephant servers</span>
             </label>
-            <span class="help">Off by default. Shares only non-invertible audio fingerprints of verified ad breaks and anonymous skip-accuracy votes to help yourself and other users save on AI usage and improve standard ad detection. No personal information, filenames, show titles, viewing history, IP addresses, or video frames are ever shared.</span>
+            <span class="help">Shares only commercial sound fingerprints, nothing about you or
+              what you watch.</span>
           </div>
-          <div class="tiny dim" id="adrecon-stats" style="margin:8px 0 12px">Loading recon status...</div>
+          <div class="tiny dim" id="adrecon-stats" style="margin:8px 0 12px">Loading...</div>
           <div class="row">
             <button type="button" class="primary" id="adrecon-save">Save</button>
             <button type="button" id="adrecon-sync">Sync now</button>
-            <button type="button" id="adrecon-clear">Clear local recon</button>
+            <button type="button" id="adrecon-clear">Clear fingerprints</button>
             <span class="tiny aisvc-msg" id="adrecon-msg"></span>
           </div>
         </div>
@@ -856,9 +705,6 @@
         </div>
       </section>
 
-      {% if plexrec_mode == 1 %}
-      {# Where recordings go. Every install type had this only in a mount or
-         an environment variable. #}
       <section data-sec="recording" data-tab="storage" data-tab-label="Storage" hidden>
         <h2>Storage</h2>
         <p class="dim">Where new recordings are saved, and how much room is left.</p>
@@ -887,9 +733,9 @@
               <label for="libfolder">Library folder</label>
               <input id="libfolder" autocomplete="off" spellcheck="false"
                      placeholder="library">
-              <span class="help">Where finished recordings are filed when Plex does not take
-                them. A name puts it inside the recordings folder. A whole path puts it
-                anywhere. Now: <code id="libnow"></code></span>
+              <span class="help">Where finished recordings are filed{% if plex %} when Plex
+                does not take them{% endif %}. A name puts it inside the recordings folder, a
+                whole path puts it anywhere. Now: <code id="libnow"></code></span>
             </div>
             <div class="row">
               <button type="button" class="primary" id="libsave">Save</button>
@@ -899,9 +745,87 @@
         </div>
       </section>
 
-      <section data-sec="recording" data-tab="plex-recordings" data-tab-label="Plex recordings" hidden>
-        <h2>Plex recordings</h2>
-        <p class="dim">Plex makes these recordings. CouchElephant lists and plays them.</p>
+      {% if plex or plex_library or plexrec_mode == 1 %}
+      <section data-sec="recording" data-tab="plex" data-tab-label="Plex" hidden>
+        <h2>Plex</h2>
+        {% if plex %}
+        <form method="post" action="/settings" class="setform">
+          <input type="hidden" name="plex_url" value="{{ settings.plex_url }}">
+          <input type="hidden" name="plex_token" value="{{ '*' * 12 if settings.plex_token else '' }}">
+          <input type="hidden" name="timezone" value="{{ settings.timezone }}">
+          <input type="hidden" name="sync_minutes" value="{{ settings.sync_minutes }}">
+          <div class="field" data-find="preview mode dry run safety plex">
+            <label class="row">
+              <input type="checkbox" name="dry_run" value="1"
+                     {{ 'checked' if settings.dry_run == '1' }}>
+              <span>Preview mode</span>
+            </label>
+            <span class="help">Rules show what they would record, but nothing is added to the
+              Plex DVR. On for a new server.</span>
+          </div>
+          <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
+        </form>
+        {% endif %}
+        {% if not plex %}{{ plexlib_block() }}{% endif %}
+        {% if plex or plex_library %}
+        <form method="post" action="/settings/recorder" class="setform" id="handoverform">
+          {% if plex or plex_library %}
+          {% if settings.recorder_shows_folder and not settings.recorder_shows_section %}
+          <p class="help" id="rechalf-shows">Shows are saved in the CouchElephant library because no Plex library is chosen.</p>
+          {% endif %}
+          {% if settings.recorder_movies_folder and not settings.recorder_movies_section %}
+          <p class="help" id="rechalf-movies">Movies are saved in the CouchElephant library because no Plex library is chosen.</p>
+          {% endif %}
+          {% endif %}
+          {% if plex or plex_library %}
+          <h3>Send finished recordings to Plex</h3>
+          <p class="dim" id="rechandsay">A finished recording is copied into your Plex
+            library, and Plex scans it.</p>
+          <div class="field" id="recsuggest" data-find="plex library folder suggested use" hidden>
+            <label>Suggested Plex folders</label>
+            <ul class="tiny" id="recsuglist"></ul>
+            <p class="tiny dim" id="recsugadvice" hidden></p>
+            <div class="row"><button type="button" class="primary" id="recsugbtn">Use these folders</button></div>
+          </div>
+          <div class="field" data-find="plex library folder tv shows handover move">
+            <label for="recsf">TV and sports</label>
+            <label class="row">
+              <select id="recsf" name="recorder_shows_folder"
+                      data-value="{{ settings.recorder_shows_folder }}"></select>
+              <span>in the Plex library</span>
+              <select id="recss" name="recorder_shows_section"
+                      data-value="{{ settings.recorder_shows_section }}"></select>
+            </label>
+
+          </div>
+          <div class="field" data-find="plex library folder films movies handover move">
+            <label for="recmf">Movies</label>
+            <label class="row">
+              <select id="recmf" name="recorder_movies_folder"
+                      data-value="{{ settings.recorder_movies_folder }}"></select>
+              <span>in the Plex library</span>
+              <select id="recms" name="recorder_movies_section"
+                      data-value="{{ settings.recorder_movies_section }}"></select>
+            </label>
+
+          </div>
+          <div class="field" data-find="keep days viewing copy disk space">
+            <label for="reckeep">Delete the local copy</label>
+            <label class="row">
+              <input id="reckeep" name="recorder_keep_days" type="number" min="0" max="240"
+                     value="{{ settings.recorder_keep_days }}" style="width:76px">
+              <span>days after it moves to Plex</span>
+            </label>
+            <span class="help">The recording stays in Plex. CouchElephant makes a new local
+              copy if someone plays it here later.</span>
+          </div>
+          {% endif %}
+          <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
+        </form>
+        {% endif %}
+        {% if plexrec_mode == 1 %}
+        <div class="setblock" id="plexrecbox">
+          <h3>Plex DVR recordings</h3>
         {% if plexrec_why_off %}
         <div class="banner bad" id="plexrecwhy">{{ plexrec_why_off }}</div>
         {% endif %}
@@ -962,14 +886,15 @@
           </div>
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
+        </div>
+        {% endif %}
       </section>
       {% endif %}
 
       {# ---------------- Notifications ---------------- #}
-      <section data-sec="notify" data-tab="dests" data-tab-label="Destinations" hidden>
+      <section data-sec="notify" data-tab="dests" data-tab-label="Notifications" hidden>
         <h2>Notifications</h2>
-        <p class="dim">Where CouchElephant tells you something happened. A notice on a
-          page nobody has open is a notice nobody reads.</p>
+        <p class="dim">Get alerts in Discord, Telegram, Notifiarr or your own webhook.</p>
         {% if notified %}
           <div class="banner {{ 'ok' if notified.startswith('OK') or notified.startswith('Found') else 'bad' }}">{{ notified }}</div>
         {% endif %}
@@ -1013,41 +938,26 @@
           {% endfor %}
         </table>
         {% else %}
-          <div class="empty tiny">Nothing is set up, so nothing is sent.</div>
+          <div class="empty tiny">No notifications set up yet.</div>
         {% endif %}
 
-        <div class="setblock" data-find="add notification destination discord webhook telegram bot token webhook json severity alerts">
-          <h3>Add a destination</h3>
-          <p class="dim"><b>Discord needs no bot.</b> Open your channel's settings,
-            Integrations, Webhooks, make one, and paste the URL here.
-            <b>Telegram needs a token but no running bot.</b> Ask BotFather for one,
-            paste it, save, then message the bot once and press Find chat.
-            <b>Notifiarr</b> suits you if you already run it: one bot in one
-            channel, and everything you own arrives through it rather than
-            through a webhook set up per application.
-            <b>Webhook (JSON)</b> posts to your own script, relay, Home
-            Assistant or n8n. It picks its own channel: it is handed how
-            serious the message is, so a fault can land where you will see it
-            while a recording that started lands where you can read it later.</p>
+        <div class="setblock" data-find="add notification alert destination discord webhook telegram notifiarr bot token json">
+          <h3>Add a notification</h3>
           {{ dest_form(none) }}
         </div>
       </section>
 
       <section data-sec="accounts" data-tab="televisions" data-tab-label="Devices" hidden>
         <h2>Devices</h2>
-        <p class="dim">The CouchElephant apps on Apple TV, iPhone and iPad play what
-          CouchElephant records.{% if auth_mode == 'none' %} Sign-in is off, so any device on your
-          network can connect and there is nothing to approve. Each one is listed
-          below once it has connected.{% else %} With sign-in on,
-          the app shows a six-letter code the first time. Type it here to let that
-          device in.{% endif %}</p>
+        <p class="dim">Apple TV, iPhone and iPad apps that use this server.{% if auth_mode != 'none' %}
+          A new device shows a six-letter code. Type it here to approve it.{% endif %}</p>
         {% if auth_mode != 'none' %}
         <div class="field" data-find="pair television apple tv code approve">
           <label for="tvcode">Code on the device</label>
           <label class="row">
             <input id="tvcode" maxlength="6" autocomplete="off" autocapitalize="characters"
                    style="width:130px;letter-spacing:3px;text-transform:uppercase">
-            <button type="button" class="primary" id="tvapprove">Let it in</button>
+            <button type="button" class="primary" id="tvapprove">Approve</button>
             <span class="note" id="tvmsg"></span>
           </label>
         </div>
@@ -1078,7 +988,7 @@
             <label class="row">
               <input type="checkbox" name="announce_on" value="1"
                      {{ 'checked' if settings.announce != '0' }}>
-              <span>Let the apps find this server on the home network</span>
+              <span>Let apps find this server on your network</span>
             </label>
           </div>
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
@@ -1090,35 +1000,34 @@
       {# ---------------- Devices and remote access ---------------- #}
             <section data-sec="accounts" data-tab="signin" data-tab-label="Remote access" hidden>
         <h2>Remote access</h2>
-        <p class="dim">Who may use this. A fresh install asks nobody.</p>
         {% if autherror %}<div class="banner bad">{{ autherror }}</div>{% endif %}
         <form method="post" action="/settings/auth" class="setform">
           <div class="field" data-find="sign in login authentication mode none local cloudflare">
             <label for="am">Sign-in</label>
             <select id="am" name="auth_mode">
               <option value="none" {{ 'selected' if auth_mode == 'none' }}>
-                Off. Anyone who can reach this page can use it</option>
+                Off</option>
               <option value="local" {{ 'selected' if auth_mode == 'local' }}>
-                Local accounts, kept here</option>
+                On, with accounts on this server</option>
               <option value="cloudflare" {{ 'selected' if auth_mode == 'cloudflare' }}>
                 Cloudflare Access</option>
             </select>
-            <span class="help">Off suits a box on your own network. Turn it on before this
-              is reachable from anywhere else.</span>
+            <span class="help">People outside your home network always have to sign in.
+              Turn this on to ask everyone.</span>
           </div>
+          <div id="cfbox"{{ '' if auth_mode == 'cloudflare' else ' hidden' }}>
           <div class="field" data-find="cloudflare access team domain">
             <label for="cfd">Cloudflare team domain</label>
             <input id="cfd" name="cf_team_domain" value="{{ settings.cf_team_domain or '' }}"
                    placeholder="yourteam.cloudflareaccess.com">
-            <span class="help">The signing keys live under it.</span>
+
           </div>
           <div class="field" data-find="cloudflare aud audience application">
             <label for="cfa">Cloudflare application AUD</label>
             <input id="cfa" name="cf_aud" value="{{ settings.cf_aud or '' }}"
                    placeholder="the Access application's Audience tag">
-            <span class="help">The token Cloudflare sends is verified against this. The
-              email header on its own is never trusted, so a request that skips
-              Cloudflare cannot claim to be you.</span>
+            <span class="help">From your Cloudflare Access application.</span>
+          </div>
           </div>
           <div class="row">
             <button class="primary">Save</button><span class="saved"></span>
@@ -1129,15 +1038,13 @@
           </div>
         </form>
 
-        <h3>Away from home</h3>
-        <div id="away" data-find="away from home outside internet remote travel port forward"
+        <div class="setblock" id="away" data-find="away from home outside internet remote travel port forward"
              data-on="{{ '1' if settings.away_mode == '1' else '0' }}">
           <label class="row">
             <input type="checkbox" id="awayon" {{ 'checked' if settings.away_mode == '1' }}>
-            <span>Use away from home</span>
+            <span>Allow access from outside your home network</span>
           </label>
-          <span class="help">Lets your phone and TVs reach this server from anywhere. People
-            outside your home network must sign in first, and Settings stays home only.</span>
+          <span class="help">Your apps work anywhere. Settings can only be changed at home.</span>
           <div id="awaymsg" class="banner bad" hidden></div>
           <form id="awayfix" hidden autocomplete="off">
             <div class="field" id="awayuserbox">
@@ -1152,13 +1059,12 @@
               <label for="awaypw">Password</label>
               <input id="awaypw" type="password" autocomplete="new-password">
             </div>
-            <div class="row"><button class="primary" id="awayfixgo">Make it</button></div>
+            <div class="row"><button class="primary" id="awayfixgo">Create account</button></div>
           </form>
           <div id="awaydomainbox" data-domain="{{ settings.away_domain or '' }}"{{ '' if settings.away_mode == '1' else ' hidden' }}>
-            <h4>A real certificate</h4>
-            <span class="help">Browsers trust a certificate for your own domain, so
-              they stop warning. The domain must point to your home's internet
-              address, and your router must send port 443 to this computer.</span>
+            <h4>Your own domain</h4>
+            <span class="help">Gets a trusted certificate so browsers do not warn. The domain
+              must point to your home, and your router must forward port 443 here.</span>
             <form id="awaydomainform" autocomplete="off">
               <div class="field">
                 <label for="awaydomain">Domain</label>
@@ -1172,11 +1078,10 @@
             </form>
             <div id="awaydomainsay" class="help" hidden></div>
           </div>
-          <div id="awayproxybox">
+          <div id="awayproxybox" data-advanced="1"{{ '' if settings.show_advanced_settings == '1' else ' hidden' }}>
             <h4>Trusted proxies</h4>
-            <span class="help">Only if a reverse proxy or tunnel sits in front of this
-              server: its address, or a block no wider than /8. Visitors it carries are
-              judged by their real address. Leave empty otherwise.</span>
+            <span class="help">Only if a reverse proxy sits in front of this server. Leave
+              empty otherwise.</span>
             <form id="awayproxiesform" autocomplete="off">
               <div class="field">
                 <label for="awayproxies">Addresses</label>
@@ -1191,33 +1096,46 @@
         </div>
       </section>
 
-      <section data-sec="accounts" data-tab="people" data-tab-label="People" hidden>
-        <h2>People</h2>
-        <p class="dim">Accounts on this install.</p>
+      <section data-sec="accounts" data-tab="people" data-tab-label="Users" hidden>
+        <h2>Users</h2>
         <table class="stack" id="peoplelist" data-find="users accounts people remove"
                {{ '' if users else 'hidden' }}>
-          <tr><th>User</th><th>Role</th><th></th></tr>
+          <tr><th>User</th><th>Access</th><th></th></tr>
           {% for u in users %}
           <tr>
             <td><b>{{ u.username }}</b>{% if user and u.id == user.id %}
               <span class="pill ok">you</span>{% endif %}</td>
-            <td class="tiny dim">{{ u.role }}</td>
-            <td style="text-align:right">
+            <td class="tiny dim userrole">{{ 'Administrator' if u.role == 'admin' else 'Standard' }}</td>
+            <td style="text-align:right;white-space:nowrap">
+              <button type="button" class="tiny useredit-open" data-uid="{{ u.id }}">Edit</button>
               {% if not (user and u.id == user.id) %}
               <form method="post" action="/settings/users/{{ u.id }}/delete"
-                    class="setform" style="margin:0">
+                    class="setform" style="display:inline;margin:0">
                 <button class="tiny danger">Remove</button></form>
               {% endif %}
             </td>
           </tr>
+          <tr class="useredit-row" data-uid="{{ u.id }}" hidden><td colspan="3">
+            <form class="useredit" action="/settings/users/{{ u.id }}" autocomplete="off">
+              <div class="row">
+                <input name="password" type="password" minlength="8" placeholder="New password (optional)"
+                       autocomplete="new-password" aria-label="New password for {{ u.username }}" style="max-width:240px">
+                <select name="role" aria-label="Access for {{ u.username }}" style="width:auto">
+                  <option value="user" {{ 'selected' if u.role != 'admin' }}>Standard</option>
+                  <option value="admin" {{ 'selected' if u.role == 'admin' }}>Administrator</option>
+                </select>
+                <button class="primary tiny">Save</button>
+                <span class="note" role="status"></span>
+              </div>
+            </form>
+          </td></tr>
           {% endfor %}
         </table>
         {% if not users %}
         <div class="empty tiny" id="peopleempty">{% if auth_mode != 'none' %}No accounts yet.
-          The next visitor is asked to create one.{% else %}Sign-in is off, so there are
-          no accounts yet.{% endif %}</div>
+          The next visitor is asked to create one.{% else %}No users yet.{% endif %}</div>
         {% endif %}
-        <h3 style="margin-top:20px">Add a person</h3>
+        <h3 style="margin-top:20px">Add a user</h3>
         <form method="post" action="/settings/users" id="adduser"
               autocomplete="off" data-find="add user person account new password role">
           <div class="field">
@@ -1231,14 +1149,13 @@
             <span class="help">At least 8 characters.</span>
           </div>
           <div class="field">
-            <label for="newrole">Can do</label>
+            <label for="newrole">Access</label>
             <select id="newrole" name="role">
-              <option value="user" selected>Watch and record (cannot change Settings)</option>
-              <option value="admin">Everything, Settings too (administrator)</option>
+              <option value="user" selected>Standard (watch and record)</option>
+              <option value="admin">Administrator (can change Settings)</option>
             </select>
-            {% if auth_mode == 'none' %}<span class="help">Sign-in is off, so nobody is asked
-              for these at home yet. They are used away from home, or once you turn
-              sign-in on under Remote access.</span>{% endif %}
+            {% if auth_mode == 'none' %}<span class="help">Used outside your home network, or at
+              home once sign-in is on under Remote access.</span>{% endif %}
           </div>
           <div class="row"><button class="primary">Add</button>
             <span class="note" id="addusermsg" role="status"></span></div>
@@ -1252,26 +1169,21 @@
          copies the mistake. #}
       <section data-sec="data" data-tab="export" data-tab-label="Export &amp; import" hidden>
         <h2>Export and import</h2>
-        <p class="dim">Everything you decided, in one file. Your passes and their
-          conditions, the recordings you booked, your channel artwork, your settings
-          and your accounts.</p>
+        <p class="dim">Your settings, rules, scheduled recordings, artwork and users in
+          one file.</p>
         <div class="setblock" data-find="export download backup file zip">
           <h3>Export</h3>
-          <p class="dim">The guide is not in it. Programs and airings rebuild from
-            your {{ 'Plex server' if plex else 'guide sources' }} in seconds, so a stale copy would be bigger and wrong.</p>
+
           <label class="chk"><input type="checkbox" id="expsecrets">
-            <span>Include secrets</span></label>
-          <div class="help">{% if plex %}The Plex token, the{% else %}The{% endif %} Cloudflare AUD and the backing-store
-            passwords. Off by default: they are credentials, and an export is a
-            file that ends up in an email.</div>
+            <span>Include passwords and keys</span></label>
+          <div class="help">Off by default. Turn on only for a file you keep safe.</div>
           <div class="row" style="margin-top:12px">
             <button type="button" class="primary" id="expgo">Download export</button>
           </div>
         </div>
         <div class="setblock" data-find="import restore upload file zip">
           <h3>Import</h3>
-          <p class="dim">Read an export back in. It says what is in the file before
-            anything is written.</p>
+          <p class="dim">You see what is in the file before anything changes.</p>
           <label class="chk"><input type="file" id="impfile" accept=".zip"
                  style="max-width:100%"></label>
           <div class="verdict" id="impverdict" hidden>
@@ -1279,10 +1191,8 @@
           </div>
           <div id="impwhat" class="note" hidden></div>
           <label class="chk" style="margin-top:10px"><input type="checkbox" id="impreplace">
-            <span>Replace, rather than merge</span></label>
-          <div class="help">Merging writes everything in the file and leaves anything
-            else here alone. Replacing removes what the file does not carry, so the
-            result is exactly what was exported.</div>
+            <span>Replace everything (do not merge)</span></label>
+          <div class="help">Replace removes anything that is not in the file.</div>
           <div class="row" style="margin-top:12px">
             <button type="button" class="primary" id="impgo" disabled>Import</button>
             <span class="note" id="impmsg"></span>
@@ -1290,44 +1200,38 @@
         </div>
       </section>
 
-      <section data-sec="data" data-tab="snapshot" data-tab-label="Snapshots" hidden>
-        <h2>Snapshot backups</h2>
-        <p class="dim">A copy of a moment, written on a schedule and kept for as long
-          as you say. This is what saves you from a change you regret.</p>
+      <section data-sec="data" data-tab="snapshot" data-tab-label="Scheduled backups" hidden>
+        <h2>Scheduled backups</h2>
         <div id="bkjobs" data-find="backup job schedule retention encrypt passphrase folder"></div>
         <div class="row" style="margin-top:12px">
           <button type="button" id="bkadd">Add a backup job</button>
           <span class="note" id="bkmsg"></span>
         </div>
         <div class="setblock" data-find="restore archive snapshot">
-          <h3>Restore from an archive</h3>
-          <p class="dim">Read the list from any folder, including one written by an
-            install you no longer have.</p>
+          <h3>Restore a backup</h3>
           <div class="row">
             <input id="bkdest" placeholder="/data/backups" style="flex:1 1 260px">
-            <button type="button" id="bklist">List archives</button>
+            <button type="button" id="bklist">List backups</button>
           </div>
           <div id="bkarch" class="rlist" style="margin-top:10px"></div>
         </div>
       </section>
 
-      <section data-sec="data" data-tab="database" data-tab-label="Database" hidden>
-        <h2>Backing store</h2>
-        <p class="dim">Keep a live copy of your decisions in another database, both
-          ways. Change something here and it appears there. Rebuild this machine and
-          it comes back.</p>
-        <p class="dim">The guide is never copied. It is an output, not data.</p>
+      <section data-sec="data" data-tab="database" data-tab-label="Database copy" hidden>
+        <h2>Database copy</h2>
+        <p class="dim">Keep your settings and rules in sync with another database
+          (SQLite, PostgreSQL or MySQL).</p>
         <div class="setblock" data-find="backing store database postgres mysql sqlite sync two-way">
-          <h3>Where to keep it</h3>
+          <h3>Database</h3>
           <div class="field">
             <label for="bsbackend">Database</label>
             <select id="bsbackend"><option value="">Not set up</option></select>
           </div>
           <div id="bsfields"></div>
           <div class="field">
-            <label for="bsauto">Reconcile every</label>
+            <label for="bsauto">Sync every</label>
             <input id="bsauto" type="number" min="0" step="5" style="max-width:120px">
-            <span class="help">Minutes. 0 does it only when you press the button.</span>
+            <span class="help">Minutes. 0 means only when you press Sync now.</span>
           </div>
           <div class="row">
             <button type="button" class="primary" id="bssave">Save</button>
@@ -1338,15 +1242,13 @@
           </div>
         </div>
         <div class="setblock" data-find="sync now backup restore from database">
-          <h3>Now</h3>
+
           <div class="row">
-            <button type="button" id="bsrun">Reconcile now</button>
+            <button type="button" id="bsrun">Sync now</button>
             <button type="button" id="bsdry">Preview</button>
-            <button type="button" class="danger" id="bsrestore">Restore from the store</button>
+            <button type="button" class="danger" id="bsrestore">Restore from the copy</button>
           </div>
-          <div class="help">Restoring pulls everything down and writes nothing back,
-            so restoring onto an empty machine cannot erase the copy you are
-            restoring from.</div>
+          <div class="help">Restore only reads from the copy. It never changes it.</div>
           <div id="bsstatus" class="note" style="margin-top:10px"></div>
         </div>
       </section>
@@ -1355,7 +1257,7 @@
       <section data-sec="ai" data-tab="ai-services" data-tab-label="AI Services (Beta)"
                data-advanced="1" hidden>
         <h2>AI Services (Beta)</h2>
-        <p class="dim">Configure API accounts and local CLI tools side by side. Limits default to 0 (unlimited).</p>
+        <p class="dim">Connect an AI service to find commercials more accurately.</p>
         <div class="aisvc-grid" id="aisvc-list" data-find="ai services anthropic openai gemini ollama claude codex agy opencode token limit terminal">
           <div class="dim tiny">Loading AI services...</div>
         </div>
@@ -1366,7 +1268,7 @@
               <div class="aiterm-presets" id="aiterm-presets"></div>
               <button type="button" class="tiny" data-aiterm-close>Close</button>
             </div>
-            <div class="aiterm-note">Runs in CouchElephant's persistent /data/ai environment so installed tools and logins survive container updates.</div>
+            <div class="aiterm-note">Tools you install and sign in to here stay after updates.</div>
             <div class="aiterm-stage" id="aiterm-stage"></div>
           </div>
         </div>
@@ -1374,35 +1276,36 @@
 
       {# ---------------- About ---------------- #}
       <section data-sec="about" data-tab="about" data-tab-label="Help and about" hidden>
-        <h2>CouchElephant</h2>
-        <p class="dim">A CouchElephant never forgets.</p>
-        <table class="stack kv" data-find="about version license third party">
-          <tr><td class="dim">Version</td><td>{{ version }}</td></tr>
-          <tr><td class="dim">What it does</td>
-              <td>Follow a team, or a program, and it records every one that comes up.
-                  It always picks the live broadcast, not the repeat a day or two later,
-                  {% if plex %}which is the part Plex gets wrong on its own.{% endif %}</td></tr>
-          <tr><td class="dim">Channels</td>
-              <td>{{ logos.channels }} in your guide</td></tr>
-          <tr><td class="dim">Sign-in</td>
-              <td>{% if auth_mode == 'none' %}Off
-                  {%- elif auth_mode == 'local' %}Accounts kept here
-                  {%- else %}Cloudflare Access{% endif %}</td></tr>
-          <tr><td class="dim">Community</td>
-              <td>Questions or feedback?
-                  <a href="https://couchelephant.app/discord" target="_blank" rel="noopener">Join the CouchElephant Discord</a></td></tr>
-          <tr><td class="dim">Report an issue</td>
-              <td>Something wrong, or an idea?
-                  <button type="button" class="tiny" id="reportopen" data-report-open>Report an issue</button></td></tr>
+        <h2>Help and about</h2>
+        <table class="stack kv" data-find="about version update server address port folder data license">
+          <tr><td class="dim">Version</td><td>{{ version }}
+              <button type="button" class="tiny" id="updcheck">Check for updates</button>
+              <span class="note" id="updsay" role="status"></span></td></tr>
+          <tr><td class="dim">Server address</td><td><code>{{ app_address or '-' }}</code></td></tr>
+          <tr><td class="dim">Web port</td><td><code>{{ port }}</code></td></tr>
+          <tr><td class="dim">Data folder</td><td><code>{{ data_dir }}</code></td></tr>
+          <tr><td class="dim">Recordings folder</td><td><code>{{ rec_root }}</code></td></tr>
+          <tr><td class="dim">Channels</td><td>{{ logos.channels }}</td></tr>
+          <tr><td class="dim">Help</td>
+              <td><a href="https://couchelephant.app/wiki/" target="_blank" rel="noopener">Wiki</a>
+                  · <a href="https://couchelephant.app/discord" target="_blank" rel="noopener">Discord</a>
+                  · <button type="button" class="tiny" id="reportopen" data-report-open>Report an issue</button></td></tr>
         </table>
+        <div class="setblock" data-find="server log logs errors debug download">
+          <h3>Server log</h3>
+          <div class="row">
+            <button type="button" id="logshow">Show recent log</button>
+            <button type="button" id="logdl">Download</button>
+          </div>
+          <pre id="logtext" class="logbox" hidden></pre>
+        </div>
         <div class="setblock" data-find="intro animation startup sound this browser">
           <h3>This browser</h3>
           <label class="row">
             <input type="checkbox" id="intropref" checked>
             <span>Play the intro when I open CouchElephant</span>
           </label>
-          <span class="help">A short animation and sound, once each time you open the browser
-            to CouchElephant. Any click or key skips it. Saved in this browser only.</span>
+          <span class="help">Saved in this browser only.</span>
         </div>
       </section>
 

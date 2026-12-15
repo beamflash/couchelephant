@@ -16,7 +16,7 @@ What cannot be rebuilt is what you decided:
 | Favorite channels | the channels you starred, one list for the whole house |
 | Settings | server address, timezone, sync interval, preview mode |
 | Accounts | local users, their preferences, and Cloudflare identities |
-| Alert destinations | where alerts go, and which events each one carries |
+| Notifications | where notifications go, and which events each one carries |
 
 Three ways to protect it, under **Settings, Backup and restore**. They guard
 against different accidents, so having more than one is not redundant.
@@ -24,11 +24,11 @@ against different accidents, so having more than one is not redundant.
 | | Saves you from |
 | --- | --- |
 | **Export and import** | moving to another machine, or keeping a copy by hand |
-| **Snapshots** | a change you regret |
-| **Backing store** | losing the machine |
+| **Scheduled backups** | a change you regret |
+| **Database copy** | losing the machine |
 
 A live replica does not save you from a mistake. It faithfully copies the
-mistake. That is what snapshots are for.
+mistake. That is what scheduled backups are for.
 
 ## Export and import
 
@@ -45,34 +45,34 @@ logos/41.1.png          the channel artwork you supplied
 A backup only its own program can read is not much of a backup, and being able
 to look at what you are about to restore is worth more than a clever format.
 
-**Secrets are left out unless you ask.** The Plex token, the Cloudflare AUD, the
-backing-store passwords, and the Discord webhook and Telegram or Notifiarr key on
-each alert destination are all credentials, and an export is a file that ends up
+**Passwords and keys are left out unless you ask (Include passwords and keys).** The Plex token, the Cloudflare AUD, the
+database copy passwords, and the Discord webhook and Telegram or Notifiarr key on
+each notification are all credentials, and an export is a file that ends up
 in an email. A Discord webhook URL in particular is a bearer credential: whoever
 holds it can post into your channel. Tick the box if you are moving to a new
 machine and want them to come too.
 
-A destination without its secret still travels, carrying its name, its kind and
+A notification without its password or key still travels, carrying its name, its kind and
 its event list, so a restore shows you what to paste back in rather than losing
-the fact that you wanted alerts at all. Channel artwork travels by file name; the
+the fact that you wanted notifications at all. Channel artwork travels by file name; the
 other install puts it in its own logo folder.
 
 Importing offers two ways in:
 
 - **Merge**, the default. Everything in the file is written; anything else here
   is left alone.
-- **Replace.** What the file does not carry is removed, so the result is exactly
+- **Replace everything (do not merge).** What the file does not carry is removed, so the result is exactly
   what was exported.
 
 Either way it tells you what is in the file before writing anything.
 
-## Snapshots
+## Scheduled backups
 
-**Settings, Backup and restore, Snapshots.** A job says what to keep, where to
+**Settings, Backup and restore, Scheduled backups.** A job says what to keep, where to
 put it, how often, and how many to keep.
 
 Each run writes one zip: the export, plus the database files themselves if you
-ask. The database copies use SQLite's own online backup, so a snapshot taken
+ask. The database copies use SQLite's own online backup, so a scheduled backup taken
 while a sync is writing is a database rather than a torn page.
 
 **Retention only ever removes that job's own archives**, matched on its filename
@@ -83,13 +83,13 @@ AES-256, which 7-Zip, Keka and WinRAR can all open. The passphrase is stored,
 because an unattended run needs it, and never handed back by the API. Type
 `off` to remove one.
 
-Restoring reads the archive list from whichever folder you point at, including
+Restoring (**Restore a backup**, after **List backups**) reads the archive list from whichever folder you point at, including
 one written by an install you no longer have. Before it writes anything it
 takes a copy of what is here now, into `before-restore/`.
 
-## Backing store
+## Database copy
 
-**Settings, Backup and restore, Database.** Point CouchElephant at another
+**Settings, Backup and restore, Database copy.** Point CouchElephant at another
 database and it keeps that database and this one in step, both ways.
 
 | Backend | Needs |
@@ -108,7 +108,7 @@ couchelephant_<store>(k TEXT PRIMARY KEY, data TEXT)
 collided with reserved column names; a blob dodges that and keeps types.
 
 The local SQLite is always the working store. The external database is a
-durable replica, reconciled on demand or on a timer. There is deliberately no
+durable replica, synced on demand (**Sync now**) or on a timer (**Sync every**). The code calls this a reconcile. There is deliberately no
 "remote primary" mode: it would be a network hop per query and buy nothing.
 
 ### How both directions can be right
@@ -132,7 +132,7 @@ costs one more click.
 
 ### Restoring is a pull, never a sync
 
-**Settings, Backup and restore, Database, Restore from the store.**
+**Settings, Backup and restore, Database copy, Restore from the copy.**
 
 An ordinary reconcile would be wrong here. Restoring onto an empty machine, the
 merge reads every missing row as a local delete and erases the very copy you
@@ -153,8 +153,8 @@ which is what proves the shadow was rewritten.
    for ever.
 4. **The guide is never copied.** It is an output. A restore that resurrected a
    stale program would be worse than one that left it empty.
-5. **What a destination has already been told is not copied either.** A
-   destination travels; `notify_state` does not. It describes one install's
+5. **What a notification has already been told is not copied either.** A
+   notification travels; `notify_state` does not. It describes one install's
    conversation with one channel, and carrying it would either replay every old
    alert on the new machine or silence the next real one.
 
@@ -185,9 +185,9 @@ same way the guide rebuilds from Plex.
 
 Added so a house can run with no Plex. The guide itself rebuilds from your
 sources. **The sources and playlists themselves are not in an export or a
-two-way backing store**: after a move, add them again under
-Settings, Guide, Sources (or Plex, Sources). A snapshot that includes the
-database files does carry them. Without "with secrets", it blanks a
+two-way database copy**: after a move, add them again under
+Settings, Channel sources (or Plex, Sources). A scheduled backup that includes the
+database files does carry them. Without "Include passwords and keys", it blanks a
 playlist's address and headers, an XMLTV address, and a Schedules Direct
 login in the copy. Channel numbers and keep rules are in the database files
 only, too.
@@ -210,7 +210,7 @@ New columns on existing tables:
 | `programs.source_id` | The guide source a program came from. Null is Plex |
 | `channels.guide_source_id` | The same, for a channel |
 | `channels.guide_channel_id`, `guide_link_by` | The guide channel it is linked to, and which rule or `user` linked it. `user` also covers a chosen No guide |
-| `channels.user_number`, `hidden`, `prefer` | What you set in Settings, Channels: your number, hidden from the guide, and which tuner kind goes first (`hdhr`, `iptv` or empty) |
+| `channels.user_number`, `hidden`, `prefer` | What you set in Settings, Guide, Channels: your number, hidden from the guide, and which tuner kind goes first (`hdhr`, `iptv` or empty) |
 | `channels.made_by` | `m3u` when a playlist made the row |
 | `playlist_channels.user_number` | Your number for an entry. It lives on the entry so it survives the channel row moving |
 | `recordings.library_path`, `filed_at` | Where a finished recording was filed in the library folder, and when |
@@ -223,7 +223,7 @@ New columns on existing tables:
 When Plex makes the recordings (Mode 1), followed Plex rows share the
 `recordings` table (`recorded_by = 'plex'`) alongside a small hide table. Like
 the guide cache, these rows and `plex_hidden` are local runtime state rather
-than exported or replicated by the two-way backing store. The seven Mode 1
+than exported or replicated by the two-way database copy. The seven Mode 1
 settings (`plexrec_*`) are stored in `settings`.
 
 | Table | What it holds |

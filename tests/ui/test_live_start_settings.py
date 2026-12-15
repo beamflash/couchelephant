@@ -19,8 +19,8 @@ def test_the_toggle_and_the_seconds_field_show(dvr):
     assert dvr.locator("#livestartwait").is_visible()
     assert dvr.locator("#livestartwait").input_value() == "10"
     text = dvr.locator("#livestartbox").text_content()
-    assert "Start playback before the buffer is full" in text
-    assert "Longest wait before starting anyway" in text
+    assert "Start playing before the buffer is full" in text
+    assert "Wait at most" in text
 
 
 def test_the_field_hides_when_the_toggle_is_off(dvr):

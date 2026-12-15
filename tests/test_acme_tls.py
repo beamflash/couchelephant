@@ -250,7 +250,7 @@ def test_a_failed_order_keeps_the_own_certificate_and_says_why(monkeypatch):
 def test_an_order_needs_away_on():
     db.set_setting("away_domain", "tv.example.com")
     acme_tls.request("tv.example.com")
-    assert acme_tls.status()["say"].startswith("Turn on Use away from home")
+    assert acme_tls.status()["say"].startswith("Turn on Allow access from outside")
 
 
 # ---------- the pairing rule ----------
@@ -302,7 +302,7 @@ def test_the_domain_route(monkeypatch):
     monkeypatch.setattr(acme_tls, "start_in_background", started.append)
     c = _client()
     r = c.post("/settings/away/domain", data={"domain": "tv.example.com"}).json()
-    assert r["ok"] is False and "Use away from home" in r["error"]     # switch is off
+    assert r["ok"] is False and "Allow access from outside your home network" in r["error"]     # switch is off
     db.set_setting("away_mode", "1")
     r = c.post("/settings/away/domain", data={"domain": "not a name"}).json()
     assert r["ok"] is False and "valid domain" in r["error"]

@@ -332,7 +332,7 @@ def _run(name: str) -> None:
     from . import exposure
     try:
         if not exposure.away_on():
-            raise _Say("Turn on Use away from home first; the certificate "
+            raise _Say("Turn on Allow access from outside your home network first; the certificate "
                        "is asked for on the same port.")
         _order(name)
         _set_error("")

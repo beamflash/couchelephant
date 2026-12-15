@@ -574,8 +574,11 @@ window.wireSettings = function (root) {
     tab = tab || mine[0].dataset.tab;
     // A section with one tab shows no tab strip. A single tab is not a choice.
     tabs.innerHTML = mine.length > 1 ? mine.map(function (s) {
+      // While searching, each tab says how many matches it holds.
+      var n = s.querySelectorAll('.sethit').length;
       return '<button type="button" class="tab' + (s.dataset.tab === tab ? ' sel' : '') +
-             '" data-tab="' + s.dataset.tab + '">' + s.dataset.tabLabel + '</button>';
+             '" data-tab="' + s.dataset.tab + '">' + s.dataset.tabLabel +
+             (n ? ' <span class="hits">' + n + '</span>' : '') + '</button>';
     }).join('') : '';
     tabs.querySelectorAll('.tab').forEach(function (b) {
       b.addEventListener('click', function () { show(sec, b.dataset.tab); });
@@ -615,8 +618,29 @@ window.wireSettings = function (root) {
     e.preventDefault();
   }, {passive: false});
 
+  // A search result goes to the setting itself: the tab that holds it,
+  // scrolled into view. Enter in the search box steps to the next match.
+  var hitAt = -1;
+  function goToHit(hit) {
+    var sec = hit.closest('section[data-sec]');
+    if (!sec) return;
+    show(sec.dataset.sec, sec.dataset.tab);
+    requestAnimationFrame(function () {
+      hit.scrollIntoView({block: 'center', behavior: 'smooth'});
+    });
+  }
+  function hitsIn(secName) {
+    return Array.prototype.filter.call(root.querySelectorAll('.sethit'), function (h) {
+      var sec = h.closest('section[data-sec]');
+      return sec && (!secName || sec.dataset.sec === secName);
+    });
+  }
   nav.querySelectorAll('.nav-item').forEach(function (b) {
-    b.addEventListener('click', function () { show(b.dataset.sec); });
+    b.addEventListener('click', function () {
+      var mine = q && q.value.trim() ? hitsIn(b.dataset.sec) : [];
+      if (mine.length) { hitAt = hitsIn().indexOf(mine[0]); goToHit(mine[0]); }
+      else show(b.dataset.sec);
+    });
   });
 
   if (advBox) {
@@ -671,11 +695,26 @@ window.wireSettings = function (root) {
       } else if (h) h.remove();
     });
     if (none) none.hidden = any;
-    // Jump to the first section that matched, so a search answers itself.
-    var first = nav.querySelector('.nav-item:not([hidden])');
-    if (first) show(first.dataset.sec);
+    // Go straight to the first match, so a search answers itself.
+    var all = hitsIn();
+    hitAt = all.length ? 0 : -1;
+    if (all.length) goToHit(all[0]);
+    else {
+      var first = nav.querySelector('.nav-item:not([hidden])');
+      if (first) show(first.dataset.sec);
+    }
   }
-  if (q) q.addEventListener('input', search);
+  if (q) {
+    q.addEventListener('input', search);
+    q.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      var all = hitsIn();
+      if (!all.length) return;
+      hitAt = (hitAt + 1) % all.length;
+      goToHit(all[hitAt]);
+    });
+  }
 
   // Saving stays in the window. The endpoints redirect back to the settings
   // page, which a fetch follows and reads as success.
@@ -766,6 +805,31 @@ window.wireSettings = function (root) {
         });
     });
   }
+
+  // ---- Notifications: each type shows only its own fields --------------
+  root.querySelectorAll('select.destkind').forEach(function (sel) {
+    var form = sel.form;
+    function apply() {
+      var k = sel.value;
+      form.querySelectorAll('[data-kinds]').forEach(function (f) {
+        var on = f.dataset.kinds.split(' ').indexOf(k) !== -1;
+        f.hidden = !on;
+        if (!on) return;
+        var labels = JSON.parse(f.dataset.labels || '{}'), helps = JSON.parse(f.dataset.helps || '{}');
+        var lab = f.querySelector('label'), help = f.querySelector('.help');
+        if (lab && labels[k]) lab.textContent = labels[k];
+        if (help) help.textContent = helps[k] || '';
+        var wh = f.querySelector('input[name="webhook"]');
+        if (wh) {
+          wh.type = k === 'webhook' ? 'text' : 'password';
+          wh.placeholder = k === 'webhook' ? 'http://192.168.1.10:8791/notify'
+                                           : 'https://discord.com/api/webhooks/...';
+        }
+      });
+    }
+    sel.addEventListener('change', apply);
+    apply();
+  });
 
   // ---- Storage: where recordings go -----------------------------------
   // Its own scope: this function's other panels use the same short names.
@@ -867,6 +931,79 @@ window.wireSettings = function (root) {
     });
   }
 
+  // ---- Remote access: Cloudflare fields only when it is picked ---------
+  var am = root.querySelector('#am'), cfbox = root.querySelector('#cfbox');
+  if (am && cfbox) am.addEventListener('change', function () { cfbox.hidden = am.value !== 'cloudflare'; });
+
+  // ---- Guide: time zone from this browser ------------------------------
+  var tzb = root.querySelector('#tzbrowser'),
+      tzsel = root.querySelector('select[name="timezone"]');
+  if (tzb && tzsel) {
+    var here = '';
+    try { here = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+    var offered = here && Array.prototype.some.call(tzsel.options, function (o) { return o.value === here; });
+    if (offered && tzsel.value !== here) {
+      tzb.hidden = false;
+      tzb.textContent = 'Use this browser\'s time zone (' + here + ')';
+      tzb.addEventListener('click', function () { tzsel.value = here; tzb.hidden = true; });
+    }
+  }
+
+  // ---- Help and about: updates and the log ---------------------------
+  var upd = root.querySelector('#updcheck');
+  if (upd) {
+    upd.addEventListener('click', function () {
+      var say = root.querySelector('#updsay');
+      upd.disabled = true; say.className = 'note'; say.textContent = 'Checking...';
+      fetch('/api/update/check', {method: 'POST'}).then(CE.readJson).then(function (d) {
+        upd.disabled = false;
+        if (!d.ok) { say.className = 'note bad'; say.textContent = d.error || 'Could not check.'; return; }
+        say.className = 'note ok';
+        say.textContent = d.latest && d.latest !== d.current
+          ? 'Version ' + d.latest + ' is available.' : 'You have the latest version.';
+      }).catch(function () { upd.disabled = false; say.className = 'note bad'; say.textContent = 'Could not check.'; });
+    });
+  }
+  var logshow = root.querySelector('#logshow');
+  if (logshow) {
+    logshow.addEventListener('click', function () {
+      var box = root.querySelector('#logtext');
+      fetch('/api/server-log?lines=300').then(CE.readJson).then(function (d) {
+        box.hidden = false;
+        box.textContent = (d.ok && d.text) ? d.text : 'Nothing logged in the last week.';
+        box.scrollTop = box.scrollHeight;
+      });
+    });
+    root.querySelector('#logdl').addEventListener('click', function () {
+      location.href = '/api/server-log?download=1&lines=5000';
+    });
+  }
+
+  // ---- Users: edit a password or access in place ------------------------
+  var plist = root.querySelector('#peoplelist');
+  if (plist) {
+    plist.addEventListener('click', function (e) {
+      var b = e.target.closest('.useredit-open'); if (!b) return;
+      var row = plist.querySelector('.useredit-row[data-uid="' + b.dataset.uid + '"]');
+      if (row) row.hidden = !row.hidden;
+    });
+    plist.addEventListener('submit', function (e) {
+      var f = e.target.closest('form.useredit'); if (!f) return;
+      e.preventDefault();
+      var say = f.querySelector('.note');
+      fetch(f.action, {method: 'POST', body: new URLSearchParams(new FormData(f))})
+        .then(CE.readJson).then(function (d) {
+          say.className = 'note' + (d.ok ? ' ok' : ' bad');
+          say.textContent = d.ok ? 'Saved.' : d.error;
+          if (d.ok) {
+            f.querySelector('[name="password"]').value = '';
+            var cell = f.closest('tr').previousElementSibling.querySelector('.userrole');
+            if (cell) cell.textContent = d.role === 'admin' ? 'Administrator' : 'Standard';
+          }
+        });
+    });
+  }
+
   // ---- People: add a person -------------------------------------------
   //
   // Answers in place: the new row joins the list, so the window stays open
@@ -891,7 +1028,8 @@ window.wireSettings = function (root) {
               name = document.createElement('td'), role = document.createElement('td'),
               act = document.createElement('td'), b = document.createElement('b');
           b.textContent = d.username; name.appendChild(b);
-          role.className = 'tiny dim'; role.textContent = d.role;
+          role.className = 'tiny dim userrole';
+          role.textContent = d.role === 'admin' ? 'Administrator' : 'Standard';
           act.style.textAlign = 'right';
           var f = document.createElement('form');
           f.method = 'post'; f.action = '/settings/users/' + d.id + '/delete';
@@ -1162,19 +1300,15 @@ window.wireSettings = function (root) {
       sel.innerHTML = h;
     };
     var drawPause = function (paused) {
-      var btn = root.querySelector('#recpausebtn'), say = root.querySelector('#recpausesay');
-      if (!btn || !say) return;
-      btn.textContent = paused ? 'Resume recordings' : 'Pause recordings';
-      btn.dataset.paused = paused ? '1' : '0';
-      say.hidden = !paused;
+      var box = root.querySelector('#recpausebtn');
+      if (box) box.checked = !!paused;
     };
     var pausebtn = root.querySelector('#recpausebtn');
     if (pausebtn) {
-      pausebtn.addEventListener('click', function () {
-        var turnOn = pausebtn.dataset.paused !== '1';
+      pausebtn.addEventListener('change', function () {
         fetch('/settings/recorder/pause', {method: 'POST',
           headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-          body: 'on=' + (turnOn ? '1' : '0')})
+          body: 'on=' + (pausebtn.checked ? '1' : '0')})
           .then(CE.readJson).then(function (d) { if (d.ok) drawPause(d.paused); });
       });
     }
@@ -1277,14 +1411,15 @@ window.wireSettings = function (root) {
       // nothing left to fill in.
       if (!d.ok || !root.querySelector('#recform')) return;
       drawPause(d.paused);
-      verdict(root.querySelector('#recverdict'), d.available,
-        d.available ? 'CouchElephant can record on this install.'
-                    : d.why + (d.plex ? ' Until then every recording is made by Plex.' : ''));
+      // Said only when something is wrong; a working DVR needs no notice.
+      var rv = root.querySelector('#recverdict');
+      if (d.available) { if (rv) rv.hidden = true; }
+      else verdict(rv, false, d.why + (d.plex ? ' Until then every recording is made by Plex.' : ''));
       drawTuners();
       var enc = root.querySelector('#recencsay');
       if (enc && d.encoder) {
         enc.textContent = 'In use now: ' +
-          (d.encoder === 'vaapi' ? 'the graphics chip.' : 'software.');
+          (d.encoder === 'vaapi' ? 'the graphics chip.' : 'the processor.');
       }
       var lib = d.library || {}, hs = root.querySelector('#rechandsay');
       if (hs && d.available && !lib.mounted) {
@@ -1336,7 +1471,7 @@ window.wireSettings = function (root) {
           put(s ? '#recsf' : '#recmf', x.path);
           put(s ? '#recss' : '#recms', x.section_id);
         });
-        recform.requestSubmit();
+        (root.querySelector('#handoverform') || recform).requestSubmit();
       });
     });
   }
@@ -1349,16 +1484,16 @@ window.wireSettings = function (root) {
       fetch('/api/tv/devices').then(CE.readJson).then(function (d) {
         var rows = (d.devices || []);
         if (!rows.length) {
-          tvlist.innerHTML = '<div class="empty tiny">No television has been let in yet.</div>';
+          tvlist.innerHTML = '<div class="empty tiny">No devices yet.</div>';
           return;
         }
-        var h = '<table class="stack"><tr><th>Television</th><th>Status</th><th></th></tr>';
+        var h = '<table class="stack"><tr><th>Device</th><th>Status</th><th></th></tr>';
         rows.forEach(function (r) {
-          h += '<tr><td><b>' + CE.esc(r.name || 'Television') + '</b></td>' +
+          h += '<tr><td><b>' + CE.esc(r.name || 'Device') + '</b></td>' +
                '<td class="tiny dim">' + (r.approved_at
                  ? (r.last_seen ? 'last seen ' + CE.fmtDay(r.last_seen) + ' ' +
-                    CE.fmtTime(r.last_seen) : 'let in, not connected yet')
-                 : 'waiting, showing code ' + CE.esc(r.code || '')) + '</td>' +
+                    CE.fmtTime(r.last_seen) : 'approved, not connected yet')
+                 : 'waiting for approval, code ' + CE.esc(r.code || '')) + '</td>' +
                '<td style="text-align:right;white-space:nowrap">' +
                (r.approved_at ? '<button type="button" class="tiny" data-tvset="' + r.id +
                                 '">Settings</button> ' : '') +
@@ -1369,13 +1504,11 @@ window.wireSettings = function (root) {
             h += '<tr class="tvsetrow" data-tvsetfor="' + r.id + '" hidden><td colspan="3">' +
                  '<label class="row"><input type="checkbox" data-tvallow="' + r.id + '"' +
                  (r.allow_delete ? ' checked' : '') + '>' +
-                 '<span>Allow delete. This television can then delete a recording ' +
-                 'for good, from CouchElephant' + (CE.plexTakes() ? ' and from Plex' : '') + '.</span></label>' +
+                 '<span>Can delete recordings' + (CE.plexTakes() ? ' (also in Plex)' : '') + '</span></label>' +
                  (tvlist.dataset.auth && tvlist.dataset.auth !== 'none'
                    ? '<label class="row"><input type="checkbox" data-tvallowset="' + r.id + '"' +
                      (r.allow_settings ? ' checked' : '') + '>' +
-                     '<span>Allow settings. This television can then change Settings, ' +
-                     'except sign-in, people, televisions, backups and secret keys.</span></label>'
+                     '<span>Can change settings (not sign-in, users, devices, backups or keys)</span></label>'
                    : '') + '</td></tr>';
           }
         });
@@ -1412,7 +1545,7 @@ window.wireSettings = function (root) {
             {method: 'POST', body: new URLSearchParams({code: code.value})})
         .then(CE.readJson).then(function (j) {
           tvmsg.className = 'note said ' + (j.ok ? 'ok' : 'bad');
-          tvmsg.textContent = j.ok ? j.name + ' is let in.' : j.error;
+          tvmsg.textContent = j.ok ? j.name + ' is approved.' : j.error;
           if (j.ok) { code.value = ''; drawTvs(); }
         });
     });
@@ -1723,6 +1856,8 @@ window.wireSettings = function (root) {
   // Channel numbers and guide links: each change is saved at once.
   var cnlist = root.querySelector('#cnlist');
   if (cnlist) {
+    var langs = {};
+    try { langs = JSON.parse(cnlist.dataset.langs || '{}'); } catch (e) {}
     var cnq = cnlist.parentNode.querySelector('#cnq');
     var cnerr = cnlist.parentNode.querySelector('#cnerr');
     var cnpost = function (vcn, o) {
@@ -1742,17 +1877,33 @@ window.wireSettings = function (root) {
         cnlist.innerHTML = d.channels.map(function (c) {
           var link = c.guide_name ? c.guide_name + ' (' + c.guide_source + ')' :
             (c.guide_link_by === 'user' ? 'No guide' : 'Automatic');
-          return '<div class="chrow cnrow" data-vcn="' + CE.esc(c.vcn) + '">' +
+          var v = CE.esc(c.vcn);
+          var det = c.language_detected && langs[c.language_detected] ? langs[c.language_detected][1] : '';
+          var lang = '<select class="cnlang" aria-label="Language of ' + v + '">' +
+            '<option value="">' + (det ? 'Detected: ' + CE.esc(det) : 'Preferred language') + '</option>' +
+            Object.keys(langs).map(function (code) {
+              return '<option value="' + code + '"' + (code === c.language_override ? ' selected' : '') +
+                '>' + CE.esc(langs[code][0]) + '</option>';
+            }).join('') + '</select>';
+          return '<div class="chrow cnrow" data-vcn="' + v + '">' +
+            '<img class="chart" alt="" src="/logo/' + encodeURIComponent(c.vcn) + '?v=' + CE.esc(c.logo_v) + '">' +
             '<div class="chmeta"><b>' + CE.esc(c.vcn + ' ' + c.call_sign) + '</b> ' +
+            '<span class="dim tiny">' + CE.esc(c.network) + '</span> ' +
             '<span class="dim tiny cnlink">' + CE.esc(link) + '</span>' +
             (c.iptv ? ' <span class="pill">playlist</span>' : '') +
-            (c.clash ? ' <span class="pill bad" title="Another channel wanted this number, so this one was given the next free one.">number was taken</span>' : '') + '</div>' +
-            '<input class="cnnum" aria-label="Number of ' + CE.esc(c.vcn) + '" value="' +
-            CE.esc(c.user_number) + '" placeholder="' + CE.esc(c.vcn) + '" style="width:76px"> ' +
+            (c.clash ? ' <span class="pill bad" title="Another channel already had this number, so this one got the next free one.">number was taken</span>' : '') +
+            (c.custom_logo ? ' <span class="pill ce">custom logo</span>' : '') + '</div>' +
+            '<div class="chacts">' +
+            '<input class="cnnum" aria-label="Number of ' + v + '" value="' +
+            CE.esc(c.user_number) + '" placeholder="' + v + '" style="width:76px">' +
+            lang +
             '<label class="tiny"><input type="checkbox" class="cnhide"' +
-            (c.hidden ? ' checked' : '') + '> Hide</label> ' +
-            '<button type="button" class="tiny cnpick">Guide link</button>' +
-            '<span class="cnpicker"></span><span class="chsay"></span></div>';
+            (c.hidden ? ' checked' : '') + '> Hide</label>' +
+            '<label class="chup tiny"><input type="file" accept="image/*" hidden>' +
+            '<span class="btnlike">' + (c.has_logo ? 'Change logo' : 'Add logo') + '</span></label>' +
+            (c.custom_logo ? '<button type="button" class="tiny chreset">Reset logo</button>' : '') +
+            '<button type="button" class="tiny cnpick">Guide listing</button>' +
+            '</div><span class="cnpicker"></span><span class="chsay"></span></div>';
         }).join('') || '<span class="help">No channels yet.</span>';
         // Put the status note back on the redrawn row so "Saved" does not flash away.
         if (note && note.vcn) {
@@ -1778,6 +1929,27 @@ window.wireSettings = function (root) {
       var row = e.target.closest('.cnrow');
       if (!row) return;
       var say = row.querySelector('.chsay'), vcn = row.dataset.vcn, o = null;
+      if (e.target.type === 'file') {
+        var f = e.target;
+        if (!f.files || !f.files[0]) return;
+        var fd = new FormData(); fd.append('logo', f.files[0]);
+        say.className = 'chsay'; say.textContent = 'Uploading...';
+        fetch('/settings/channels/' + encodeURIComponent(vcn) + '/logo', {method: 'POST', body: fd})
+          .then(CE.readJson).then(function (j) {
+            if (j.ok) cndraw({vcn: vcn, text: 'Saved', kind: 'ok'});
+            else { say.className = 'chsay bad'; say.textContent = j.error || 'That did not work.'; }
+          });
+        return;
+      }
+      if (e.target.classList.contains('cnlang')) {
+        fetch('/settings/channels/' + encodeURIComponent(vcn) + '/language',
+              {method: 'POST', body: new URLSearchParams({language_override: e.target.value})})
+          .then(CE.readJson).then(function (j) {
+            say.className = 'chsay ' + (j.ok ? 'ok' : 'bad');
+            say.textContent = j.ok ? 'Saved' : (j.error || 'That did not work.');
+          });
+        return;
+      }
       if (e.target.classList.contains('cnnum')) o = {number: e.target.value};
       else if (e.target.classList.contains('cnhide')) o = {hidden: e.target.checked ? '1' : '0'};
       else if (e.target.classList.contains('cnsel')) o = {guide_channel_id: e.target.value};
@@ -1794,11 +1966,20 @@ window.wireSettings = function (root) {
       });
     });
     cnlist.addEventListener('click', function (e) {
+      var rs = e.target.closest('.chreset');
+      if (rs) {
+        var rvcn = rs.closest('.cnrow').dataset.vcn;
+        fetch('/settings/channels/' + encodeURIComponent(rvcn) + '/logo/reset', {method: 'POST'})
+          .then(CE.readJson).then(function (j) {
+            cndraw({vcn: rvcn, text: j.ok ? 'Saved' : (j.error || 'That did not work.'), kind: j.ok ? 'ok' : 'bad'});
+          });
+        return;
+      }
       var btn = e.target.closest('.cnpick');
       if (!btn) return;
-      var host = btn.parentNode.querySelector('.cnpicker');
+      var host = btn.closest('.cnrow').querySelector('.cnpicker');
       fetch('/api/guide-channels?limit=200').then(CE.readJson).then(function (d) {
-        host.innerHTML = '<select class="cnsel" aria-label="Guide channel"><option value="">Automatic</option>' +
+        host.innerHTML = '<select class="cnsel" aria-label="Guide listing"><option value="">Automatic</option>' +
           '<option value="none">No guide</option>' + (d.channels || []).map(function (g) {
             return '<option value="' + g.id + '">' + CE.esc(g.name + ' (' + g.source + ')') + '</option>';
           }).join('') + '</select>';
@@ -1849,7 +2030,7 @@ window.wireSettings = function (root) {
     };
     // Back on this tab after the page reloads, so the folders are the next thing.
     var again = function () {
-      location.href = '/settings#recording/recorder';
+      location.href = '/settings#recording/plex';
       if (location.pathname === '/settings') location.reload();
     };
     var libPost = function (data) {
@@ -1899,9 +2080,9 @@ window.wireSettings = function (root) {
     function arPaintStats(st) {
       if (!arStats) return;
       var s = st || {};
-      arStats.textContent = (s.ad_signatures || 0) + ' ad signatures, ' +
-        (s.feedback || 0) + ' verified skips, ' +
-        (s.outbox || 0) + ' queued to share';
+      arStats.textContent = (s.ad_signatures || 0) + ' commercials known, ' +
+        (s.feedback || 0) + ' skips checked, ' +
+        (s.outbox || 0) + ' waiting to share';
     }
     function arSetMsg(text, kind) {
       if (!arMsg) return;
@@ -1995,6 +2176,10 @@ window.wireSettings = function (root) {
   applyAdvanced(advOn());
   // /settings#recording/recorder opens that tab, so a reload lands where it left.
   var want = /^#([a-z]+)\/([a-z-]+)$/.exec(location.hash || '');
+  // Saved links to tabs that were merged or renamed still land in the right place.
+  var MOVED = {'recording/plex-recordings': 'recording/plex',
+               'guide/language': 'guide/numbers', 'guide/art': 'guide/numbers', 'guide/logos': 'guide/numbers'};
+  if (want && MOVED[want[1] + '/' + want[2]]) want = [null].concat(MOVED[want[1] + '/' + want[2]].split('/'));
   if (want && secs.some(function (x) {
     return x.dataset.sec === want[1] && x.dataset.tab === want[2] &&
       !(x.dataset.advanced === '1' && !advOn());

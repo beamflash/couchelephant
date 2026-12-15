@@ -26,6 +26,16 @@ def api_update(request: Request):
     return JSONResponse(data)
 
 
+@router.post("/api/update/check")
+def api_update_check(request: Request):
+    """Look for a new version now, not at the daily check."""
+    try:
+        updates.latest(True)
+    except Exception as err:
+        return JSONResponse({"ok": False, "error": f"Could not check: {err}"})
+    return api_update(request)
+
+
 @router.post("/api/update/apply")
 async def api_update_apply(request: Request):
     if not _is_admin(request):

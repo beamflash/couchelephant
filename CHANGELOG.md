@@ -1,5 +1,45 @@
 # Changelog
 
+## 1.5.88 - 2026-12-15
+
+### Changed
+
+- **Settings use the names other DVR apps use.** Every label, heading and help
+  line was checked against Plex, Channels DVR, Jellyfin and Emby. Made-up
+  names, notices that only said things were fine, and long explanations are
+  gone. The main moves:
+  - **Recording** is now four tabs: Recording, Commercials, Storage and Plex.
+    "Who records" and "Behavior" are gone. "Record new shows with" is
+    **Default DVR**. Pause is a **Pause the DVR** switch.
+  - **Live TV** saves only its own fields. "Picture quality of the copy you
+    watch" is **Video conversion**.
+  - **Guide** has one **Channels** table: number, language, logo, hide and
+    guide listing on each row. The Languages, Artwork and Logos tabs are
+    merged into it. The time zone list starts with US zones and offers this
+    browser's zone.
+  - **Channel sources**: Guide data, IPTV playlists, Plex server and Program
+    info. Every box has a label.
+  - **Notifications** (was Alerts) shows only the fields for the type you pick.
+  - **Remote access** has one switch: Allow access from outside your home
+    network. Cloudflare fields show only when Cloudflare Access is picked.
+  - **Users** (was People): edit a user's password or access on their row.
+  - **Backup**: Scheduled backups and Database copy.
+  - **AI Services** is a short list; each service opens when you set it up.
+  - **Show advanced settings** now also hides the power-user options:
+    trusted proxies, video conversion, commercial fingerprints and Plex
+    details.
+- **Help and about** shows the server address, web port, data and recordings
+  folders, a Check for updates button and the server log (view and download).
+
+### Fixed
+
+- **Settings search goes to the setting.** A result opens the tab that holds
+  it and scrolls to it. Each tab shows its match count, and Enter steps to
+  the next match.
+- **Storage tab showed only in Plex houses.** It now shows on every server.
+- **The Plex server tab said CouchElephant "rides on" Plex.** Plex is optional,
+  and the page now says so.
+
 ## 1.5.87 - 2026-12-15
 
 ### Added

@@ -18,7 +18,7 @@ def test_the_switch_starts_off_and_asks_for_an_account_first(signin_tab):
     assert not page.is_checked("#awayon")
     page.click("#awayon")
     page.wait_for_selector("#awaymsg:not([hidden])")
-    assert "Make an account first" in page.inner_text("#awaymsg")
+    assert "Create an account first" in page.inner_text("#awaymsg")
     assert not page.is_checked("#awayon")
     assert page.is_visible("#awayfix")
     assert not exposure.away_on()
@@ -141,6 +141,7 @@ def test_a_domain_for_a_real_certificate(signin_tab, monkeypatch):
 def test_trusted_proxies_are_saved_and_wide_ones_refused(signin_tab):
     from app import db
     page = signin_tab
+    page.check("#showadvsettings")     # a power-user option
     page.fill("#awayproxies", "0.0.0.0/0")
     page.click("#awayproxiesgo")
     page.wait_for_selector("#awayproxiessay:not([hidden])")

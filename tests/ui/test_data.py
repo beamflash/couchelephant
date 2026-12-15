@@ -31,13 +31,12 @@ def _options(page, sel):
 def test_the_section_has_the_three_ways_out(data):
     tabs = data.eval_on_selector_all(
         "#settabs .tab", "els => els.map(e => e.textContent.trim())")
-    assert tabs == ["Export & import", "Snapshots", "Database"]
+    assert tabs == ["Export & import", "Scheduled backups", "Database copy"]
 
 
 def test_the_export_panel_says_what_is_left_out(data):
     text = data.locator('section[data-tab="export"]').inner_text()
-    assert "guide is not in it" in text
-    assert "Include secrets" in text
+    assert "Include passwords and keys" in text
     assert not data.locator("#expsecrets").is_checked(), "the token is opt in"
 
 

@@ -1,11 +1,11 @@
 # Accounts
 
-Three modes, under **Settings, Accounts**. A fresh install uses the first.
+Three modes, under **Settings, Devices and remote access, Remote access**. A fresh install uses the first.
 
 | Mode | Who decides | Right for |
 | --- | --- | --- |
 | **Off** | nobody | A box on your own network |
-| **Local** | CouchElephant | A handful of people, no other infrastructure |
+| **On, with accounts on this server** | CouchElephant | A handful of people, no other infrastructure |
 | **Cloudflare Access** | Cloudflare | Anything reachable from the internet |
 
 ## Off
@@ -18,14 +18,14 @@ a forced account creation is a wall in front of a thing you have not decided to
 keep. It is the wrong setting the moment this is reachable from anywhere but
 your own network.
 
-## Local accounts
+## On, with accounts on this server
 
 Turn it on and the next visitor is asked to create the first account, which is
 the administrator. After that, `/login`.
 
 Every account can use the guide, the schedule and the passes. Only an
 administrator can change settings, manage accounts or artwork, run backups,
-configure the backing store, or export and import. The first account is the
+configure the database copy, or export and import. The first account is the
 administrator; with Cloudflare Access, later visitors arrive as plain users.
 
 Passwords are scrypt hashed with a per-user random salt. Session tokens are
@@ -65,7 +65,7 @@ Access breaks, reach the box on your own network and switch back.
 
 ## Away from home
 
-Under **Settings, Accounts, Sign-in**, **Use away from home**. It is off by
+Under **Settings, Devices and remote access, Remote access**, **Allow access from outside your home network**. It is off by
 default. Leave it off if you reach the box over a VPN or an existing tunnel:
 those look like your home network, and nothing here is needed.
 
@@ -83,7 +83,7 @@ in administrator. The one exception is pairing over HTTPS to your own domain
 once it holds a real certificate (see below).
 
 The admin tools behind Settings stay home only too: import and export,
-backups, the backing store, updates, the device list, the connect QR code and
+backups, the database copy, updates, the device list, the connect QR code and
 the library folder suggestions. `/api/tv/settings` answers from outside only to
 a paired device with its key. The two reads an issue report needs
 (`/api/report/server` and `/api/report/email`) follow the same rule.
@@ -115,7 +115,7 @@ proxy therefore signs in too.
 
 Forwarding headers (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) are read in
 one place and only from a trusted proxy. List your proxies under the switch, in
-**Trusted proxies**, one address or range per line. Ranges wider than /8 for
+**Trusted proxies** (shown with **Show advanced settings** on), one address or range per line. Ranges wider than /8 for
 IPv4 or /32 for IPv6 are refused. A request that carries a forwarding header
 from a peer that is not listed is never home, and the self-check warns about
 it for a day.
@@ -155,9 +155,9 @@ HTTPS carry `Strict-Transport-Security`. With a real certificate, browsers
 then remember to use HTTPS for that domain for a year. Turning the switch off
 closes HTTPS, so those browsers cannot open the domain until it is on again.
 
-### A real certificate for a domain
+### Your own domain
 
-Under the switch, **A real certificate**, enter a domain (for example
+Under the switch, in **Your own domain**, enter a domain (for example
 `tv.example.org`). The domain must point at your home's internet address, and
 your router must send port 443 to the CouchElephant port. CouchElephant gets a free
 certificate from Let's Encrypt with TLS-ALPN-01: Let's Encrypt connects to the

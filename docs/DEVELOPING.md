@@ -10,7 +10,7 @@ COUCHELEPHANT_LOGOS=./dev-logos \
 uvicorn app.web:app --reload --port 8710
 ```
 
-Then open `http://127.0.0.1:8710`. Add a tuner and a guide under Settings, Guide, Sources,
+Then open `http://127.0.0.1:8710`. Add a tuner and a guide under Settings, Channel sources,
 or connect Plex if you use it.
 
 ## Deploying
