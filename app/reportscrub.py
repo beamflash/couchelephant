@@ -33,6 +33,7 @@ SETTINGS_ALLOW = (
     "adskip_ai_enabled", "adskip_ai_live", "adskip_ai_recorded_provider",
     "adskip_ai_recorded_model", "adskip_ai_live_provider", "adskip_ai_live_model",
     "adskip_ai_auto_backfill_failed",
+    "adrecon_enabled", "adrecon_share",
 )
 # Sent, but only after the address is masked.
 ADDRESS_SETTINGS = ("plex_url", "tuner_url")
@@ -50,7 +51,8 @@ NEVER_SENT_PLAIN = (
     "sd_backoff_action", "sd_backoff_message", "sd_backoff_step",
     "sd_stop_code", "sd_stop_message",
     "sd_images_until", "sd_images_code", "sd_images_message", "sd_last_attempt",
-    "adskip_ai_onboarded")
+    "adskip_ai_onboarded",
+    "adrecon_last_sync", "adrecon_last_push", "adrecon_etag")
 # Keys inside a guide source's stored settings that are secrets: a location
 # can be a link with a login in it.
 SECRET_SOURCE_KEYS = ("location", "password", "url", "sha1", "username")

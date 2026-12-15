@@ -640,6 +640,48 @@ CREATE TABLE IF NOT EXISTS channel_genres (
     PRIMARY KEY (genre_bit, vcn_major, vcn_minor, channel_vcn)
 ) WITHOUT ROWID;
 
+-- Anonymous Chromaprint ad-recon store and implicit playback feedback.
+CREATE TABLE IF NOT EXISTS ad_recon_signatures (
+    sig_id          TEXT PRIMARY KEY,
+    fp_b64          TEXT NOT NULL,
+    band0           INTEGER NOT NULL,
+    band1           INTEGER NOT NULL,
+    band2           INTEGER NOT NULL,
+    band3           INTEGER NOT NULL,
+    duration_s      INTEGER NOT NULL,
+    kind            TEXT NOT NULL DEFAULT 'ad',
+    source          TEXT NOT NULL DEFAULT 'local',
+    votes_pos       INTEGER NOT NULL DEFAULT 1,
+    votes_neg       INTEGER NOT NULL DEFAULT 0,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    last_matched_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_adrecon_sig_kind ON ad_recon_signatures(kind, votes_pos, votes_neg);
+CREATE INDEX IF NOT EXISTS idx_adrecon_sig_bands ON ad_recon_signatures(band0, band1, band2, band3);
+CREATE INDEX IF NOT EXISTS idx_adrecon_sig_updated ON ad_recon_signatures(updated_at);
+
+CREATE TABLE IF NOT EXISTS ad_recon_feedback (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    recording_id INTEGER NOT NULL,
+    break_start_s REAL NOT NULL,
+    break_end_s   REAL NOT NULL,
+    outcome      TEXT NOT NULL,
+    implied_s    REAL,
+    created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_adrecon_fb_rec ON ad_recon_feedback(recording_id, break_start_s, outcome);
+
+CREATE TABLE IF NOT EXISTS ad_recon_outbox (
+    sig_id    TEXT PRIMARY KEY,
+    fp_b64    TEXT NOT NULL,
+    duration_s INTEGER NOT NULL,
+    kind      TEXT NOT NULL,
+    votes_pos INTEGER NOT NULL DEFAULT 1,
+    votes_neg INTEGER NOT NULL DEFAULT 0,
+    queued_at INTEGER NOT NULL
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS channels_fts USING fts5(
     vcn,
     call_sign,
@@ -744,6 +786,12 @@ DEFAULTS = {
     # after it was watched.
     "oneoff_keep": "all",
     "oneoff_keep_days": "7",
+    # Local non-AI ad recon learning & strict opt-in anonymous sharing.
+    "adrecon_enabled": "1",
+    "adrecon_share": "0",
+    "adrecon_last_sync": "0",
+    "adrecon_last_push": "0",
+    "adrecon_etag": "",
 }
 
 
