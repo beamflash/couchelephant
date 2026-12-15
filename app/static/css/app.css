@@ -919,12 +919,25 @@ body.signin .pt-nav{display:none}
 .nav-item .hits{margin-left:auto;font-size:11px;color:var(--dim);font-weight:400}
 .nav-none{padding:10px;font-size:13px;color:var(--dim)}
 .settings-main{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
-.settings-topbar{display:flex;align-items:center;gap:12px;padding:10px 44px 0 24px;
-  border-bottom:1px solid var(--line);flex:0 0 auto;min-height:42px}
-.settings-tabs{display:flex;gap:4px;padding:0;min-width:0;overflow-x:auto}
+.settings-topbar{display:flex;flex-direction:column;padding:0 24px;
+  border-bottom:1px solid var(--line);flex:0 0 auto}
+/* Row one: the window-wide toggle, kept clear of the X in the corner. */
+.settings-head{display:flex;justify-content:flex-end;align-items:center;
+  min-height:44px;padding-right:28px}
+.settings-adv-toggle{display:inline-flex;align-items:center;gap:7px;
+  font-size:12px;color:var(--dim);cursor:pointer;white-space:nowrap}
+/* Row two: the tabs, full width. Too many to fit = they scroll sideways, and a
+   fade on the cut edge says there is more. */
+.settings-tabbar{position:relative;min-width:0}
+.settings-tabbar::before,.settings-tabbar::after{content:"";position:absolute;top:0;
+  bottom:0;width:36px;pointer-events:none;opacity:0;transition:opacity .15s}
+.settings-tabbar::before{left:0;background:linear-gradient(to right,var(--panel),transparent)}
+.settings-tabbar::after{right:0;background:linear-gradient(to left,var(--panel),transparent)}
+.settings-tabbar.fade-l::before,.settings-tabbar.fade-r::after{opacity:1}
+.settings-tabs{display:flex;gap:4px;padding:0;min-width:0;overflow-x:auto;
+  scrollbar-width:none}
+.settings-tabs::-webkit-scrollbar{display:none}
 .settings-tabs:empty{display:none}
-.settings-adv-toggle{margin-left:auto;display:inline-flex;align-items:center;gap:7px;
-  padding:6px 0 8px;font-size:12px;color:var(--dim);cursor:pointer;white-space:nowrap}
 .settings-adv-toggle input[type=checkbox]{flex:0 0 auto;width:auto;margin:0}
 .settings-tabs .tab{padding:8px 14px;background:none;border:none;
   border-bottom:2px solid transparent;color:var(--dim);font:inherit;font-size:14px;
@@ -1030,10 +1043,13 @@ body.setpage .settings-window{height:calc(100vh - 190px);max-height:none}
   .settings-nav::-webkit-scrollbar{display:none}
   .settings-title{display:none}
   .settings-search{flex:0 0 190px;width:190px;margin:0}
-  .nav-item{flex:0 0 auto;white-space:nowrap;padding:9px 13px}
-  .settings-topbar{padding:10px 40px 0 16px;flex-wrap:wrap}
-  .settings-tabs{overflow-x:auto;padding:0;scrollbar-width:none}
-  .settings-tabs::-webkit-scrollbar{display:none}
+  .nav-item{flex:0 0 auto;width:auto;white-space:nowrap;padding:9px 13px}
+  .settings-topbar{padding:0 16px}
+  .settings-head{min-height:38px;padding-right:0}
+  /* The section row scrolls under the X here, so the X gets the row's own
+     color and a soft edge instead of sitting on top of a name. */
+  .setclose{top:14px;right:4px;padding:2px 8px;background:var(--bg);
+    box-shadow:-14px 0 12px var(--bg)}
   .settings-content{padding:16px 16px 24px}
   body.setpage main{padding:0}
   body.setpage .settings-window{height:auto;border-radius:0;border-left:none;

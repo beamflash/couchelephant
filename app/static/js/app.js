@@ -584,7 +584,36 @@ window.wireSettings = function (root) {
       s.hidden = !(s.dataset.sec === sec && s.dataset.tab === tab);
     });
     content.scrollTop = 0;
+    // Bring the chosen tab into view when the strip is scrolled.
+    var cur = tabs.querySelector('.tab.sel');
+    if (cur) {
+      if (cur.offsetLeft < tabs.scrollLeft) tabs.scrollLeft = cur.offsetLeft;
+      else if (cur.offsetLeft + cur.offsetWidth > tabs.scrollLeft + tabs.clientWidth)
+        tabs.scrollLeft = cur.offsetLeft + cur.offsetWidth - tabs.clientWidth;
+    }
+    tabFade();
   }
+
+  // Fade whichever edge of the tab strip has more tabs past it.
+  var tabbar = root.querySelector('#settabbar');
+  function tabFade() {
+    if (!tabbar) return;
+    var more = tabs.scrollWidth - tabs.clientWidth - tabs.scrollLeft;
+    tabbar.classList.toggle('fade-l', tabs.scrollLeft > 1);
+    tabbar.classList.toggle('fade-r', more > 1);
+  }
+  tabs.addEventListener('scroll', tabFade, {passive: true});
+  function onResize() {
+    if (!document.contains(tabs)) { window.removeEventListener('resize', onResize); return; }
+    tabFade();
+  }
+  window.addEventListener('resize', onResize);
+  // A plain mouse wheel scrolls the strip sideways when it overflows.
+  tabs.addEventListener('wheel', function (e) {
+    if (tabs.scrollWidth <= tabs.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    tabs.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }, {passive: false});
 
   nav.querySelectorAll('.nav-item').forEach(function (b) {
     b.addEventListener('click', function () { show(b.dataset.sec); });

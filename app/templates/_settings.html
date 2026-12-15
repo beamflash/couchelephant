@@ -126,12 +126,17 @@
 
   <div class="settings-main">
     <div class="settings-topbar">
-      <div class="settings-tabs" id="settabs"></div>
-      <label class="settings-adv-toggle">
-        <input type="checkbox" id="showadvsettings"
-               {{ 'checked' if settings.show_advanced_settings == '1' }}>
-        <span>Show advanced power-user settings</span>
-      </label>
+      {# The toggle changes the whole window, so it sits above the tabs, beside the X. #}
+      <div class="settings-head">
+        <label class="settings-adv-toggle">
+          <input type="checkbox" id="showadvsettings"
+                 {{ 'checked' if settings.show_advanced_settings == '1' }}>
+          <span>Show advanced power-user settings</span>
+        </label>
+      </div>
+      <div class="settings-tabbar" id="settabbar">
+        <div class="settings-tabs" id="settabs"></div>
+      </div>
     </div>
     <div class="settings-content" id="setcontent">
 

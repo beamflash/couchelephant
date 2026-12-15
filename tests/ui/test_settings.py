@@ -279,3 +279,45 @@ def test_a_webhook_destination_can_be_added_and_is_listed(settings):
 def test_a_webhook_with_a_bad_address_is_not_saved(settings):
     _add_webhook(settings, "Broken", "not a url")
     assert settings.locator('table.stack td:has-text("Broken")').count() == 0
+
+
+def test_the_advanced_toggle_sits_above_the_tabs_and_clear_of_them(settings):
+    """The toggle is for the whole window, so it has its own row over the tab
+    strip. It used to share the row and covered the last tab."""
+    settings.click('.nav-item[data-sec="guide"]')
+    toggle = settings.locator(".settings-adv-toggle").bounding_box()
+    close = settings.locator("#setclose").bounding_box()
+    for tab in settings.locator("#settabs .tab").all():
+        box = tab.bounding_box()
+        assert box["y"] >= toggle["y"] + toggle["height"] - 1
+    assert toggle["x"] + toggle["width"] <= close["x"]
+
+
+def test_tabs_that_do_not_fit_scroll_with_a_fade_on_the_cut_edge(settings):
+    settings.set_viewport_size({"width": 390, "height": 800})
+    settings.click('.nav-item[data-sec="guide"]')
+    bar = settings.locator("#settabbar")
+    strip = settings.locator("#settabs")
+    assert strip.evaluate("e => e.scrollWidth > e.clientWidth")
+    assert "fade-r" in bar.get_attribute("class")
+    assert "fade-l" not in bar.get_attribute("class")
+    last = settings.locator("#settabs .tab").last
+    last.click()
+    # The chosen tab is scrolled fully into view, and the fade follows.
+    inside = strip.evaluate(
+        "e => { var t = e.querySelector('.tab.sel');"
+        "  return t.offsetLeft >= e.scrollLeft &&"
+        "    t.offsetLeft + t.offsetWidth <= e.scrollLeft + e.clientWidth + 1; }")
+    assert inside
+    settings.wait_for_function(
+        "() => document.getElementById('settabbar').classList.contains('fade-l')")
+
+
+def test_on_a_phone_the_section_buttons_fit_their_names(settings):
+    """width:100% from the desktop list made every button 800 px wide in the
+    phone row, so the chosen one showed as a bare teal bar."""
+    settings.set_viewport_size({"width": 390, "height": 800})
+    settings.click('.nav-item[data-sec="guide"]')
+    sel = settings.locator(".nav-item.sel").bounding_box()
+    assert sel["width"] < 200
+    assert 0 <= sel["x"] and sel["x"] + sel["width"] <= 390

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.86 - 2026-12-14
+
+### Fixed
+
+- **Settings tabs no longer hide under the advanced toggle.** The **Show
+  advanced power-user settings** checkbox now has its own row above the tabs,
+  next to the close button. Tabs that do not fit scroll sideways, with a fade
+  on the edge that has more, and the chosen tab always scrolls into view.
+- **Settings on a phone.** Each section button in the top row is now as wide
+  as its name (it was 800 px wide, so the row showed one empty teal bar), and
+  the close button no longer sits on top of a section name.
+
 ## 1.5.85 - 2026-12-14
 
 ### Added
