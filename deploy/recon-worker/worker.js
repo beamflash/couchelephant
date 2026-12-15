@@ -8,6 +8,7 @@
 const BUNDLE_KEY = "bundle.json.gz";
 const MAX_BODY_BYTES = 512 * 1024;
 const MAX_SIGNATURES = 20000;
+const MAX_CONTRIB_VOTES = 25;
 const FP_RAW_BYTES = 256;
 const SIG_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -49,6 +50,22 @@ function etagMatches(headerVal, etag) {
   const norm = (s) => s.trim().replace(/^W\//, "");
   const want = norm(etag);
   return headerVal.split(",").some((part) => norm(part) === want || part.trim() === "*");
+}
+
+async function computeSigId(fpB64, kind) {
+  const bin = atob(fpB64);
+  const kindBytes = TEXT_ENC.encode(kind);
+  const buf = new Uint8Array(bin.length + kindBytes.length);
+  for (let i = 0; i < bin.length; i++) {
+    buf[i] = bin.charCodeAt(i);
+  }
+  buf.set(kindBytes, bin.length);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+  let hex = "";
+  for (let i = 0; i < 8; i++) {
+    hex += digest[i].toString(16).padStart(2, "0");
+  }
+  return hex;
 }
 
 function validateSignature(item) {
@@ -191,22 +208,29 @@ async function handleContribute(request, env) {
   const valid = [];
   for (const item of doc.signatures) {
     const clean = validateSignature(item);
-    if (clean) valid.push(clean);
+    if (!clean) continue;
+    const expectedSigId = await computeSigId(clean.fp_b64, clean.kind);
+    if (clean.sig_id !== expectedSigId) continue;
+    clean.votes_pos = Math.min(MAX_CONTRIB_VOTES, clean.votes_pos);
+    clean.votes_neg = Math.min(MAX_CONTRIB_VOTES, clean.votes_neg);
+    valid.push(clean);
   }
 
   if (valid.length > 0) {
     const merged = await loadExistingMap(env);
     for (const item of valid) {
       const prev = merged.get(item.sig_id);
-      if (prev && prev.kind === item.kind) {
-        merged.set(item.sig_id, {
-          sig_id: item.sig_id,
-          fp_b64: item.fp_b64,
-          duration_s: item.duration_s,
-          kind: item.kind,
-          votes_pos: Math.min(1000000, prev.votes_pos + item.votes_pos),
-          votes_neg: Math.min(1000000, prev.votes_neg + item.votes_neg),
-        });
+      if (prev) {
+        if (prev.kind === item.kind && prev.fp_b64 === item.fp_b64) {
+          merged.set(item.sig_id, {
+            sig_id: item.sig_id,
+            fp_b64: item.fp_b64,
+            duration_s: item.duration_s,
+            kind: item.kind,
+            votes_pos: Math.min(1000000, prev.votes_pos + item.votes_pos),
+            votes_neg: Math.min(1000000, prev.votes_neg + item.votes_neg),
+          });
+        }
       } else {
         merged.set(item.sig_id, item);
       }

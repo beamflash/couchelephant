@@ -522,3 +522,251 @@ def test_stats_clear_local_and_tick(monkeypatch, tmp_path):
     assert st2["signatures"] == 0
     assert st2["outbox"] == 0
     assert st2["feedback"] == 0
+
+
+def test_sync_backoff_on_failure_and_force_bypass(monkeypatch):
+    monkeypatch.setenv("COUCHELEPHANT_RECON_URL", "https://recon.test.invalid")
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        return httpx.Response(404)
+
+    monkeypatch.setattr(adrecon, "_http_transport", lambda: httpx.MockTransport(handler))
+
+    t0 = 1_700_000_000
+    # 1st failure -> 15 min backoff.
+    adrecon.tick(now=t0)
+    assert len(calls) == 1
+    assert adrecon._sync_fail_count == 1
+
+    # 5 seconds later: backed off, no retry.
+    adrecon.tick(now=t0 + 5)
+    assert len(calls) == 1
+
+    # After 15 min -> 2nd failure -> 1 h backoff.
+    adrecon.tick(now=t0 + 15 * 60)
+    assert len(calls) == 2
+    assert adrecon._sync_fail_count == 2
+    adrecon.tick(now=t0 + 15 * 60 + 5)
+    assert len(calls) == 2
+
+    # After 1 h -> 3rd failure -> 6 h backoff.
+    adrecon.tick(now=t0 + 15 * 60 + 60 * 60)
+    assert len(calls) == 3
+    assert adrecon._sync_fail_count == 3
+    adrecon.tick(now=t0 + 15 * 60 + 60 * 60 + 5)
+    assert len(calls) == 3
+
+    # force=True bypasses backoff and resets on success.
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        calls.append(f"ok-{request.method}")
+        return httpx.Response(304)
+
+    monkeypatch.setattr(adrecon, "_http_transport", lambda: httpx.MockTransport(ok_handler))
+    res = adrecon.sync_once(force=True)
+    assert res["ok"] is True
+    assert adrecon._sync_fail_count == 0
+    assert adrecon._sync_backoff_until == 0.0
+
+    # Failure followed by clear_local() / shutdown() also resets backoff.
+    monkeypatch.setattr(adrecon, "_http_transport", lambda: httpx.MockTransport(handler))
+    db.set_setting("adrecon_last_sync", "0")
+    adrecon.tick(now=t0 + 100_000)
+    assert adrecon._sync_fail_count == 1
+    adrecon.clear_local()
+    assert adrecon._sync_fail_count == 0
+    assert adrecon._sync_backoff_until == 0.0
+
+    adrecon.tick(now=t0 + 200_000)
+    assert adrecon._sync_fail_count == 1
+    adrecon.shutdown()
+    assert adrecon._sync_fail_count == 0
+    assert adrecon._sync_backoff_until == 0.0
+
+
+def test_empty_outbox_with_share_on_does_not_spawn_worker_or_client(monkeypatch):
+    now = int(adrecon._now())
+    db.set_setting("adrecon_enabled", "1")
+    db.set_setting("adrecon_share", "1")
+    db.set_setting("adrecon_last_sync", str(now))
+    db.set_setting("adrecon_last_push", "0")
+    assert db.query("SELECT * FROM ad_recon_outbox") == []
+
+    spawns = {"n": 0}
+    orig_start = adrecon._start_worker_locked
+
+    def spy_start():
+        spawns["n"] += 1
+        orig_start()
+
+    clients = {"n": 0}
+    orig_client = httpx.Client
+
+    def spy_client(*args, **kwargs):
+        clients["n"] += 1
+        return orig_client(*args, **kwargs)
+
+    monkeypatch.setattr(adrecon, "_start_worker_locked", spy_start)
+    monkeypatch.setattr(httpx, "Client", spy_client)
+
+    adrecon.tick()
+    adrecon.tick(now=now + 5)
+    adrecon._run_sync_if_due(now + 10)
+    res = adrecon.sync_once(force=False)
+    assert res["ok"] is True
+    assert spawns["n"] == 0
+    assert clients["n"] == 0
+
+
+def test_demo_mode_suppresses_background_sync(monkeypatch):
+    monkeypatch.setenv("COUCHELEPHANT_DEMO", "1")
+    monkeypatch.setenv("COUCHELEPHANT_RECON_URL", "https://recon.test.invalid")
+    db.set_setting("adrecon_last_sync", "0")
+
+    called = {"n": 0}
+    monkeypatch.setattr(adrecon, "sync_once", lambda **_kw: (called.__setitem__("n", called["n"] + 1) or {"ok": True}))
+
+    adrecon.tick(now=adrecon.PULL_INTERVAL_S + 100)
+    adrecon.tick()
+    adrecon._run_sync_if_due(adrecon.PULL_INTERVAL_S + 200)
+    assert called["n"] == 0
+    assert adrecon._sync_pending is False
+
+
+def test_sync_once_clears_cookies_and_disables_redirects(monkeypatch):
+    monkeypatch.setenv("COUCHELEPHANT_RECON_URL", "https://recon.test.invalid")
+    db.set_setting("adrecon_share", "1")
+
+    fp = _synth_fp(int(120.0 / audiomap.STEP), seed=88)
+    sig = adrecon.extract_signatures(fp, [(20.0, 55.0)], kind="ad")[0]
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO ad_recon_outbox "
+            "(sig_id, fp_b64, duration_s, kind, votes_pos, votes_neg, queued_at) "
+            "VALUES (?, ?, 35, 'ad', 1, 0, 100)",
+            (sig["sig_id"], sig["fp_b64"]),
+        )
+
+    bundle_gz = gzip.compress(json.dumps({"version": 1, "signatures": []}).encode())
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, dict(request.headers)))
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                content=bundle_gz,
+                headers={"Set-Cookie": "__cf_bm=edge_track_123; Path=/; HttpOnly", "ETag": '"v2"'},
+            )
+        if request.method == "POST":
+            return httpx.Response(200, json={"ok": True, "accepted": 1})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(adrecon, "_http_transport", lambda: httpx.MockTransport(handler))
+    res = adrecon.sync_once(force=True)
+    assert res["ok"] is True
+    assert res["pushed"] == 1
+    assert [m for m, _ in seen] == ["GET", "POST"]
+    for _, hdrs in seen:
+        lower_keys = {k.lower() for k in hdrs}
+        assert "cookie" not in lower_keys
+
+    # Redirects must NOT be followed.
+    def redir_handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, dict(request.headers)))
+        return httpx.Response(302, headers={"Location": "https://evil.example/leak"})
+
+    seen.clear()
+    monkeypatch.setattr(adrecon, "_http_transport", lambda: httpx.MockTransport(redir_handler))
+    res_redir = adrecon.sync_once(force=True)
+    assert res_redir["ok"] is False
+    assert "HTTP 302" in res_redir["note"]
+    assert len(seen) == 1
+
+
+def test_sync_once_enforces_8mb_compressed_ceiling(monkeypatch):
+    monkeypatch.setenv("COUCHELEPHANT_RECON_URL", "https://recon.test.invalid")
+    oversized = b"x" * (adrecon.MAX_BUNDLE_BYTES + 1024)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=oversized)
+
+    monkeypatch.setattr(adrecon, "_http_transport", lambda: httpx.MockTransport(handler))
+    res = adrecon.sync_once(force=True)
+    assert res["ok"] is False
+    assert res["pulled"] == 0
+    assert "pull failed" in res["note"]
+
+
+def test_concurrent_sync_once_does_not_double_push(monkeypatch):
+    import threading
+
+    monkeypatch.setenv("COUCHELEPHANT_RECON_URL", "https://recon.test.invalid")
+    db.set_setting("adrecon_share", "1")
+    fp = _synth_fp(int(120.0 / audiomap.STEP), seed=91)
+    sig = adrecon.extract_signatures(fp, [(20.0, 55.0)], kind="ad")[0]
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO ad_recon_outbox "
+            "(sig_id, fp_b64, duration_s, kind, votes_pos, votes_neg, queued_at) "
+            "VALUES (?, ?, 35, 'ad', 1, 0, 100)",
+            (sig["sig_id"], sig["fp_b64"]),
+        )
+
+    in_post = threading.Event()
+    release_post = threading.Event()
+    post_count = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(304)
+        if request.method == "POST":
+            post_count["n"] += 1
+            in_post.set()
+            release_post.wait(timeout=2.0)
+            return httpx.Response(200, json={"ok": True, "accepted": 1})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(adrecon, "_http_transport", lambda: httpx.MockTransport(handler))
+
+    results = {}
+
+    def run_first():
+        results["first"] = adrecon.sync_once(force=True)
+
+    t1 = threading.Thread(target=run_first)
+    t1.start()
+    assert in_post.wait(timeout=2.0)
+
+    second = adrecon.sync_once(force=True)
+    assert second == {
+        "ok": True,
+        "pulled": 0,
+        "pushed": 0,
+        "note": "Sync already in progress.",
+    }
+
+    release_post.set()
+    t1.join(timeout=2.0)
+    assert results["first"]["ok"] is True
+    assert results["first"]["pushed"] == 1
+    assert post_count["n"] == 1
+
+
+def test_grader_ignores_immediate_keyframe_snap_under_1s():
+    rec_id = 107
+    _seed_breaks(rec_id, [(100.0, 220.0)])
+
+    adrecon.observe_position(rec_id, 110.0, now=3000.0)
+    adrecon.observe_position(rec_id, 221.0, event="skip", now=3002.0)
+
+    # HLS keyframe snap 200 ms after clicking Skip ad must NOT record over_skip.
+    assert adrecon.observe_position(rec_id, 215.0, now=3002.2) is None
+    assert _feedback_rows(rec_id) == []
+
+    # Subsequent steady playback still grades clean_skip.
+    assert adrecon.observe_position(rec_id, 248.0, now=3031.0) == "clean_skip"
+    rows = _feedback_rows(rec_id)
+    assert len(rows) == 1
+    assert rows[0]["outcome"] == "clean_skip"

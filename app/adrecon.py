@@ -21,7 +21,7 @@ from typing import Any
 import httpx
 import numpy as np
 
-from . import db, recorder
+from . import db, demo, recorder
 from .plexrec import audiomap
 
 log = logging.getLogger("couchelephant.adrecon")
@@ -36,6 +36,8 @@ MAX_SIGNATURES = 20000
 MERGE_GAP_S = 15.0
 PULL_INTERVAL_S = 24 * 3600
 PUSH_INTERVAL_S = 6 * 3600
+MAX_BUNDLE_BYTES = 8 * 1024 * 1024
+_SYNC_BACKOFF_DELAYS = (15 * 60, 60 * 60, 6 * 60 * 60)
 _MAX_TRACKERS = 128
 
 ALLOWED_CONTRIB_KEYS = frozenset(
@@ -52,6 +54,8 @@ _tracker_lock = threading.Lock()
 _trackers: OrderedDict[tuple[int, str], dict[str, Any]] = OrderedDict()
 
 _sync_lock = threading.Lock()
+_sync_backoff_until: float = 0.0
+_sync_fail_count: int = 0
 _stopping = threading.Event()
 _worker_lock = threading.Lock()
 _worker: threading.Thread | None = None
@@ -178,7 +182,7 @@ def _eval_pending_skip(
     elapsed = ts - ps["landed_at"]
     if elapsed < 0:
         return True, None
-    if 0.0 <= elapsed <= 15.0:
+    if 1.0 <= elapsed <= 15.0:
         if (ps["break_start"] - 10.0) <= seconds < (ps["break_end"] - 3.0):
             ok = _record_feedback(
                 rec_id, ps["break_start"], ps["break_end"], "over_skip", seconds, ts
@@ -926,7 +930,7 @@ def _safe_decompress(raw: bytes, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-def import_bundle(raw_gz_or_json: bytes, *, max_bytes: int = 8 * 1024 * 1024) -> int:
+def import_bundle(raw_gz_or_json: bytes, *, max_bytes: int = MAX_BUNDLE_BYTES) -> int:
     """Validate and merge a community bundle safely into ad_recon_signatures."""
     if not isinstance(raw_gz_or_json, (bytes, bytearray)):
         raise ValueError("bundle must be bytes")
@@ -997,55 +1001,108 @@ def build_contribution_batch(limit: int = 200) -> list[dict[str, Any]]:
     return batch
 
 
+def _has_outbox() -> bool:
+    try:
+        return db.one("SELECT 1 FROM ad_recon_outbox LIMIT 1") is not None
+    except Exception:
+        return False
+
+
+def _record_sync_failure(now_ts: float) -> None:
+    global _sync_fail_count, _sync_backoff_until
+    _sync_fail_count += 1
+    delay = _SYNC_BACKOFF_DELAYS[min(_sync_fail_count - 1, len(_SYNC_BACKOFF_DELAYS) - 1)]
+    _sync_backoff_until = float(now_ts) + delay
+
+
+def _reset_sync_backoff() -> None:
+    global _sync_fail_count, _sync_backoff_until
+    _sync_fail_count = 0
+    _sync_backoff_until = 0.0
+
+
 def sync_once(*, force: bool = False) -> dict[str, Any]:
     """Pull community bundle (if enabled) and push outbox (only if adrecon_share=='1')."""
-    enabled = _enabled()
-    share = _share_enabled()
-    if not enabled and not force:
-        return {"ok": True, "pulled": 0, "pushed": 0, "note": "disabled"}
-
-    base = recon_url()
-    if not base:
-        return {"ok": False, "pulled": 0, "pushed": 0, "note": "no recon url"}
-
-    now = int(time.time())
-    pulled = 0
-    pushed = 0
-    ok = True
-    notes: list[str] = []
-
-    last_sync = int(db.get_setting("adrecon_last_sync") or "0")
-    last_push = int(db.get_setting("adrecon_last_push") or "0")
-    etag = (db.get_setting("adrecon_etag") or "").strip()
+    if not _sync_lock.acquire(blocking=False):
+        return {"ok": True, "pulled": 0, "pushed": 0, "note": "Sync already in progress."}
 
     try:
-        with httpx.Client(
-            transport=_http_transport(),
-            timeout=15.0,
-            headers={"User-Agent": "CouchElephant-Recon/1"},
-        ) as client:
-            if (enabled or force) and (force or (now - last_sync) >= PULL_INTERVAL_S):
-                req_headers = {"If-None-Match": etag} if etag else {}
-                try:
-                    resp = client.get(f"{base}/v1/bundle.json.gz", headers=req_headers)
-                    if resp.status_code == 304:
-                        db.set_setting("adrecon_last_sync", str(now))
-                    elif resp.status_code == 200:
-                        pulled = import_bundle(resp.content)
-                        new_etag = (resp.headers.get("etag") or "").strip()
-                        if new_etag:
-                            db.set_setting("adrecon_etag", new_etag)
-                        db.set_setting("adrecon_last_sync", str(now))
-                    else:
-                        ok = False
-                        notes.append(f"pull HTTP {resp.status_code}")
-                except Exception as exc:
-                    ok = False
-                    notes.append(f"pull failed: {type(exc).__name__}")
+        enabled = _enabled()
+        share = _share_enabled()
+        if not enabled and not force:
+            return {"ok": True, "pulled": 0, "pushed": 0, "note": "disabled"}
 
-            if share and (force or (now - last_push) >= PUSH_INTERVAL_S):
-                batch = build_contribution_batch(limit=200)
+        now_f = float(_now())
+        now = int(now_f)
+        if not force and now_f < _sync_backoff_until:
+            return {"ok": False, "pulled": 0, "pushed": 0, "note": "backoff"}
+
+        base = recon_url()
+        if not base:
+            if not force:
+                _record_sync_failure(now_f)
+            return {"ok": False, "pulled": 0, "pushed": 0, "note": "no recon url"}
+
+        last_sync = int(db.get_setting("adrecon_last_sync") or "0")
+        last_push = int(db.get_setting("adrecon_last_push") or "0")
+        etag = (db.get_setting("adrecon_etag") or "").strip()
+
+        do_pull = (enabled or force) and (force or (now - last_sync) >= PULL_INTERVAL_S)
+        do_push = share and (force or (now - last_push) >= PUSH_INTERVAL_S) and _has_outbox()
+        batch = build_contribution_batch(limit=200) if do_push else []
+        if not do_pull and not batch:
+            return {"ok": True, "pulled": 0, "pushed": 0, "note": ""}
+
+        pulled = 0
+        pushed = 0
+        ok = True
+        did_sync = False
+        notes: list[str] = []
+
+        try:
+            with httpx.Client(
+                transport=_http_transport(),
+                timeout=15.0,
+                follow_redirects=False,
+                headers={"User-Agent": "CouchElephant-Recon/1"},
+            ) as client:
+                if do_pull:
+                    req_headers = {"If-None-Match": etag} if etag else {}
+                    client.cookies.clear()
+                    try:
+                        with client.stream(
+                            "GET", f"{base}/v1/bundle.json.gz", headers=req_headers
+                        ) as resp:
+                            if resp.status_code == 304:
+                                db.set_setting("adrecon_last_sync", str(now))
+                                did_sync = True
+                            elif resp.status_code == 200:
+                                total = 0
+                                chunks: list[bytes] = []
+                                for chunk in resp.iter_bytes():
+                                    if not chunk:
+                                        continue
+                                    total += len(chunk)
+                                    if total > MAX_BUNDLE_BYTES:
+                                        raise ValueError("bundle exceeds MAX_BUNDLE_BYTES")
+                                    chunks.append(chunk)
+                                pulled = import_bundle(
+                                    b"".join(chunks), max_bytes=MAX_BUNDLE_BYTES
+                                )
+                                new_etag = (resp.headers.get("etag") or "").strip()
+                                if new_etag:
+                                    db.set_setting("adrecon_etag", new_etag)
+                                db.set_setting("adrecon_last_sync", str(now))
+                                did_sync = True
+                            else:
+                                ok = False
+                                notes.append(f"pull HTTP {resp.status_code}")
+                    except Exception as exc:
+                        ok = False
+                        notes.append(f"pull failed: {type(exc).__name__}")
+
                 if batch:
+                    client.cookies.clear()
                     try:
                         resp = client.post(
                             f"{base}/v1/contribute",
@@ -1059,17 +1116,25 @@ def sync_once(*, force: bool = False) -> dict[str, Any]:
                                 )
                             db.set_setting("adrecon_last_push", str(now))
                             pushed = len(batch)
+                            did_sync = True
                         else:
                             ok = False
                             notes.append(f"push HTTP {resp.status_code}")
                     except Exception as exc:
                         ok = False
                         notes.append(f"push failed: {type(exc).__name__}")
-    except Exception as exc:
-        ok = False
-        notes.append(f"sync failed: {type(exc).__name__}")
+        except Exception as exc:
+            ok = False
+            notes.append(f"sync failed: {type(exc).__name__}")
 
-    return {"ok": ok, "pulled": pulled, "pushed": pushed, "note": "; ".join(notes)}
+        if ok and did_sync:
+            _reset_sync_backoff()
+        elif not ok and not force:
+            _record_sync_failure(now_f)
+
+        return {"ok": ok, "pulled": pulled, "pushed": pushed, "note": "; ".join(notes)}
+    finally:
+        _sync_lock.release()
 
 
 def stats() -> dict[str, Any]:
@@ -1119,6 +1184,7 @@ def clear_local() -> int:
     db.set_setting("adrecon_etag", "")
     db.set_setting("adrecon_last_sync", "0")
     db.set_setting("adrecon_last_push", "0")
+    _reset_sync_backoff()
     return max(0, int(sigs))
 
 
@@ -1248,21 +1314,34 @@ def _run_learn(job: dict[str, Any]) -> None:
 
 
 def _run_sync_if_due(ts: int) -> None:
-    if _stopping.is_set() or not _enabled():
+    if _stopping.is_set() or not _enabled() or demo.enabled():
         return
-    if not _sync_lock.acquire(blocking=False):
+    if ts < _sync_backoff_until:
         return
     try:
         last_sync = int(db.get_setting("adrecon_last_sync") or "0")
         last_push = int(db.get_setting("adrecon_last_push") or "0")
         due_pull = (ts - last_sync) >= PULL_INTERVAL_S
-        due_push = _share_enabled() and (ts - last_push) >= PUSH_INTERVAL_S
+        due_push = _share_enabled() and (ts - last_push) >= PUSH_INTERVAL_S and _has_outbox()
         if due_pull or due_push:
-            sync_once(force=False)
+            prev_fails = _sync_fail_count
+            res = sync_once(force=False)
+            note = str(res.get("note") or "")
+            if note in ("Sync already in progress.", "backoff", "disabled"):
+                return
+            if not res.get("ok"):
+                if _sync_fail_count == prev_fails:
+                    _record_sync_failure(ts)
+                else:
+                    # Keep backoff aligned with caller clock when tick(now=...) is used.
+                    delay = _SYNC_BACKOFF_DELAYS[
+                        min(_sync_fail_count - 1, len(_SYNC_BACKOFF_DELAYS) - 1)
+                    ]
+                    globals()["_sync_backoff_until"] = float(ts) + delay
+            else:
+                _reset_sync_backoff()
     except Exception:
         log.debug("adrecon sync error ignored", exc_info=True)
-    finally:
-        _sync_lock.release()
 
 
 def _worker_loop() -> None:
@@ -1366,21 +1445,25 @@ def queue_learn(
 def tick(now: int | None = None) -> None:
     """Periodic hook to promote feedback, run queued jobs, and sync when due."""
     global _sync_pending
-    if _stopping.is_set() or not _enabled():
+    if _stopping.is_set() or not _enabled() or demo.enabled():
         return
     try:
         ts = int(_now() if now is None else now)
-        last_sync = int(db.get_setting("adrecon_last_sync") or "0")
-        last_push = int(db.get_setting("adrecon_last_push") or "0")
-        due_sync = (ts - last_sync) >= PULL_INTERVAL_S or (
-            _share_enabled() and (ts - last_push) >= PUSH_INTERVAL_S
-        )
-        if now is not None:
-            _run_sync_if_due(ts)
-        elif due_sync:
-            with _worker_lock:
-                _sync_pending = True
-                _start_worker_locked()
+        if ts >= _sync_backoff_until:
+            last_sync = int(db.get_setting("adrecon_last_sync") or "0")
+            last_push = int(db.get_setting("adrecon_last_push") or "0")
+            due_sync = (ts - last_sync) >= PULL_INTERVAL_S or (
+                _share_enabled()
+                and (ts - last_push) >= PUSH_INTERVAL_S
+                and _has_outbox()
+            )
+            if due_sync:
+                if now is not None:
+                    _run_sync_if_due(ts)
+                else:
+                    with _worker_lock:
+                        _sync_pending = True
+                        _start_worker_locked()
 
         if _has_promotable_feedback():
             with _worker_lock:
@@ -1406,4 +1489,5 @@ def shutdown() -> None:
         _active_rec_id = None
     with _tracker_lock:
         _trackers.clear()
+    _reset_sync_backoff()
     _stopping.clear()

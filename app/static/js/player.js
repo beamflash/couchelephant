@@ -16,7 +16,7 @@
   // Our row is the player's controls, live or recorded.
   var ownRow = false;
   // A seek on its way: the bar stays on it until the video is there.
-  var seekTo = null, seekSince = 0, lastSkipAt = 0, lastSkipTarget = 0;
+  var seekTo = null, seekSince = 0, lastSkipAt = 0, lastSkipTarget = 0, skipSeekPending = false;
   // The small pictures along the recording, and the track being dragged.
   var previews = null, previewsAt = 0, dragF = null;
   var CC_KEY = 'ce.captions';
@@ -179,6 +179,7 @@
       pendingSeek = null;
       // Landed: the video's own time is the truth again.
       if (seekTo != null) { seekTo = null; drawScrub(); }
+      if (skipSeekPending) { skipSeekPending = false; return; }
       if (lastSkipAt && (Date.now() - lastSkipAt) <= 15000) {
         var cur = video.currentTime || 0;
         if (Math.abs(cur - lastSkipTarget) > 1.0 || (Date.now() - lastSkipAt) >= 1500) {
@@ -195,6 +196,7 @@
       var b = breakAt(video.currentTime);
       if (b) {
         holdSeek(b.end);
+        skipSeekPending = true;
         lastSkipAt = Date.now();
         lastSkipTarget = b.end;
         postPosition(b.end, 'skip');
@@ -630,6 +632,7 @@
   }
   function holdSeek(t) {
     pendingSeek = null;
+    skipSeekPending = false;
     seekTo = t; seekSince = Date.now();
     video.currentTime = t;
     drawScrub();
@@ -1074,7 +1077,7 @@
     video.pause(); video.removeAttribute('src'); video.load();
     now = null; playingCut = false; scrub = null; liveTune = false;
     ownRow = false; seekTo = null; dragF = null; previews = null;
-    lastSkipAt = 0; lastSkipTarget = 0;
+    lastSkipAt = 0; lastSkipTarget = 0; skipSeekPending = false;
     hidePreview();
     video.controls = true;
     el.querySelector('#tvpic').classList.remove('live');
