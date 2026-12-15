@@ -259,12 +259,19 @@ def _store_live(rec_id: int, breaks, edge: float) -> None:
     _store(rec_id, comskip_breaks, final=False)
 
 
-def _store(rec_id: int, breaks, final: bool, source: str = "comskip") -> None:
+def _store_with_sources(
+    rec_id: int, typed_breaks: list[tuple[float, float, str]], *, final: bool
+) -> None:
     with db.tx() as c:
         c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
         c.executemany(
             "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) VALUES (?, ?, ?, ?, ?)",
-            [(rec_id, s, e, 1 if final else 0, source) for s, e in breaks])
+            [(rec_id, s, e, 1 if final else 0, src) for s, e, src in typed_breaks],
+        )
+
+
+def _store(rec_id: int, breaks, final: bool, source: str = "comskip") -> None:
+    _store_with_sources(rec_id, [(s, e, source) for s, e in breaks], final=final)
 
 
 def breaks_for(rec) -> dict:
@@ -351,6 +358,9 @@ def _follow_running(now):
             ai_row = db.one("SELECT ads_ai_state FROM recordings WHERE id = ?", (rec_id,))
             if not ai_row or ai_row["ads_ai_state"] != "done":
                 _store(rec_id, merge_breaks(scan.breaks()), final=True)
+                from . import adrecon
+                if adrecon.enabled() and adrecon.has_signatures():
+                    adrecon.queue_refine(rec_id)
             recorder._set(rec_id, ads_final=1, ads_tried_at=now)
             _restarts.pop(rec_id, None)
         elif not ok and not scan.live:

@@ -32,6 +32,7 @@ from fastapi.responses import (
 )
 
 from .. import (
+    adrecon,
     adskip,
     announce,
     auth,
@@ -1085,9 +1086,23 @@ def _live_scrub(runs: list[dict], at: float, title: str, airing, game, own=None)
     }
 
 
+def _recon_client_key(request: Request) -> str:
+    raw = (request.headers.get("x-device-key") or "").strip()
+    if not raw:
+        hdr = request.headers.get("authorization") or ""
+        if hdr.lower().startswith("bearer "):
+            raw = hdr[7:].strip()
+    if raw:
+        return "dev:" + _hash(raw)[:16]
+    tok = request.cookies.get(auth.SESSION_COOKIE) or ""
+    if tok:
+        return "web:" + _hash(tok)[:16]
+    return "web" if "mozilla" in (request.headers.get("user-agent") or "").lower() else "default"
+
+
 @router.post("/api/tv/recordings/{rec_id}/position")
-def position(rec_id: str, seconds: float = Form(...), cut: str = Form(""),
-             uid: str = Form(""), epoch: int = Form(-1)):
+def position(rec_id: str, request: Request, seconds: float = Form(...), cut: str = Form(""),
+             uid: str = Form(""), epoch: int = Form(-1), event: str = Form("")):
     """Where the player is. Also how the app knows somebody is watching, which
     is what holds a finished recording back from being moved to Plex.
     Cut-version playback stores no resume position."""
@@ -1109,15 +1124,25 @@ def position(rec_id: str, seconds: float = Form(...), cut: str = Form(""),
             from ..plexrec import tidy
             tidy.mark_cut_played(rec["plex_cut_uid"])
         return {"ok": True}
+    ev = event.strip()
+    ckey = _recon_client_key(request)
     if epoch >= 0:
         from ..plexrec import switch
         pending = switch.pending_for(rec, epoch, seconds)
         mapped = switch.position_in(rec, seconds, epoch)
         recorder.watching(rid, mapped)
+        try:
+            adrecon.observe_position(rid, mapped, event=ev, client_key=ckey)
+        except Exception:
+            pass
         if pending is not None:
             return {"ok": True, "switch": pending}
         return {"ok": True}
     recorder.watching(rid, seconds)
+    try:
+        adrecon.observe_position(rid, seconds, event=ev, client_key=ckey)
+    except Exception:
+        pass
     return {"ok": True}
 
 

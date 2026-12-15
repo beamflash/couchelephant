@@ -58,7 +58,7 @@ def _filed(rec) -> bool:
 def ready(rec, now: int) -> bool:
     """Is it time to move this one? Same guards the Plex handover uses, and
     the ad map is done first because it reads the file where it lies."""
-    from . import adskip, advision
+    from . import adrecon, adskip, advision
     if rec["state"] != "finished" or rec["kind"] != "recording" or _filed(rec):
         return False
     if not off_by_config(rec):
@@ -67,7 +67,7 @@ def ready(rec, now: int) -> bool:
         return False
     if recorder.watched_recently(rec) or recorder.busy(rec["id"]):
         return False
-    if advision.busy(rec["id"]):
+    if advision.busy(rec["id"]) or adrecon.busy(rec["id"]):
         return False
     if ondemand.running(rec["uid"]):
         return False

@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import (
     acme_tls,
+    adrecon,
     adskip,
     advision,
     announce,
@@ -379,6 +380,7 @@ async def shutdown():
     recart.stop()
     adskip.shutdown()
     advision.shutdown()
+    adrecon.shutdown()
     aiterm.shutdown()
     thumbs.shutdown()
     plexrec.shutdown()
@@ -415,6 +417,10 @@ async def recorder_loop():
                 await asyncio.to_thread(folders.tick)
                 await asyncio.to_thread(adskip.tick)
                 await asyncio.to_thread(thumbs.tick)
+            try:
+                await asyncio.to_thread(adrecon.tick)
+            except Exception as e:
+                log.exception("adrecon tick failed: %s", e)
         except Exception as e:
             # One bad pass must not be the end of every recording after it,
             # and it must not pass unseen either.

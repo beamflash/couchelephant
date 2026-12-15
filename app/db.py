@@ -668,6 +668,7 @@ CREATE TABLE IF NOT EXISTS ad_recon_feedback (
     break_end_s   REAL NOT NULL,
     outcome      TEXT NOT NULL,
     implied_s    REAL,
+    learned      INTEGER NOT NULL DEFAULT 0,
     created_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_adrecon_fb_rec ON ad_recon_feedback(recording_id, break_start_s, outcome);
@@ -1065,6 +1066,7 @@ MIGRATIONS = [
     ("ad_breaks", "source", "TEXT DEFAULT 'comskip'"),
     ("ai_providers", "cli_version", "TEXT NOT NULL DEFAULT ''"),
     ("ai_providers", "extra_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("ad_recon_feedback", "learned", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 

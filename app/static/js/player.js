@@ -16,7 +16,7 @@
   // Our row is the player's controls, live or recorded.
   var ownRow = false;
   // A seek on its way: the bar stays on it until the video is there.
-  var seekTo = null, seekSince = 0;
+  var seekTo = null, seekSince = 0, lastSkipAt = 0, lastSkipTarget = 0;
   // The small pictures along the recording, and the track being dragged.
   var previews = null, previewsAt = 0, dragF = null;
   var CC_KEY = 'ce.captions';
@@ -179,6 +179,12 @@
       pendingSeek = null;
       // Landed: the video's own time is the truth again.
       if (seekTo != null) { seekTo = null; drawScrub(); }
+      if (lastSkipAt && (Date.now() - lastSkipAt) <= 15000) {
+        var cur = video.currentTime || 0;
+        if (Math.abs(cur - lastSkipTarget) > 1.0 || (Date.now() - lastSkipAt) >= 1500) {
+          postPosition(cur);
+        }
+      }
     });
     video.addEventListener('timeupdate', function () {
       if (pendingSeek != null && video.currentTime >= 0.5) pendingSeek = null;
@@ -187,7 +193,12 @@
     });
     el.querySelector('#tvpskip').addEventListener('click', function () {
       var b = breakAt(video.currentTime);
-      if (b) holdSeek(b.end);
+      if (b) {
+        holdSeek(b.end);
+        lastSkipAt = Date.now();
+        lastSkipTarget = b.end;
+        postPosition(b.end, 'skip');
+      }
       showSkip();
     });
     video.addEventListener('pause', function () { pausedAt = Date.now(); drawRow(); });
@@ -938,6 +949,25 @@
     return 0;
   }
 
+  function postPosition(pos, eventName) {
+    if (!now || !now.id || now.kind === 'live' || now.isLive || playingCut) return;
+    var asked = now;
+    var body = {seconds: pos};
+    if (now.epoch != null) body.epoch = now.epoch;
+    if (eventName) body.event = eventName;
+    fetch('/api/tv/recordings/' + now.id + '/position',
+          {method: 'POST', body: new URLSearchParams(body)})
+      .then(CE.readJson).then(function (d) {
+        if (!d || !d.ok || now !== asked || !d.switch) return;
+        if (video.paused) {
+          pendingSwitch = d.switch;
+        } else {
+          pendingSwitch = null;
+          applySwitch(d.switch);
+        }
+      }).catch(function () {});
+  }
+
   function report() {
     if (!now) return;
     // A live session is kept alive; a recording is told where the player is,
@@ -948,21 +978,8 @@
       fetch('/api/tv/live/' + now.id + '/keepalive',
             {method: 'POST', body: new URLSearchParams({paused: video.paused ? '1' : '0'})});
     } else if (!playingCut) {
-      var asked = now;
       var pos = pendingSeek != null && (video.currentTime || 0) < 0.5 ? pendingSeek : (video.currentTime || 0);
-      var body = {seconds: pos};
-      if (now.epoch != null) body.epoch = now.epoch;
-      fetch('/api/tv/recordings/' + now.id + '/position',
-            {method: 'POST', body: new URLSearchParams(body)})
-        .then(CE.readJson).then(function (d) {
-          if (!d || !d.ok || now !== asked || !d.switch) return;
-          if (video.paused) {
-            pendingSwitch = d.switch;
-          } else {
-            pendingSwitch = null;
-            applySwitch(d.switch);
-          }
-        }).catch(function () {});
+      postPosition(pos);
     }
   }
 
@@ -1057,6 +1074,7 @@
     video.pause(); video.removeAttribute('src'); video.load();
     now = null; playingCut = false; scrub = null; liveTune = false;
     ownRow = false; seekTo = null; dragF = null; previews = null;
+    lastSkipAt = 0; lastSkipTarget = 0;
     hidePreview();
     video.controls = true;
     el.querySelector('#tvpic').classList.remove('live');

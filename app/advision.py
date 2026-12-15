@@ -17,7 +17,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import adskip, aiservices, db, health, recorder
+from . import adrecon, adskip, aiservices, db, health, recorder
 
 log = logging.getLogger("couchelephant.advision")
 
@@ -563,6 +563,38 @@ def _map_ordered(pool: concurrent.futures.ThreadPoolExecutor | None, fn, items: 
     return [f.result() for f in futures]
 
 
+def _match_recon_candidate(
+    c_start: float,
+    c_end: float,
+    ad_hits: list[dict[str, Any]],
+    win_start: float,
+    win_end: float,
+) -> tuple[float, float] | None:
+    c_dur = max(1e-6, c_end - c_start)
+    best: tuple[float, float, float] | None = None
+    for h in ad_hits:
+        if h.get("kind") != "ad":
+            continue
+        conf = float(h.get("confidence", 0.0))
+        if conf < 0.85:
+            continue
+        hs = max(win_start, float(h["start_s"]))
+        he = min(win_end, float(h["end_s"]))
+        h_dur = he - hs
+        if h_dur <= 0:
+            continue
+        if abs(hs - c_start) > 10.0 or abs(he - c_end) > 10.0:
+            continue
+        overlap = max(0.0, min(c_end, he) - max(c_start, hs))
+        if overlap < 0.80 * max(c_dur, h_dur):
+            continue
+        if best is None or conf > best[0]:
+            best = (conf, round(hs, 2), round(he, 2))
+    if best is None:
+        return None
+    return (best[1], best[2])
+
+
 def scan_recording(
     rec,
     *,
@@ -660,6 +692,16 @@ def scan_recording(
     if not candidates:
         return []
 
+    recon_ad_hits: list[dict[str, Any]] = []
+    if live_window is None and adrecon.enabled() and adrecon.has_signatures():
+        try:
+            cur_src = _resolve_current_src(rec, src)
+            recon_hits = adrecon.match_recording(cur_src, rec_id=rec_id)
+            recon_ad_hits = [h for h in recon_hits if h.get("kind") == "ad"]
+        except Exception:  # noqa: BLE001
+            log.debug("adrecon.match_recording failed for rec_id=%s", rec_id, exc_info=True)
+            recon_ad_hits = []
+
     def _snap_pair(c_start: float, c_end: float) -> tuple[bool, float, float, bool, bool]:
         s_t0 = max(win_start, c_start - PASS2_WINDOW_S)
         s_t1 = min(win_end, c_start + PASS2_WINDOW_S)
@@ -724,6 +766,9 @@ def scan_recording(
 
     def _run_pass2_candidate(cand: tuple[float, float]) -> tuple[float, float] | None:
         c_start, c_end = cand
+        matched = _match_recon_candidate(c_start, c_end, recon_ad_hits, win_start, win_end)
+        if matched is not None:
+            return matched
         is_ad, s, e, exp_l, exp_r = _snap_pair(c_start, c_end)
         if not is_ad:
             return None
@@ -913,6 +958,11 @@ def _process_finished(rec, now: int) -> None:
             )
         with _live_lock:
             _live_progress.pop(rec_id, None)
+        if breaks and adrecon.enabled():
+            try:
+                adrecon.queue_learn(rec_id, source="ai", breaks=breaks)
+            except Exception:  # noqa: BLE001
+                log.debug("adrecon.queue_learn failed for rec_id=%s", rec_id, exc_info=True)
     except Exception as exc:  # noqa: BLE001
         if _stopping.is_set():
             log.info("AI ad detection interrupted during shutdown for recording %s", rec_id)

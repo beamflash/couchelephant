@@ -40,6 +40,7 @@ from tests import fake_plex, fake_tuner, isolation  # noqa: E402
 isolation.assert_isolated()                      # before anything is imported
 
 from app import (  # noqa: E402
+    adrecon,
     adskip,
     auth,
     db,
@@ -112,6 +113,7 @@ def clean_db(plex_url):
     # may be left for this one to find.
     recorder.shutdown()
     adskip.shutdown()
+    adrecon.shutdown()
     plexrec.shutdown()
     thumbs.shutdown()
     from app.guides import index as guide_index

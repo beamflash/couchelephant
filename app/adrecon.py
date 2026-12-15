@@ -21,7 +21,7 @@ from typing import Any
 import httpx
 import numpy as np
 
-from . import db
+from . import db, recorder
 from .plexrec import audiomap
 
 log = logging.getLogger("couchelephant.adrecon")
@@ -53,12 +53,29 @@ _trackers: OrderedDict[tuple[int, str], dict[str, Any]] = OrderedDict()
 
 _sync_lock = threading.Lock()
 _stopping = threading.Event()
+_worker_lock = threading.Lock()
+_worker: threading.Thread | None = None
+_active_rec_id: int | None = None
+_refine_queue: OrderedDict[int, None] = OrderedDict()
+_learn_queue: OrderedDict[int, dict[str, Any]] = OrderedDict()
+_sync_pending = False
+
+
+def _now() -> float:
+    return time.time()
 
 
 def busy(rec_id: int) -> bool:
-    """True while fpcalc/ffmpeg is reading this recording's file for recon."""
+    """True while recon is reading or queued to read this recording's file."""
     with _busy_lock:
-        return _busy_counts.get(rec_id, 0) > 0
+        if _busy_counts.get(rec_id, 0) > 0:
+            return True
+    with _worker_lock:
+        return (
+            _active_rec_id == rec_id
+            or rec_id in _refine_queue
+            or rec_id in _learn_queue
+        )
 
 
 @contextlib.contextmanager
@@ -91,6 +108,25 @@ def _enabled() -> bool:
     return (db.get_setting("adrecon_enabled") or "1") == "1"
 
 
+def enabled() -> bool:
+    """True when local ad recon is enabled."""
+    return _enabled()
+
+
+def has_signatures() -> bool:
+    """Fast check for at least one trusted local or community signature."""
+    try:
+        row = db.one(
+            "SELECT 1 FROM ad_recon_signatures "
+            "WHERE (kind = 'ad' AND votes_pos >= 1 AND votes_pos > votes_neg) "
+            "   OR (kind = 'not_ad' AND votes_pos >= 2 AND votes_pos >= 2 * votes_neg) "
+            "LIMIT 1"
+        )
+        return row is not None
+    except Exception:
+        return False
+
+
 def _share_enabled() -> bool:
     return (db.get_setting("adrecon_share") or "0") == "1"
 
@@ -118,13 +154,14 @@ def _record_feedback(
     be = round(float(break_end_s), 2)
     imp = round(float(implied_s), 2) if implied_s is not None else None
     with db.tx() as c:
-        exists = c.execute(
-            "SELECT 1 FROM ad_recon_feedback "
-            "WHERE recording_id = ? AND ABS(break_start_s - ?) < 0.01 AND outcome = ? LIMIT 1",
-            (rec_id, bs, outcome),
-        ).fetchone()
-        if exists:
-            return False
+        if outcome != "over_skip":
+            exists = c.execute(
+                "SELECT 1 FROM ad_recon_feedback "
+                "WHERE recording_id = ? AND ABS(break_start_s - ?) < 0.01 AND outcome = ? LIMIT 1",
+                (rec_id, bs, outcome),
+            ).fetchone()
+            if exists:
+                return False
         c.execute(
             "INSERT INTO ad_recon_feedback "
             "(recording_id, break_start_s, break_end_s, outcome, implied_s, created_at) "
@@ -197,6 +234,7 @@ def _match_skip_break(
         for bs, be in breaks:
             if abs(seconds - be) <= 8.0:
                 return bs, be
+        for bs, be in breaks:
             if prev_pos is not None and (bs - 3.0) <= prev_pos <= (be + 3.0) and seconds >= be - 8.0:
                 return bs, be
         return None
@@ -229,7 +267,7 @@ def observe_position(
         pos = float(seconds)
         if not math.isfinite(pos) or pos < 0.0:
             return None
-        ts = float(time.time() if now is None else now)
+        ts = float(_now() if now is None else now)
         if not math.isfinite(ts):
             return None
         key = (int(rec_id), str(client_key or "default"))
@@ -673,6 +711,60 @@ def _overlap_seconds(a0: float, a1: float, spans: list[dict[str, Any]]) -> float
     return sum(max(0.0, min(a1, float(sp["end_s"])) - max(a0, float(sp["start_s"]))) for sp in spans)
 
 
+def _source_path(rec) -> str:
+    if not rec:
+        return ""
+    if rec["state"] in ("scheduled", "recording"):
+        src = recorder.broadcast_path(rec["uid"])
+        return src if os.path.isfile(src) else ""
+    if rec["recorded_by"] == "plex" and rec["state"] == "in_plex":
+        src = rec["plex_path"] or rec["plex_final_path"] or ""
+    else:
+        src = recorder.broadcast_path(rec["uid"])
+    if not src or not os.path.isfile(src):
+        src = rec["library_path"] or rec["plex_path"] or rec["plex_final_path"] or ""
+    return src if src and os.path.isfile(src) else ""
+
+
+def _match_with_sigs(
+    src_path: str,
+    sigs: list[dict[str, Any]],
+    *,
+    rec_id: int | None = None,
+) -> list[dict[str, Any]] | None:
+    ctx = _reading_file(rec_id) if rec_id is not None else contextlib.nullcontext()
+    with ctx:
+        fp_arr = audiomap.fingerprint(src_path)
+    if fp_arr is None or len(fp_arr) < FP_WINDOW:
+        return None
+    hits = match_fingerprints(fp_arr, sigs)
+    if hits:
+        now = int(_now())
+        matched_ids = sorted({h["sig_id"] for h in hits if h.get("sig_id")})
+        if matched_ids:
+            with db.tx() as c:
+                c.executemany(
+                    "UPDATE ad_recon_signatures SET last_matched_at = ? WHERE sig_id = ?",
+                    [(now, sid) for sid in matched_ids],
+                )
+    return hits
+
+
+def match_recording(src_path: str, *, rec_id: int | None = None) -> list[dict[str, Any]]:
+    """Fingerprint src_path and return matched recon hits, or [] if disabled/empty."""
+    try:
+        if not _enabled():
+            return []
+        sigs = _trusted_signatures()
+        if not sigs:
+            return []
+        hits = _match_with_sigs(src_path, sigs, rec_id=rec_id)
+        return hits if hits is not None else []
+    except Exception:
+        log.debug("match_recording failed for rec_id=%s", rec_id, exc_info=True)
+        return []
+
+
 def refine_breaks(
     src_path: str,
     comskip_breaks: list[tuple[float, float]],
@@ -690,22 +782,9 @@ def refine_breaks(
         if not sigs:
             return fallback, meta_noop
 
-        ctx = _reading_file(rec_id) if rec_id is not None else contextlib.nullcontext()
-        with ctx:
-            fp_arr = audiomap.fingerprint(src_path)
-        if fp_arr is None or len(fp_arr) < FP_WINDOW:
+        hits = _match_with_sigs(src_path, sigs, rec_id=rec_id)
+        if hits is None:
             return fallback, meta_noop
-
-        hits = match_fingerprints(fp_arr, sigs)
-        if hits:
-            now = int(time.time())
-            matched_ids = sorted({h["sig_id"] for h in hits if h.get("sig_id")})
-            if matched_ids:
-                with db.tx() as c:
-                    c.executemany(
-                        "UPDATE ad_recon_signatures SET last_matched_at = ? WHERE sig_id = ?",
-                        [(now, sid) for sid in matched_ids],
-                    )
 
         not_ad_hits = [h for h in hits if h["kind"] == "not_ad"]
         ad_hits = [h for h in hits if h["kind"] == "ad"]
@@ -1043,14 +1122,137 @@ def clear_local() -> int:
     return max(0, int(sigs))
 
 
-def tick(now: int | None = None) -> None:
-    """Periodic hook to run sync_once when pull or push intervals have elapsed."""
+def _has_promotable_feedback() -> bool:
+    try:
+        clean = db.one(
+            "SELECT 1 FROM ad_recon_feedback WHERE learned = 0 AND outcome = 'clean_skip' LIMIT 1"
+        )
+        if clean is not None:
+            return True
+        over = db.one(
+            "SELECT 1 FROM ad_recon_feedback WHERE learned = 0 AND outcome = 'over_skip' "
+            "GROUP BY recording_id, ROUND(break_start_s, 1), ROUND(break_end_s, 1) "
+            "HAVING COUNT(*) >= 2 LIMIT 1"
+        )
+        return over is not None
+    except Exception:
+        return False
+
+
+def _mark_feedback_learned(ids: list[int]) -> None:
+    if not ids:
+        return
+    marks = ",".join("?" * len(ids))
+    with db.tx() as c:
+        c.execute(f"UPDATE ad_recon_feedback SET learned = 1 WHERE id IN ({marks})", ids)
+
+
+def _promote_feedback() -> None:
+    """Promote un-learned clean_skip and >=2 over_skip rows into signatures."""
+    if _stopping.is_set() or not _enabled():
+        return
+    clean_rows = db.query(
+        "SELECT id, recording_id, break_start_s, break_end_s "
+        "FROM ad_recon_feedback WHERE learned = 0 AND outcome = 'clean_skip' "
+        "ORDER BY id LIMIT 100"
+    )
+    by_rec: dict[int, list[Any]] = {}
+    for r in clean_rows:
+        by_rec.setdefault(int(r["recording_id"]), []).append(r)
+    for rec_id, rows in by_rec.items():
+        if _stopping.is_set():
+            return
+        src = _source_path(recorder.get(rec_id))
+        if src:
+            learn_from_recording(
+                rec_id,
+                src,
+                [(float(r["break_start_s"]), float(r["break_end_s"])) for r in rows],
+                source="feedback",
+                kind="ad",
+                weight=1,
+            )
+        _mark_feedback_learned([int(r["id"]) for r in rows])
+
+    over_rows = db.query(
+        "SELECT id, recording_id, break_start_s, break_end_s "
+        "FROM ad_recon_feedback WHERE learned = 0 AND outcome = 'over_skip' "
+        "ORDER BY id"
+    )
+    groups: dict[tuple[int, float, float], list[Any]] = {}
+    for r in over_rows:
+        gk = (int(r["recording_id"]), round(float(r["break_start_s"]), 1), round(float(r["break_end_s"]), 1))
+        groups.setdefault(gk, []).append(r)
+    for (rec_id, _, _), grp in groups.items():
+        if len(grp) < 2:
+            continue
+        if _stopping.is_set():
+            return
+        src = _source_path(recorder.get(rec_id))
+        if src:
+            learn_from_recording(
+                rec_id,
+                src,
+                [(float(grp[0]["break_start_s"]), float(grp[0]["break_end_s"]))],
+                source="feedback",
+                kind="not_ad",
+                weight=len(grp),
+            )
+        _mark_feedback_learned([int(r["id"]) for r in grp])
+
+
+def _run_refine(rec_id: int) -> None:
+    if _stopping.is_set() or not _enabled():
+        return
+    rec = recorder.get(rec_id)
+    if not rec or rec["ads_ai_state"] == "done":
+        return
+    src = _source_path(rec)
+    if not src:
+        return
+    comskip_breaks = _load_breaks(rec_id)
+    dur = 0.0
+    if rec["ended_at"] and rec["started_at"] and rec["ended_at"] > rec["started_at"]:
+        dur = float(rec["ended_at"] - rec["started_at"])
+    refined, meta = refine_breaks(src, comskip_breaks, duration_s=dur, rec_id=rec_id)
+    if not meta.get("used") or _stopping.is_set():
+        return
+    with db.tx() as c:
+        row = c.execute("SELECT ads_ai_state FROM recordings WHERE id = ?", (rec_id,)).fetchone()
+        if not row or row["ads_ai_state"] == "done":
+            return
+        c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+        c.executemany(
+            "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+            "VALUES (?, ?, ?, 1, ?)",
+            [(rec_id, s, e, bsrc) for s, e, bsrc in refined],
+        )
+
+
+def _run_learn(job: dict[str, Any]) -> None:
+    if _stopping.is_set() or not _enabled():
+        return
+    rec_id = int(job["rec_id"])
+    breaks = job.get("breaks") or []
+    if breaks:
+        src = _source_path(recorder.get(rec_id))
+        if src:
+            learn_from_recording(
+                rec_id,
+                src,
+                breaks,
+                source=str(job.get("source") or "ai"),
+                kind="ad",
+                weight=1,
+            )
+
+
+def _run_sync_if_due(ts: int) -> None:
     if _stopping.is_set() or not _enabled():
         return
     if not _sync_lock.acquire(blocking=False):
         return
     try:
-        ts = int(time.time() if now is None else now)
         last_sync = int(db.get_setting("adrecon_last_sync") or "0")
         last_push = int(db.get_setting("adrecon_last_push") or "0")
         due_pull = (ts - last_sync) >= PULL_INTERVAL_S
@@ -1058,14 +1260,150 @@ def tick(now: int | None = None) -> None:
         if due_pull or due_push:
             sync_once(force=False)
     except Exception:
-        log.debug("adrecon tick error ignored", exc_info=True)
+        log.debug("adrecon sync error ignored", exc_info=True)
     finally:
         _sync_lock.release()
 
 
+def _worker_loop() -> None:
+    global _worker, _active_rec_id, _sync_pending
+    while not _stopping.is_set():
+        refine_id: int | None = None
+        learn_job: dict[str, Any] | None = None
+        do_sync = False
+        with _worker_lock:
+            if _stopping.is_set():
+                _worker = None
+                return
+            if _refine_queue:
+                refine_id = next(iter(_refine_queue))
+                _active_rec_id = refine_id
+                _refine_queue.pop(refine_id, None)
+            elif _learn_queue:
+                lk = next(iter(_learn_queue))
+                learn_job = _learn_queue.pop(lk)
+                _active_rec_id = lk
+            elif _sync_pending:
+                _sync_pending = False
+                do_sync = True
+            else:
+                if not _has_promotable_feedback():
+                    _worker = None
+                    return
+
+        try:
+            if refine_id is not None:
+                _run_refine(refine_id)
+            elif learn_job is not None:
+                _run_learn(learn_job)
+                _promote_feedback()
+            elif do_sync:
+                _run_sync_if_due(int(_now()))
+            else:
+                _promote_feedback()
+                # Exit if feedback had nothing left to promote (e.g. disabled).
+                if not _has_promotable_feedback():
+                    with _worker_lock:
+                        if not (_refine_queue or _learn_queue or _sync_pending):
+                            _worker = None
+                            return
+                else:
+                    # Avoid tight loop if disabled mid-run.
+                    if not _enabled():
+                        with _worker_lock:
+                            _worker = None
+                            return
+        except Exception:
+            log.debug("adrecon worker job failed", exc_info=True)
+        finally:
+            if refine_id is not None or learn_job is not None:
+                with _worker_lock:
+                    _active_rec_id = None
+
+
+def _start_worker_locked() -> None:
+    global _worker
+    if _stopping.is_set():
+        return
+    if _worker is not None and _worker.is_alive():
+        return
+    _worker = threading.Thread(target=_worker_loop, daemon=True, name="ce-adrecon")
+    _worker.start()
+
+
+def queue_refine(rec_id: int) -> bool:
+    """Queue background non-AI recon refinement for a finished recording."""
+    if _stopping.is_set() or not _enabled():
+        return False
+    rid = int(rec_id)
+    with _worker_lock:
+        if _stopping.is_set():
+            return False
+        _refine_queue[rid] = None
+        _start_worker_locked()
+    return True
+
+
+def queue_learn(
+    rec_id: int,
+    *,
+    source: str = "ai",
+    breaks: list[tuple[float, float]] | None = None,
+) -> bool:
+    """Queue background Chromaprint signature extraction for verified breaks."""
+    if _stopping.is_set() or not _enabled():
+        return False
+    rid = int(rec_id)
+    clean_breaks = [(float(s), float(e)) for s, e in (breaks or [])]
+    with _worker_lock:
+        if _stopping.is_set():
+            return False
+        _learn_queue[rid] = {"rec_id": rid, "source": str(source), "breaks": clean_breaks}
+        _start_worker_locked()
+    return True
+
+
+def tick(now: int | None = None) -> None:
+    """Periodic hook to promote feedback, run queued jobs, and sync when due."""
+    global _sync_pending
+    if _stopping.is_set() or not _enabled():
+        return
+    try:
+        ts = int(_now() if now is None else now)
+        last_sync = int(db.get_setting("adrecon_last_sync") or "0")
+        last_push = int(db.get_setting("adrecon_last_push") or "0")
+        due_sync = (ts - last_sync) >= PULL_INTERVAL_S or (
+            _share_enabled() and (ts - last_push) >= PUSH_INTERVAL_S
+        )
+        if now is not None:
+            _run_sync_if_due(ts)
+        elif due_sync:
+            with _worker_lock:
+                _sync_pending = True
+                _start_worker_locked()
+
+        if _has_promotable_feedback():
+            with _worker_lock:
+                _start_worker_locked()
+    except Exception:
+        log.debug("adrecon tick error ignored", exc_info=True)
+
+
 def shutdown() -> None:
-    """Reset in-memory trackers on shutdown."""
+    """Stop the background worker thread and reset in-memory trackers."""
+    global _worker, _active_rec_id, _sync_pending
     _stopping.set()
+    with _worker_lock:
+        _refine_queue.clear()
+        _learn_queue.clear()
+        _sync_pending = False
+        w = _worker
+    if w is not None and w.is_alive() and w is not threading.current_thread():
+        w.join(timeout=5.0)
+    with _worker_lock:
+        if _worker is w and (w is None or not w.is_alive()):
+            _worker = None
+        _active_rec_id = None
     with _tracker_lock:
         _trackers.clear()
     _stopping.clear()
