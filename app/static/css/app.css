@@ -769,6 +769,14 @@ button.danger.sure{background:var(--bad-fg);color:var(--bg);border-color:var(--b
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px;max-width:520px}
 .field label{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--dim)}
+/* display:flex on .field beats the hidden attribute, so a hidden field stayed
+   on screen (an advanced option, or a notification field for another type). */
+.settings-content .field[hidden],.settings-content .setblock[hidden]{display:none}
+/* Help text reads the same wherever it sits, not only inside a .field. */
+.settings-content .help{font-size:12px;color:var(--dim)}
+.settings-content .help.bad{color:var(--bad-fg)}
+.field label.tiny{font-size:13px;text-transform:none;letter-spacing:0;color:var(--text)}
+#handoverform{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
 /* A label that holds a checkbox, radio or inline inputs is an option, not a
    field title: normal case and the body color, so it does not read as a heading. */
 .field label.row,.field label.chk,.setblock label.row{font-size:14px;text-transform:none;
