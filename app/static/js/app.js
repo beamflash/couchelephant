@@ -767,6 +767,151 @@ window.wireSettings = function (root) {
     });
   }
 
+  // ---- Storage: where recordings go -----------------------------------
+  // Its own scope: this function's other panels use the same short names.
+  (function () {
+  var storage = root.querySelector('#storage');
+  if (!storage) return;
+  {
+    var q$ = function (id) { return root.querySelector('#' + id); };
+    var gb = function (n) {
+      return n == null ? '?' : (n >= 1024 * Math.pow(1024, 3)
+        ? (n / Math.pow(1024, 4)).toFixed(1) + ' TB' : Math.round(n / Math.pow(1024, 3)) + ' GB');
+    };
+    var say = function (el, ok, text) { el.className = 'note' + (ok ? ' ok' : ' bad'); el.textContent = text; };
+    var post = function (url, data) {
+      return fetch(url, {method: 'POST', body: new URLSearchParams(data)}).then(CE.readJson);
+    };
+    var fill = function (d) {
+      q$('recfolder').value = d.folder;
+      q$('recspace').textContent = d.free == null ? 'Free space is not known for this folder.'
+        : gb(d.free) + ' free of ' + gb(d.total) + '.' +
+          (d.low ? ' That is low: a long game in HD takes about 20 GB.' : '');
+      q$('recspace').className = 'help' + (d.low ? ' bad' : '');
+      q$('recproblem').hidden = !d.problem; q$('recproblem').textContent = d.problem || '';
+      q$('recolder').hidden = !d.older.length;
+      q$('recolder').textContent = d.older.length
+        ? 'Older recordings stay where they were recorded and still play: ' + d.older.join(', ') : '';
+      q$('recdockernote').hidden = !d.docker;
+      q$('recdefault').hidden = d.is_default;
+      q$('libfolder').value = d.library_setting;
+      q$('libnow').textContent = d.library;
+    };
+    var load = function () {
+      fetch('/api/storage').then(CE.readJson).then(function (d) { if (d.ok) fill(d); });
+    };
+    var saveRec = function (folder) {
+      var msg = q$('recmsg');
+      post('/api/storage/recordings', {folder: folder}).then(function (d) {
+        if (!d.ok) { say(msg, false, d.error); return; }
+        fill(d); say(msg, true, 'Saved. New recordings go here.');
+      }).catch(function () { say(msg, false, 'That did not work.'); });
+    };
+    q$('recsave').addEventListener('click', function () { saveRec(q$('recfolder').value); });
+    q$('recdefault').addEventListener('click', function () { saveRec(''); });
+    q$('libsave').addEventListener('click', function () {
+      var msg = q$('libmsg');
+      post('/api/library-folder', {folder: q$('libfolder').value}).then(function (d) {
+        if (!d.ok) { say(msg, false, d.error); return; }
+        if (!d.writable) { say(msg, false, d.why); return; }
+        say(msg, true, 'Saved.'); load();
+      }).catch(function () { say(msg, false, 'That did not work.'); });
+    });
+    // A plain list of folders: click one to go in, "Use this folder" to pick it.
+    var picker = q$('recpicker');
+    var browse = function (path) {
+      fetch('/api/storage/browse?path=' + encodeURIComponent(path || '')).then(CE.readJson)
+        .then(function (d) {
+          if (!d.ok) { picker.innerHTML = '<div class="help bad">' + CE.esc(d.error) + '</div>'; return; }
+          var h = '<div class="row"><b>' + CE.esc(d.path || 'This computer') + '</b>' +
+            (d.free != null ? ' <span class="help">' + gb(d.free) + ' free</span>' : '') + '</div>';
+          if (d.up != null) h += '<button type="button" class="tiny" data-go="' + CE.esc(d.up) + '">Up one level</button> ';
+          if (d.path) h += '<button type="button" class="tiny primary" data-use="' + CE.esc(d.path) + '">Use this folder</button>';
+          h += '<ul>' + d.folders.map(function (f) {
+            return '<li><button type="button" class="linkish" data-go="' + CE.esc(f) + '">' +
+              CE.esc(f.split(/[\\/]/).filter(Boolean).pop() || f) + '</button></li>';
+          }).join('') + '</ul>';
+          if (!d.folders.length) h += '<div class="help">No folders inside.</div>';
+          picker.innerHTML = h;
+        });
+    };
+    picker.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.go != null) browse(b.dataset.go);
+      if (b.dataset.use != null) { q$('recfolder').value = b.dataset.use; picker.hidden = true; }
+    });
+    q$('recbrowse').addEventListener('click', function () {
+      picker.hidden = !picker.hidden;
+      if (!picker.hidden) browse(q$('recfolder').value);
+    });
+    load();
+  }
+  })();
+
+  // ---- Devices: the address the apps use -------------------------------
+  var appAddr = root.querySelector('#appaddrsave');
+  if (appAddr) {
+    appAddr.addEventListener('click', function () {
+      var msg = root.querySelector('#appaddrmsg');
+      fetch('/settings/app-address', {method: 'POST',
+        body: new URLSearchParams({address: root.querySelector('#appaddr').value})})
+        .then(CE.readJson).then(function (d) {
+          msg.className = 'note' + (d.ok ? ' ok' : ' bad');
+          msg.textContent = d.ok ? 'Saved.' : d.error;
+          if (d.ok) {
+            // The QR code is drawn from the address, so draw it again.
+            var qr = root.querySelector('#connectqr');
+            if (qr) { qr.style.display = ''; qr.src = '/api/connect.svg?t=' + Date.now(); }
+          }
+        });
+    });
+  }
+
+  // ---- People: add a person -------------------------------------------
+  //
+  // Answers in place: the new row joins the list, so the window stays open
+  // on People whether it is the overlay or the whole page.
+  var addUser = root.querySelector('#adduser');
+  if (addUser) {
+    addUser.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var msg = root.querySelector('#addusermsg'),
+          btn = addUser.querySelector('button.primary');
+      btn.disabled = true;
+      fetch(addUser.action, {method: 'POST', body: new URLSearchParams(new FormData(addUser))})
+        .then(CE.readJson)
+        .then(function (d) {
+          btn.disabled = false;
+          msg.className = 'note' + (d.ok ? ' ok' : ' bad');
+          if (!d.ok) { msg.textContent = d.error || 'That did not work.'; return; }
+          msg.textContent = 'Added ' + d.username + '.';
+          var list = root.querySelector('#peoplelist'),
+              empty = root.querySelector('#peopleempty');
+          var tr = document.createElement('tr'),
+              name = document.createElement('td'), role = document.createElement('td'),
+              act = document.createElement('td'), b = document.createElement('b');
+          b.textContent = d.username; name.appendChild(b);
+          role.className = 'tiny dim'; role.textContent = d.role;
+          act.style.textAlign = 'right';
+          var f = document.createElement('form');
+          f.method = 'post'; f.action = '/settings/users/' + d.id + '/delete';
+          f.className = 'setform'; f.style.margin = '0';
+          var rm = document.createElement('button');
+          rm.className = 'tiny danger'; rm.textContent = 'Remove';
+          f.appendChild(rm); act.appendChild(f);
+          tr.appendChild(name); tr.appendChild(role); tr.appendChild(act);
+          list.appendChild(tr); list.hidden = false;
+          if (empty) empty.hidden = true;
+          wireForm(f);
+          addUser.reset();
+        })
+        .catch(function () {
+          btn.disabled = false;
+          msg.className = 'note bad'; msg.textContent = 'That did not work.';
+        });
+    });
+  }
+
   // ---- Use away from home -------------------------------------------
   //
   // The server refuses to turn it on while a way in has no password, and says

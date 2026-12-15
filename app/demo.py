@@ -85,6 +85,7 @@ _MAY_WRITE = tuple(re.compile(p + r"$") for p in (
 _NO_READ = ("/settings", "/partial/settings", "/api/export", "/api/tv/settings/test", "/api/import", "/api/backups",
             "/api/backingstore", "/api/away", "/api/connect.svg", "/api/tv/devices",
             "/api/recorder/library-suggest", "/api/update", "/api/ai", "/api/adrecon", "/api/recordings", "/ws/settings",
+            "/api/storage",
             "/welcome", "/setup", "/docs", "/openapi.json", "/redoc")
 
 
@@ -392,7 +393,7 @@ def enforce_limits(now: int | None = None) -> None:
         # The demo's own recording is not the visitor's to pay for.
         own = sum(_folder_bytes(recorder.rec_dir(r["uid"])) for r in db.query(
             "SELECT uid FROM recordings WHERE source = ?", (OWN_SOURCE,)))
-        size = _folder_bytes(recorder.REC_DIR) - own
+        size = _folder_bytes(recorder.rec_root()) - own
         if size > MAX_DISK_BYTES:
             for rec in db.query("SELECT id, uid FROM recordings WHERE kind = 'recording' "
                                 "AND id > ? AND state = 'finished' ORDER BY id", (seed,)):
@@ -400,7 +401,7 @@ def enforce_limits(now: int | None = None) -> None:
                 with db.tx() as c:
                     c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec["id"],))
                     c.execute("DELETE FROM recordings WHERE id = ?", (rec["id"],))
-                size = _folder_bytes(recorder.REC_DIR) - own
+                size = _folder_bytes(recorder.rec_root()) - own
                 if size <= MAX_DISK_BYTES:
                     break
 

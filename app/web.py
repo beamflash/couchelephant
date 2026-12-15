@@ -98,7 +98,7 @@ _OPEN_PREFIX = ("/static/",)
 # keep the guide, the schedule and the passes, which is what the app is for.
 _ADMIN_PREFIX = ("/settings", "/api/ai", "/api/adrecon", "/api/recordings", "/api/backups", "/api/backingstore", "/api/import",
                  "/api/export", "/api/tv/devices", "/api/update/apply",
-                 "/api/connect.svg", "/api/away", "/api/tv/tuners")
+                 "/api/connect.svg", "/api/away", "/api/tv/tuners", "/api/storage")
 
 
 # The issue-report reads that carry this server's own state. Sending a

@@ -47,6 +47,26 @@ if [ -n "${PUID:-}" ] && [ "$(id -u)" = "0" ]; then
   done
 
   export HOME="${CE_HOME:-/data}"
+
+  # Give PUID and PGID a name. With no entry in /etc/passwd, the AI terminal's
+  # prompt read "I have no name!" and some tools refuse to run. A number that
+  # already has a name keeps it.
+  passwd_f="${CE_PASSWD_FILE:-/etc/passwd}"
+  group_f="${CE_GROUP_FILE:-/etc/group}"
+  if ! awk -F: -v g="$PGID" '$3 == g { f = 1 } END { exit !f }' "$group_f" 2>/dev/null; then
+    { grep -v '^couchelephant:' "$group_f" > "$group_f.ce" &&
+      echo "couchelephant:x:$PGID:" >> "$group_f.ce" &&
+      cat "$group_f.ce" > "$group_f"; rm -f "$group_f.ce"; } 2>/dev/null ||
+      echo "CouchElephant: could not name group $PGID. Carrying on." >&2
+  fi
+  if ! awk -F: -v u="$PUID" '$3 == u { f = 1 } END { exit !f }' "$passwd_f" 2>/dev/null; then
+    shell=/bin/sh; [ -x /bin/bash ] && shell=/bin/bash
+    { grep -v '^couchelephant:' "$passwd_f" > "$passwd_f.ce" &&
+      echo "couchelephant:x:$PUID:$PGID:CouchElephant:$HOME:$shell" >> "$passwd_f.ce" &&
+      cat "$passwd_f.ce" > "$passwd_f"; rm -f "$passwd_f.ce"; } 2>/dev/null ||
+      echo "CouchElephant: could not name user $PUID. Carrying on." >&2
+  fi
+
   exec setpriv --reuid="$PUID" --regid="$PGID" --groups="$groups" "$@"
 fi
 

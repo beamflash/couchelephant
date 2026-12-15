@@ -62,17 +62,18 @@ ACTIVE = ("scheduled", "recording")
 def why_unavailable() -> str | None:
     """None when the recorder can run, or a sentence saying what is missing."""
     docker = paths._in_container()
-    if not os.path.isdir(REC_DIR):
+    root = rec_root()
+    if not os.path.isdir(root):
         if docker:
-            return (f"There is no {REC_DIR} folder. Mount one on the container to "
+            return (f"There is no {root} folder. Mount one on the container to "
                     "let CouchElephant record.")
-        return (f"There is no {REC_DIR} folder. Create it, or restart "
+        return (f"There is no {root} folder. Create it, or restart "
                 "CouchElephant so it can make it.")
-    if not os.access(REC_DIR, os.W_OK):
+    if not os.access(root, os.W_OK):
         if docker:
-            return (f"CouchElephant cannot write to {REC_DIR}. "
+            return (f"CouchElephant cannot write to {root}. "
                     "Give the container write permission on that folder.")
-        return (f"CouchElephant cannot write to {REC_DIR}. "
+        return (f"CouchElephant cannot write to {root}. "
                 "Check permissions on that folder.")
     if not shutil.which(FFMPEG):
         return ("ffmpeg is not installed in this container. Update or rebuild the container." if docker
@@ -101,8 +102,34 @@ def default_choice() -> str:
 
 # ---------- where things live ----------
 
+def rec_root() -> str:
+    """Where new recordings go: the folder chosen in Settings, else the
+    install's own (REC_DIR: /recordings in Docker, a per-system folder native)."""
+    return (db.get_setting("recordings_folder") or "").strip() or REC_DIR
+
+
+def rec_roots() -> list[str]:
+    """Every folder recordings may live in, the current one first. A folder
+    used before a change stays here, so what was recorded there still plays."""
+    out = [rec_root()]
+    try:
+        old = json.loads(db.get_setting("recordings_old_folders") or "[]")
+    except ValueError:
+        old = []
+    for r in [*old, REC_DIR]:
+        if isinstance(r, str) and r and r not in out:
+            out.append(r)
+    return out
+
+
 def rec_dir(uid: str) -> str:
-    return os.path.join(REC_DIR, uid)
+    """A recording's folder: where it already is, else under the current root."""
+    roots = rec_roots()
+    for r in roots:
+        p = os.path.join(r, uid)
+        if os.path.isdir(p):
+            return p
+    return os.path.join(roots[0], uid)
 
 
 def broadcast_path(uid: str) -> str:

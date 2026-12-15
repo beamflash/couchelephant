@@ -258,6 +258,16 @@ def _machine_address():
     return str(ips[0]) if ips else None
 
 
+def _split_address(text: str):
+    """"192.168.1.20" or "192.168.1.20:8710" (a scheme or path is dropped)."""
+    text = re.sub(r"^[a-z]+://", "", text.strip(), flags=re.I).split("/")[0]
+    host, sep, port = text.rpartition(":")
+    # A bare IPv6 address has colons of its own; only "[...]:port" has a port.
+    if sep and port.isdigit() and host and (":" not in host or host.endswith("]")):
+        return host, int(port)
+    return text, None
+
+
 def lan_url(request: Request):
     """Where a phone should reach this server, or None when there is no
     address it could use."""
@@ -271,10 +281,13 @@ def lan_url(request: Request):
         # and the port this server is set to listen on.
         # COUCHELEPHANT_ADDRESS names it outright: the one way a container on
         # Docker's bridge can know the address the rest of the house uses.
-        host = os.environ.get("COUCHELEPHANT_ADDRESS", "").strip() or _machine_address()
+        # Settings, Devices can name it too, and that wins.
+        named = ((db.get_setting("app_address") or "").strip()
+                 or os.environ.get("COUCHELEPHANT_ADDRESS", "").strip())
+        host, port = _split_address(named) if named else (_machine_address(), None)
         if not host:
             return None
-        port = paths.port()
+        port = port or paths.port()
         # The server's own port speaks both. Away on means the apps pin HTTPS.
         scheme = "https" if exposure.away_on() else "http"
     return f"{scheme}://{host}" + (f":{port}" if port else "")
@@ -2337,7 +2350,7 @@ def tv_recording_delete(request: Request, rec_id: int, in_plex: str = Form("")):
         return JSONResponse({"ok": False, "error":
                              "This device is not allowed to delete recordings. Allow it "
                              "in the app's Settings, or in the web page under "
-                             "Settings, Televisions and sign-in."}, status_code=403)
+                             "Settings, Devices and remote access."}, status_code=403)
     rec = recorder.get(rec_id)
     if not rec or rec["kind"] != "recording":
         return JSONResponse({"ok": False, "error": "That recording is gone."},

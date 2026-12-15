@@ -229,7 +229,8 @@ def orphans(now: int) -> int:
             _forget_cut(cut_uid)
             removed += 1
 
-    if not os.path.isdir(recorder.REC_DIR):
+    roots = [r for r in recorder.rec_roots() if os.path.isdir(r)]
+    if not roots:
         return removed
     keep_uids: set[str] = set()
     for r in db.query("SELECT uid, plex_cut_uid FROM recordings"):
@@ -238,18 +239,21 @@ def orphans(now: int) -> int:
         if r["plex_cut_uid"]:
             keep_uids.add(r["plex_cut_uid"])
     lib_real = os.path.realpath(library.library_dir())
-    for name in os.listdir(recorder.REC_DIR):
-        path = os.path.join(recorder.REC_DIR, name)
-        if not os.path.isdir(path) or os.path.realpath(path) == lib_real:
-            continue
-        if name in keep_uids or ondemand.running(name):
-            continue
-        is_uid = bool(_UID.fullmatch(name))
-        has_marker = any(os.path.exists(os.path.join(path, m)) for m in _COPY_MARKERS)
-        if not (is_uid or has_marker):
-            continue
-        shutil.rmtree(path, ignore_errors=True)
-        removed += 1
+    # Every folder recordings have lived in, so a leftover is found after a
+    # change of folder too.
+    for root in roots:
+        for name in os.listdir(root):
+            path = os.path.join(root, name)
+            if not os.path.isdir(path) or os.path.realpath(path) == lib_real:
+                continue
+            if name in keep_uids or ondemand.running(name):
+                continue
+            is_uid = bool(_UID.fullmatch(name))
+            has_marker = any(os.path.exists(os.path.join(path, m)) for m in _COPY_MARKERS)
+            if not (is_uid or has_marker):
+                continue
+            shutil.rmtree(path, ignore_errors=True)
+            removed += 1
     return removed
 
 

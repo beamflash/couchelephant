@@ -43,7 +43,7 @@ def test_the_sections_run_down_the_left(settings):
     # The spec's ten sections, minus "This device" (Apple only) and "Multiview"
     # (no web setting belongs there).
     assert names == ["Live TV", "Guide", "Channel sources", "Recording", "Alerts",
-                     "Televisions and sign-in", "Backup", "Help and about"]
+                     "Devices and remote access", "Backup", "Help and about"]
 
 
 def test_the_pause_limit_sits_in_live_tv_under_its_plain_label(settings):
@@ -66,7 +66,7 @@ def test_each_section_has_its_own_sub_tabs(settings):
     settings.click('.nav-item[data-sec="accounts"]')
     tabs = settings.eval_on_selector_all(
         "#settabs .tab", "els => els.map(e => e.textContent.trim())")
-    assert tabs == ["Televisions", "Sign-in", "People"]
+    assert tabs == ["Devices", "Remote access", "People"]
 
 
 def test_switching_sub_tab_switches_the_pane(settings):
@@ -321,3 +321,50 @@ def test_on_a_phone_the_section_buttons_fit_their_names(settings):
     sel = settings.locator(".nav-item.sel").bounding_box()
     assert sel["width"] < 200
     assert 0 <= sel["x"] and sel["x"] + sel["width"] <= 390
+
+
+def _people(page):
+    page.click('.nav-item[data-sec="accounts"]')
+    page.click('#settabs .tab[data-tab="people"]')
+    page.wait_for_selector("#adduser")
+
+
+def test_an_admin_adds_a_person_from_people(settings):
+    _people(settings)
+    settings.fill("#newuser", "grandma")
+    settings.fill("#newpw", "longenough1")
+    settings.select_option("#newrole", "user")
+    settings.click('#adduser button.primary')
+    settings.wait_for_selector("text=Added grandma.")
+    assert settings.locator('section[data-tab="people"]').is_visible()
+    row = settings.locator('section[data-tab="people"] tr', has_text="grandma")
+    assert "user" in row.inner_text()
+
+
+def test_adding_a_taken_name_says_so_in_people(settings):
+    for _ in range(2):
+        _people(settings)
+        settings.fill("#newuser", "twice")
+        settings.fill("#newpw", "longenough1")
+        settings.click('#adduser button.primary')
+    settings.wait_for_selector("text=That username is taken.")
+    assert settings.locator('section[data-tab="people"]').is_visible()
+
+
+def test_storage_shows_the_folder_and_free_space_and_browses(settings):
+    settings.click('.nav-item[data-sec="recording"]')
+    settings.click('#settabs .tab[data-tab="storage"]')
+    settings.wait_for_function("() => document.getElementById('recfolder').value !== ''")
+    assert "free of" in settings.inner_text("#recspace")
+    settings.click("#recbrowse")
+    settings.wait_for_selector("#recpicker [data-use]")
+    settings.click("#recpicker [data-use]")
+    assert settings.locator("#recpicker").is_hidden()
+
+
+def test_the_devices_tab_has_the_address_override(settings):
+    settings.click('.nav-item[data-sec="accounts"]')
+    assert settings.locator("#appaddr").is_visible()
+    settings.fill("#appaddr", "192.168.1.20")
+    settings.click("#appaddrsave")
+    settings.wait_for_selector("#appaddrmsg:has-text('Saved.')")

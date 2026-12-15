@@ -18,8 +18,8 @@ log = logging.getLogger("couchelephant.library")
 def library_dir() -> str:
     """The setting, else `library/` inside the recordings folder. Not made here."""
     chosen = (db.get_setting("library_folder") or "").strip()
-    return os.path.join(recorder.REC_DIR, chosen) if chosen else os.path.join(
-        recorder.REC_DIR, "library")
+    return os.path.join(recorder.rec_root(), chosen) if chosen else os.path.join(
+        recorder.rec_root(), "library")
 
 
 def off_by_config(rec) -> bool:

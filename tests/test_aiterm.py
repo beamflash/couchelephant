@@ -292,6 +292,18 @@ def test_unavailable_pty_rejected_cleanly(monkeypatch):
     _assert_rejected(_client_at())
 
 
+def _pw(tmp_path):
+    p = tmp_path / "passwd"
+    p.write_text("root:x:0:0:root:/root:/bin/bash\n")
+    return p
+
+
+def _gr(tmp_path):
+    g = tmp_path / "group"
+    g.write_text("root:x:0:\n")
+    return g
+
+
 def test_docker_entrypoint_creates_and_chowns_ai_dirs(tmp_path):
     entry = os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -318,6 +330,8 @@ def test_docker_entrypoint_creates_and_chowns_ai_dirs(tmp_path):
             "CE_DRI_DIR": str(tmp_path / "none"),
             "PUID": "99",
             "PGID": "100",
+            "CE_PASSWD_FILE": str(_pw(tmp_path)),
+            "CE_GROUP_FILE": str(_gr(tmp_path)),
         },
     )
     assert res.returncode == 0

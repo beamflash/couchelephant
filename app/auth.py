@@ -15,6 +15,7 @@ guide cache can never take the accounts with it.
 The shape of this is taken from the same author's ludodex, which solved it
 first; the three-mode switch and the per-user theme are new here.
 """
+import functools
 import hashlib
 import hmac
 import os
@@ -67,6 +68,23 @@ CREATE TABLE IF NOT EXISTS prefs (
 _local = threading.local()
 _ready = False
 
+
+
+def _writes(fn):
+    """A write that fails part way is rolled back. Left open, it keeps the
+    accounts database locked for every other thread (a taken username did
+    this from People, 2026-12-15)."""
+    @functools.wraps(fn)
+    def run(*a, **k):
+        try:
+            return fn(*a, **k)
+        except BaseException:
+            try:
+                _con().rollback()
+            except sqlite3.Error:
+                pass
+            raise
+    return run
 
 def _con():
     """One connection per thread, schema applied once.
@@ -125,6 +143,7 @@ def user_count() -> int:
     return _con().execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
 
+@_writes
 def create_user(username: str, password: str, role: str = "admin") -> int:
     username = (username or "").strip()
     if not username:
@@ -138,6 +157,9 @@ def create_user(username: str, password: str, role: str = "admin") -> int:
                     "VALUES (?,?,?,?,?)", (username, ph, salt, role, _now()))
         con.commit()
     except sqlite3.IntegrityError:
+        # The failed insert left a write open; without this the accounts
+        # database stays locked for everyone else.
+        con.rollback()
         raise ValueError("that username is taken") from None
     return con.execute("SELECT id FROM users WHERE username=? COLLATE NOCASE",
                        (username,)).fetchone()[0]
@@ -162,6 +184,7 @@ def user_exists(username: str) -> bool:
                          ((username or "").strip(),)).fetchone() is not None
 
 
+@_writes
 def set_password(uid: int, password: str) -> None:
     if len(password or "") < MIN_PASSWORD:
         raise ValueError(f"the password must be at least {MIN_PASSWORD} characters")
@@ -177,6 +200,7 @@ def list_users() -> list[dict]:
         "(COALESCE(pw_hash, '') <> '') AS has_password FROM users ORDER BY created_at")]
 
 
+@_writes
 def delete_user(uid: int) -> None:
     con = _con()
     con.execute("DELETE FROM users WHERE id=?", (uid,))
@@ -188,6 +212,7 @@ def delete_user(uid: int) -> None:
 
 # ---------- sessions ----------
 
+@_writes
 def create_session(user_id: int) -> str:
     token = secrets.token_urlsafe(32)
     now = _now()
@@ -211,6 +236,7 @@ def session_user(token: str | None) -> dict | None:
     return {"id": row["id"], "username": row["username"], "role": row["role"]}
 
 
+@_writes
 def delete_session(token: str | None) -> None:
     if not token:
         return
@@ -221,6 +247,7 @@ def delete_session(token: str | None) -> None:
 
 # ---------- Cloudflare Access ----------
 
+@_writes
 def user_for_email(email: str | None, create: bool = True) -> dict | None:
     """The local account behind a Cloudflare identity.
 
@@ -268,6 +295,7 @@ def get_pref(user_id: int | None, key: str, default=None):
     return row["value"] if row else default
 
 
+@_writes
 def set_pref(user_id: int | None, key: str, value) -> None:
     if not user_id:
         return

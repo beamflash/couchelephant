@@ -54,7 +54,8 @@ There is a `docker-compose.yml` in the repository that does the same thing.
 `-p 8710:8710` in place of `--network host`. On Docker's bridge network the
 container cannot announce itself on your home network, so the apps will not
 list it; it says so once in its log. Add `-e COUCHELEPHANT_ADDRESS=192.168.1.20`
-(this machine's address) so the Welcome page and the QR code show the right
+(this machine's address), or type it in **Address the apps use** under
+**Settings, Devices and remote access, Devices**, so the Welcome page and the QR code show the right
 address, and type that address in the app. See
 [Can't find the server?](https://couchelephant.app/wiki/cant-find-the-server/).
 
@@ -101,9 +102,9 @@ up.
 | `COUCHELEPHANT_DB` | `/data/couchelephant.db` | The main database |
 | `COUCHELEPHANT_AUTH_DB` | next to the main one | Accounts and sessions |
 | `COUCHELEPHANT_LOGOS` | `/data/logos` | Cached channel artwork |
-| `COUCHELEPHANT_RECORDINGS` | `/recordings` | Where CouchElephant DVR keeps its files. It is off unless this folder exists |
+| `COUCHELEPHANT_RECORDINGS` | `/recordings` | Where CouchElephant DVR keeps its files. It is off unless this folder exists. **Settings, Recording, Storage** can pick another folder later, and the choice there wins |
 | `COUCHELEPHANT_LIBRARY` | `/library` | Plex houses only: the Plex library folder a finished recording is moved into. With no Plex, finished recordings go to `library/` inside the recordings folder |
-| `COUCHELEPHANT_ADDRESS` | none | The address of this machine on your home network, such as `192.168.1.20`. The QR code under Settings carries it. Set it when the container is on Docker's bridge network, where it cannot see that address itself. With **Use away from home** on, the QR code is an `https://` address |
+| `COUCHELEPHANT_ADDRESS` | none | The address of this machine on your home network, such as `192.168.1.20`. The QR code under Settings carries it. Set it when the container is on Docker's bridge network, where it cannot see that address itself. **Address the apps use** in **Settings, Devices and remote access, Devices** does the same and wins over this. With **Use away from home** on, the QR code is an `https://` address |
 | `PUID`, `PGID` | none | Docker only. Run CouchElephant as this user and group, so it can write the folders Plex makes in your library. Set them to the user Plex runs as (on Unraid, usually `99` and `100`). Without them the container runs as root, as before. `PGID` defaults to `PUID`. The user keeps the group of every `/dev/dri` device, so hardware encoding still works CouchElephant takes over only `/data` and `/recordings`, never the library |
 | `COUCHELEPHANT_FFMPEG`, `COUCHELEPHANT_FFPROBE`, `COUCHELEPHANT_COMSKIP` | the bundled copy, else `PATH` | Use this program instead |
 | `TZ` | `UTC` | The container's clock |
@@ -181,12 +182,12 @@ not in this repository; they come from Apple's TestFlight for now.
 The first run lists every CouchElephant on your home network by name; pick
 yours. If none shows after a few seconds, or the app was not allowed to look
 for devices on your network, type the address instead. You can also scan the
-QR code under **Settings, Televisions and sign-in** with an iPhone or iPad
+QR code under **Settings, Devices and remote access** with an iPhone or iPad
 camera. The server announces itself unless you turn off **Let the apps find
 this server on the home network** in that same place. If the server's address
 changes later, a paired app finds it again by itself. With sign-in on the
 app shows a six-letter code, and you type that code under **Settings,
-Televisions and sign-in** to let that device in. A phone is listed there too,
+Devices and remote access** to let that device in. A phone is listed there too,
 with the same per-device settings as a television.
 
 The **Home** tab in the web app shows the same three lists and plays in a

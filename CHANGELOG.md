@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.5.87 - 2026-12-15
+
+### Added
+
+- **Settings, Recording, Storage.** Shows the recordings folder and the free
+  space on its disk, warns below 50 GB, and picks another folder with a folder
+  browser, on every install type. Recordings already made stay where they are
+  and still play. In Docker, a folder that is not on a mounted disk is refused,
+  because it would be lost on update. The library folder moved here too, so it
+  can be changed after setup.
+- **People: add a person.** Username, password, and either "Watch and record"
+  or administrator. The new person joins the list at once.
+- **Address the apps use** under **Settings, Devices**. It replaces
+  `COUCHELEPHANT_ADDRESS` when the QR code shows the wrong address, and the QR
+  code changes at once.
+
+### Changed
+
+- **Televisions and sign-in is now Devices and remote access**, with the tabs
+  **Devices**, **Remote access** and **People**. The iPhone, iPad and Apple TV
+  apps get the same names in their next build.
+- **"Plex's boxes"** in Channel sources now reads "CouchElephant finds the
+  boxes Plex uses and the ones on your network by itself."
+
+### Fixed
+
+- **"I have no name!" in the AI terminal.** With `PUID` set, the container
+  now names that user `couchelephant`, so the prompt and tools that need a
+  user name work.
+- **A taken username locked the accounts database.** The failed save held its
+  write open, so later sign-ins and changes failed with "database is locked".
+  Every account write now rolls back when it fails.
+
 ## 1.5.86 - 2026-12-14
 
 ### Fixed

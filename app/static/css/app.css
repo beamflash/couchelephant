@@ -952,6 +952,13 @@ body.signin .pt-nav{display:none}
 .settings-content .field{max-width:none}
 .setblock{border-top:1px solid var(--line);margin-top:22px;padding-top:18px}
 .connect-img{display:block;background:white;padding:8px;border-radius:6px}
+.folderpick{border:1px solid var(--line);border-radius:8px;padding:10px 12px;
+  margin:8px 0;max-height:260px;overflow:auto;background:var(--bg)}
+.folderpick ul{list-style:none;margin:8px 0 0;padding:0}
+.folderpick li{padding:2px 0}
+.folderpick .linkish{background:none;border:none;color:var(--accent-ink);cursor:pointer;
+  font:inherit;padding:2px 0;text-align:left}
+.folderpick .linkish:hover{text-decoration:underline}
 .setclose{position:absolute;top:10px;right:12px;background:transparent;border:none;
   color:var(--dim);font-size:24px;line-height:1;cursor:pointer;padding:0 4px;z-index:2}
 .setclose:hover{color:var(--text)}

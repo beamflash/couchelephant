@@ -275,7 +275,7 @@ def _observed_bps(rec, now: int, src_path: str | None = None) -> float:
 
 def _same_disk(rec) -> bool:
     try:
-        rec_dev = os.stat(recorder.REC_DIR).st_dev
+        rec_dev = os.stat(recorder.rec_root()).st_dev
     except OSError:
         return False
     src = rec["plex_src_path"] or ""
@@ -317,7 +317,7 @@ def room_needed(rec, now: int) -> int:
 def room_ok(rec, now: int) -> bool:
     """True when the recordings volume has enough free space for `rec`."""
     try:
-        free = shutil.disk_usage(recorder.REC_DIR).free
+        free = shutil.disk_usage(recorder.rec_root()).free
     except OSError:
         return False
     return free >= room_needed(rec, now)

@@ -334,8 +334,9 @@ Open `http://your-host:8710`. The Welcome page asks whether you use Plex.
 
 Host networking lets the apps and the server find each other, and lets the
 server find your tuners. If you must use Docker's bridge network, use
-`-p 8710:8710` instead, set `COUCHELEPHANT_ADDRESS` to this machine's address,
-and type that address in the app. With no Plex, mount a folder for recordings
+`-p 8710:8710` instead, set this machine's address in **Settings, Devices and
+remote access, Devices** (or `COUCHELEPHANT_ADDRESS`), and type that address in
+the app. With no Plex, mount a folder for recordings
 too (see [docs/INSTALL.md](docs/INSTALL.md)).
 
 **In a Plex house, preview mode is on for a new install.** Rules work out

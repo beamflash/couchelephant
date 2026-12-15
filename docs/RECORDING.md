@@ -236,9 +236,14 @@ A recording CouchElephant makes goes through these states:
 | in Plex | Plex has it. CouchElephant still lists it and still plays it |
 | missed | It did not record, with the reason |
 
+New recordings are saved in the recordings folder shown in **Settings,
+Recording, Storage**, which also shows the free space and can pick another
+folder. A change moves nothing: recordings already made stay in their folder
+and still play.
+
 With no Plex, a recording stays `finished` and is filed in the CouchElephant
 library folder (`library/` inside the recordings folder, or the folder you
-choose in Settings, Recording), with the same folders and names the move into
+choose in Settings, Recording, Storage), with the same folders and names the move into
 Plex uses. A Plex house with no Plex folder chosen for a kind of recording does
 the same.
 
@@ -270,7 +275,7 @@ the disk, can.
 
 **Deleting.** CouchElephant deletes a recording only when a person asks it
 to, from a television whose own **Allow delete** setting is on (Settings,
-Televisions and sign-in), or from the web app as an administrator. Before the
+Devices and remote access), or from the web app as an administrator. Before the
 move to Plex that removes CouchElephant's files. After it, Plex is asked to
 delete its library entry and the file is removed from the library folder. If
 Plex does not answer, nothing is deleted.

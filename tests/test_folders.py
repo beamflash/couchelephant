@@ -624,10 +624,59 @@ def _entry(tmp_path, env, uid="0", chown_fails=False, dri=()):
     gpu.mkdir(exist_ok=True)
     for n in dri:
         os.symlink("/dev/null", gpu / n)       # a character device, as /dev/dri has
+    _users(tmp_path)
     return subprocess.run(
         ["sh", ENTRY, "echo", "started"], capture_output=True, text=True,
         env={"PATH": f"{bin_}:/usr/bin:/bin", "CE_OWNED_DIRS": str(data),
-             "CE_DRI_DIR": str(gpu), **env})
+             "CE_DRI_DIR": str(gpu), **_user_env(tmp_path), **env})
+
+
+def _users(tmp_path):
+    """Stand-in /etc/passwd and /etc/group, shaped like the image's own."""
+    pw, gr = tmp_path / "passwd", tmp_path / "group"
+    if not pw.exists():
+        pw.write_text("root:x:0:0:root:/root:/bin/bash\n"
+                      "nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n")
+        gr.write_text("root:x:0:\nvideo:x:44:\nusers:x:100:\nnogroup:x:65534:\n")
+    return pw, gr
+
+
+def _user_env(tmp_path):
+    pw, gr = _users(tmp_path)
+    return {"CE_PASSWD_FILE": str(pw), "CE_GROUP_FILE": str(gr)}
+
+
+def test_puid_with_no_name_is_named_couchelephant(tmp_path):
+    """The AI terminal prompt read "I have no name!" for PUID 1000."""
+    out = _entry(tmp_path, {"PUID": "1000", "PGID": "1000", "CE_HOME": "/data"})
+    assert out.returncode == 0, out.stderr
+    pw, gr = _users(tmp_path)
+    assert "couchelephant:x:1000:1000:CouchElephant:/data:" in pw.read_text()
+    assert "couchelephant:x:1000:" in gr.read_text()
+    assert pw.read_text().startswith("root:x:0:0:")
+
+
+def test_a_puid_or_pgid_that_has_a_name_keeps_it(tmp_path):
+    out = _entry(tmp_path, {"PUID": "65534", "PGID": "100"})
+    assert out.returncode == 0
+    pw, gr = _users(tmp_path)
+    assert "couchelephant" not in pw.read_text() + gr.read_text()
+
+
+def test_a_changed_puid_moves_the_name_and_leaves_one_entry(tmp_path):
+    _entry(tmp_path, {"PUID": "1000", "PGID": "1000"})
+    _entry(tmp_path, {"PUID": "1001", "PGID": "1001"})
+    pw, gr = _users(tmp_path)
+    assert pw.read_text().count("couchelephant:") == 1
+    assert "couchelephant:x:1001:1001:" in pw.read_text()
+    assert gr.read_text().count("couchelephant:") == 1
+
+
+def test_an_unwritable_passwd_never_stops_the_start(tmp_path):
+    pw, _ = _users(tmp_path)
+    out = _entry(tmp_path, {"PUID": "1000", "PGID": "1000",
+                            "CE_PASSWD_FILE": str(tmp_path / "no" / "passwd")})
+    assert out.returncode == 0 and "started" in out.stdout
 
 
 def test_with_no_puid_the_container_stays_root(tmp_path):
@@ -960,7 +1009,7 @@ def test_only_real_devices_lend_their_group(tmp_path):
     (gpu / "notes").write_text("")            # nor a file
     import subprocess
     env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "CE_OWNED_DIRS": str(tmp_path / "data"),
-           "CE_DRI_DIR": str(gpu), "PUID": "99", "PGID": "100"}
+           "CE_DRI_DIR": str(gpu), "PUID": "99", "PGID": "100", **_user_env(tmp_path)}
     got = subprocess.run(["sh", ENTRY, "echo", "x"], capture_output=True, text=True, env=env)
     # The same groups as with the device alone: the folder and the file added none.
     assert got.stdout == out.stdout.replace("started", "x")
@@ -986,7 +1035,8 @@ def test_chown_does_not_follow_a_symlink_and_a_dangling_one_is_no_warning(tmp_pa
     got = subprocess.run(
         ["sh", ENTRY, "echo", "started"], capture_output=True, text=True,
         env={"PATH": f"{bin_}:/usr/bin:/bin", "CE_OWNED_DIRS": str(data),
-             "CE_DRI_DIR": str(tmp_path / "none"), "PUID": "99", "PGID": "100"})
+             "CE_DRI_DIR": str(tmp_path / "none"), "PUID": "99", "PGID": "100",
+             **_user_env(tmp_path)})
     assert "chown -h 99:100" in got.stdout
     assert "could not give" not in got.stderr
 

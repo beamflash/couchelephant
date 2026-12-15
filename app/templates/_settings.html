@@ -117,7 +117,7 @@
       <button type="button" class="nav-item" data-sec="ai" data-advanced="1"
               {{ 'hidden' if settings.show_advanced_settings != '1' }}>AI Services (Beta)</button>
       <button type="button" class="nav-item" data-sec="notify">Alerts</button>
-      <button type="button" class="nav-item" data-sec="accounts">Televisions and sign-in</button>
+      <button type="button" class="nav-item" data-sec="accounts">Devices and remote access</button>
       <button type="button" class="nav-item" data-sec="data">Backup</button>
       <button type="button" class="nav-item" data-sec="about">Help and about</button>
     </div>
@@ -388,8 +388,8 @@
               <button type="button" id="tuneradd">Add by address</button>
               <span class="help bad" id="tunererr"></span>
             </div>
-            <span class="help">HDHomeRun boxes.{% if plex %} Plex's boxes and the ones on your network
-              are found by themselves.{% endif %}</span>
+            <span class="help">HDHomeRun boxes.{% if plex %} CouchElephant finds the boxes Plex uses and the
+              ones on your network by itself.{% endif %}</span>
           </div>
       </section>
 
@@ -857,6 +857,48 @@
       </section>
 
       {% if plexrec_mode == 1 %}
+      {# Where recordings go. Every install type had this only in a mount or
+         an environment variable. #}
+      <section data-sec="recording" data-tab="storage" data-tab-label="Storage" hidden>
+        <h2>Storage</h2>
+        <p class="dim">Where new recordings are saved, and how much room is left.</p>
+        <div id="storage" data-find="storage folder recordings disk space free drive where saved location">
+          <div class="field">
+            <label for="recfolder">Recordings folder</label>
+            <label class="row">
+              <input id="recfolder" autocomplete="off" spellcheck="false" style="flex:1">
+              <button type="button" id="recbrowse">Browse</button>
+            </label>
+            <div id="recpicker" class="folderpick" hidden></div>
+            <span class="help" id="recspace"></span>
+            <span class="help bad" id="recproblem" hidden></span>
+            <span class="help" id="recolder" hidden></span>
+            <span class="help" id="recdockernote" hidden>This runs in Docker. Pick a folder
+              on a disk you mounted into the container. To use another disk, mount it
+              first, then pick it here.</span>
+          </div>
+          <div class="row">
+            <button type="button" class="primary" id="recsave">Save</button>
+            <button type="button" id="recdefault">Use the standard folder</button>
+            <span class="note" id="recmsg" role="status"></span>
+          </div>
+          <div class="setblock">
+            <div class="field" data-find="library folder finished recordings no plex">
+              <label for="libfolder">Library folder</label>
+              <input id="libfolder" autocomplete="off" spellcheck="false"
+                     placeholder="library">
+              <span class="help">Where finished recordings are filed when Plex does not take
+                them. A name puts it inside the recordings folder. A whole path puts it
+                anywhere. Now: <code id="libnow"></code></span>
+            </div>
+            <div class="row">
+              <button type="button" class="primary" id="libsave">Save</button>
+              <span class="note" id="libmsg" role="status"></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section data-sec="recording" data-tab="plex-recordings" data-tab-label="Plex recordings" hidden>
         <h2>Plex recordings</h2>
         <p class="dim">Plex makes these recordings. CouchElephant lists and plays them.</p>
@@ -991,17 +1033,17 @@
         </div>
       </section>
 
-      <section data-sec="accounts" data-tab="televisions" data-tab-label="Televisions" hidden>
-        <h2>Televisions</h2>
-        <p class="dim">The CouchElephant app on an Apple TV plays what CouchElephant
-          records.{% if auth_mode == 'none' %} Sign-in is off, so any television on your
+      <section data-sec="accounts" data-tab="televisions" data-tab-label="Devices" hidden>
+        <h2>Devices</h2>
+        <p class="dim">The CouchElephant apps on Apple TV, iPhone and iPad play what
+          CouchElephant records.{% if auth_mode == 'none' %} Sign-in is off, so any device on your
           network can connect and there is nothing to approve. Each one is listed
           below once it has connected.{% else %} With sign-in on,
           the app shows a six-letter code the first time. Type it here to let that
-          television in.{% endif %}</p>
+          device in.{% endif %}</p>
         {% if auth_mode != 'none' %}
         <div class="field" data-find="pair television apple tv code approve">
-          <label for="tvcode">Code on the television</label>
+          <label for="tvcode">Code on the device</label>
           <label class="row">
             <input id="tvcode" maxlength="6" autocomplete="off" autocapitalize="characters"
                    style="width:130px;letter-spacing:3px;text-transform:uppercase">
@@ -1019,6 +1061,18 @@
           {% if app_address %}<p id="appaddress">Or type this address in the app:
             <b><code>{{ app_address }}</code></b></p>{% endif %}
         </div>
+        <div class="field" data-find="address ip qr code wrong apps connect docker">
+          <label for="appaddr">Address the apps use</label>
+          <label class="row">
+            <input id="appaddr" value="{{ settings.app_address or '' }}" autocomplete="off"
+                   spellcheck="false" placeholder="found by itself" style="width:240px">
+            <button type="button" class="primary" id="appaddrsave">Save</button>
+            <span class="note" id="appaddrmsg" role="status"></span>
+          </label>
+          <span class="help">Leave it empty unless the QR code above shows the wrong address.
+            Then type this computer's address on your home network, such as
+            192.168.1.20 or 192.168.1.20:8710.</span>
+        </div>
         <form method="post" action="/settings/announce" class="setform">
           <div class="field" data-find="announce find server apps home network discovery">
             <label class="row">
@@ -1033,9 +1087,9 @@
         <div id="tvlist" data-auth="{{ auth_mode }}" data-find="television devices remove settings allow delete permissions"></div>
       </section>
 
-      {# ---------------- Televisions and sign-in ---------------- #}
-            <section data-sec="accounts" data-tab="signin" data-tab-label="Sign-in" hidden>
-        <h2>Sign-in</h2>
+      {# ---------------- Devices and remote access ---------------- #}
+            <section data-sec="accounts" data-tab="signin" data-tab-label="Remote access" hidden>
+        <h2>Remote access</h2>
         <p class="dim">Who may use this. A fresh install asks nobody.</p>
         {% if autherror %}<div class="banner bad">{{ autherror }}</div>{% endif %}
         <form method="post" action="/settings/auth" class="setform">
@@ -1140,8 +1194,8 @@
       <section data-sec="accounts" data-tab="people" data-tab-label="People" hidden>
         <h2>People</h2>
         <p class="dim">Accounts on this install.</p>
-        {% if users %}
-        <table class="stack" data-find="users accounts people remove">
+        <table class="stack" id="peoplelist" data-find="users accounts people remove"
+               {{ '' if users else 'hidden' }}>
           <tr><th>User</th><th>Role</th><th></th></tr>
           {% for u in users %}
           <tr>
@@ -1158,11 +1212,37 @@
           </tr>
           {% endfor %}
         </table>
-        {% elif auth_mode != 'none' %}
-          <div class="empty tiny">No accounts yet. The next visitor is asked to create one.</div>
-        {% else %}
-          <div class="empty tiny">Sign-in is off, so there are no accounts.</div>
+        {% if not users %}
+        <div class="empty tiny" id="peopleempty">{% if auth_mode != 'none' %}No accounts yet.
+          The next visitor is asked to create one.{% else %}Sign-in is off, so there are
+          no accounts yet.{% endif %}</div>
         {% endif %}
+        <h3 style="margin-top:20px">Add a person</h3>
+        <form method="post" action="/settings/users" id="adduser"
+              autocomplete="off" data-find="add user person account new password role">
+          <div class="field">
+            <label for="newuser">Username</label>
+            <input id="newuser" name="username" autocomplete="off" required>
+          </div>
+          <div class="field">
+            <label for="newpw">Password</label>
+            <input id="newpw" name="password" type="password" minlength="8"
+                   autocomplete="new-password" required>
+            <span class="help">At least 8 characters.</span>
+          </div>
+          <div class="field">
+            <label for="newrole">Can do</label>
+            <select id="newrole" name="role">
+              <option value="user" selected>Watch and record (cannot change Settings)</option>
+              <option value="admin">Everything, Settings too (administrator)</option>
+            </select>
+            {% if auth_mode == 'none' %}<span class="help">Sign-in is off, so nobody is asked
+              for these at home yet. They are used away from home, or once you turn
+              sign-in on under Remote access.</span>{% endif %}
+          </div>
+          <div class="row"><button class="primary">Add</button>
+            <span class="note" id="addusermsg" role="status"></span></div>
+        </form>
       </section>
 
       {# ---------------- Backup and restore ----------------

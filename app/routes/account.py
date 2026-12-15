@@ -89,8 +89,8 @@ def library_folder(request: Request, folder: str = Form("")):
     # Check the name before anything is made on disk.
     if ".." in folder.replace("\\", "/").split("/"):
         return JSONResponse({"ok": False, "error": "A folder name cannot go up a level."})
-    path = os.path.join(recorder.REC_DIR, folder) if folder else os.path.join(
-        recorder.REC_DIR, "library")
+    path = os.path.join(recorder.rec_root(), folder) if folder else os.path.join(
+        recorder.rec_root(), "library")
     try:
         os.makedirs(path, exist_ok=True)
     except OSError:

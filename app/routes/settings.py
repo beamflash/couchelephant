@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -26,8 +27,10 @@ from .. import (
     handover,
     health,
     language,
+    library,
     notify,
     passes,
+    paths,
     playlist,
     plexrec,
     plextv,
@@ -1628,6 +1631,20 @@ def away_check(request: Request):
     return {"items": items}
 
 
+@router.post("/settings/users")
+def settings_user_add(username: str = Form(""), password: str = Form(""),
+                      role: str = Form("user")):
+    """An administrator adds a person from the People tab."""
+    if role not in ("admin", "user"):
+        role = "user"
+    try:
+        uid = auth.create_user(username, password, role)
+    except ValueError as e:
+        msg = str(e)
+        return JSONResponse({"ok": False, "error": msg[:1].upper() + msg[1:] + "."})
+    return JSONResponse({"ok": True, "id": uid, "username": username.strip(), "role": role})
+
+
 @router.post("/settings/users/{uid}/delete")
 def settings_user_delete(request: Request, uid: int):
     me = current_user(request)
@@ -2233,3 +2250,118 @@ def notify_chatid(dest_id: str = Form(""), token: str = Form("")):
     return RedirectResponse(
         "/settings?notified=" + urllib.parse.quote(f"Found chat {found}."),
         status_code=303)
+
+
+# ---------- storage: where recordings go ----------
+
+LOW_SPACE_BYTES = 50 * 1024 ** 3      # about two long games in HD
+
+
+def _space(path: str) -> dict:
+    try:
+        u = shutil.disk_usage(path)
+    except OSError:
+        return {"free": None, "total": None, "low": False}
+    return {"free": u.free, "total": u.total, "low": u.free < LOW_SPACE_BYTES}
+
+
+def _on_a_mount(path: str) -> bool:
+    """In Docker: True when the folder is on a disk the container was given,
+    so what is written there outlives an update. Outside Docker, always True."""
+    if not paths._in_container():
+        return True
+    p = os.path.realpath(path)
+    while not os.path.exists(p):
+        p = os.path.dirname(p)
+    try:
+        return os.stat(p).st_dev != os.stat("/").st_dev
+    except OSError:
+        return False
+
+
+@router.get("/api/storage")
+def storage_info():
+    root = recorder.rec_root()
+    lib = library.library_dir()
+    return JSONResponse({
+        "ok": True, "docker": paths._in_container(),
+        "folder": root, "default": recorder.REC_DIR,
+        "is_default": root == recorder.REC_DIR,
+        "older": recorder.rec_roots()[1:],
+        "writable": not _writable(root) if os.path.isdir(root) else False,
+        "problem": recorder.why_unavailable(),
+        "library": lib, "library_setting": db.get_setting("library_folder") or "",
+        **_space(root)})
+
+
+@router.post("/api/storage/recordings")
+def storage_set(folder: str = Form("")):
+    """Pick where new recordings go. Blank puts them back in the install's own
+    folder. What was recorded before stays where it is and still plays."""
+    folder = folder.strip()
+    old = recorder.rec_root()
+    if not folder:
+        folder = recorder.REC_DIR
+    if not os.path.isabs(folder):
+        return JSONResponse({"ok": False, "error": "Give the whole path, such as "
+                             + ("D:\\Recordings." if os.name == "nt" else "/mnt/tv/recordings.")})
+    folder = os.path.normpath(folder)
+    if os.path.dirname(folder) == folder:
+        return JSONResponse({"ok": False, "error": "Pick a folder, not the whole disk."})
+    if not _on_a_mount(folder):
+        return JSONResponse({"ok": False, "error":
+                             "That folder is inside the container, so recordings there are lost "
+                             "when it is updated. Pick a folder under one you mounted, such as "
+                             + recorder.REC_DIR + "."})
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError:
+        return JSONResponse({"ok": False, "error": "CouchElephant cannot make that folder."})
+    why = _writable(folder)
+    if why:
+        return JSONResponse({"ok": False, "error": why})
+    if os.path.normpath(old) != folder:
+        try:
+            older = json.loads(db.get_setting("recordings_old_folders") or "[]")
+        except ValueError:
+            older = []
+        older = [o for o in older if isinstance(o, str) and os.path.normpath(o) != folder]
+        if os.path.normpath(old) != os.path.normpath(recorder.REC_DIR) and old not in older:
+            older.insert(0, old)
+        db.set_setting("recordings_old_folders", json.dumps(older))
+    db.set_setting("recordings_folder", "" if folder == os.path.normpath(recorder.REC_DIR) else folder)
+    return storage_info()
+
+
+@router.get("/api/storage/browse")
+def storage_browse(path: str = ""):
+    """The folders inside one folder, for the picker. No path: where to start."""
+    if not path:
+        if os.name == "nt":
+            import string
+            drives = [f"{d}:\\" for d in string.ascii_uppercase if os.path.isdir(f"{d}:\\")]
+            return JSONResponse({"ok": True, "path": "", "up": None, "folders": drives})
+        path = recorder.rec_root() if os.path.isdir(recorder.rec_root()) else "/"
+    path = os.path.normpath(path)
+    try:
+        names = sorted((n for n in os.listdir(path)
+                        if not n.startswith(".") and os.path.isdir(os.path.join(path, n))),
+                       key=str.lower)
+    except OSError:
+        return JSONResponse({"ok": False, "error": "CouchElephant cannot open that folder."})
+    up = os.path.dirname(path)
+    return JSONResponse({"ok": True, "path": path,
+                         "up": None if up == path else up,
+                         "folders": [os.path.join(path, n) for n in names[:500]],
+                         **_space(path)})
+
+
+@router.post("/settings/app-address")
+def settings_app_address(address: str = Form("")):
+    """The address the apps and the QR code use, when the one found is wrong."""
+    address = address.strip()
+    if address and (" " in address or len(address) > 200):
+        return JSONResponse({"ok": False, "error": "Type an address such as 192.168.1.20 "
+                             "or 192.168.1.20:8710."})
+    db.set_setting("app_address", address)
+    return JSONResponse({"ok": True})
