@@ -20,6 +20,9 @@
   // The small pictures along the recording, and the track being dragged.
   var previews = null, previewsAt = 0, dragF = null;
   var CC_KEY = 'ce.captions';
+  // Idle hiding, small mode and the automatic ad skip.
+  var idleTimer = null, idle = false, midOn = false, mini = false;
+  var autoSkip = false, autoSkipped = {}, skipMsgTimer = null;
 
   // Captions on or off is kept in this browser, so the next video starts the
   // way the last one was left. Storage can be missing; then they start off.
@@ -59,6 +62,16 @@
     muted: svg('<path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m16 9 6 6"/><path d="m22 9-6 6"/>'),
     full: svg('<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>'),
     unfull: svg('<path d="M9 4v5H4"/><path d="M15 4v5h5"/><path d="M9 20v-5H4"/><path d="M15 20v-5h5"/>'),
+    back: svg('<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v5h5"/>' +
+              '<text x="12" y="16" text-anchor="middle" font-size="9" font-weight="700" ' +
+              'fill="currentColor" stroke="none">5</text>'),
+    fwd: svg('<path d="M20.5 12a8.5 8.5 0 1 1-2.6-6.1"/><path d="M20.5 4v5h-5"/>' +
+              '<text x="12" y="16" text-anchor="middle" font-size="8" font-weight="700" ' +
+              'fill="currentColor" stroke="none">10</text>'),
+    mini: svg('<rect x="2.5" y="4.5" width="19" height="15" rx="2"/>' +
+              '<rect x="12" y="11.5" width="7" height="5" rx="1" fill="currentColor"/>'),
+    expand: svg('<path d="M14 4h6v6"/><path d="M10 20H4v-6"/><path d="m20 4-7 7"/><path d="m4 20 7-7"/>'),
+    close: svg('<path d="m6 6 12 12"/><path d="m18 6-12 12"/>'),
     cc: svg('<rect x="2.5" y="5" width="19" height="14" rx="2.5"/>' +
             '<path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6"/><path d="M17 10.2a2.2 2.2 0 1 0 0 3.6"/>')
   };
@@ -82,6 +95,8 @@
           ' title="The guide over the picture (down arrow)">Guide</button>' +
         '<button type="button" id="tvpstart">From the start</button>' +
         '<button type="button" id="tvplive" class="tvlivebtn">Live</button>' +
+        '<button type="button" id="tvpmini" class="tvic" aria-label="Small player"' +
+          ' title="Small player">' + ICON.mini + '</button>' +
         '<button type="button" id="tvpclose" aria-label="Close the player">Close</button>' +
       '</div>' +
       '<div class="tvpabout" id="tvpabout" hidden>' +
@@ -93,6 +108,10 @@
         '<div class="tvscrub" id="tvscrub" role="group" aria-label="Player controls" hidden>' +
           '<button type="button" id="tvcplay" class="tvic" aria-label="Play"' +
             ' title="Play (Space)">' + ICON.play + '</button>' +
+          '<button type="button" id="tvcback" class="tvic" aria-label="Back 5 seconds"' +
+            ' title="Back 5 seconds (Left arrow)">' + ICON.back + '</button>' +
+          '<button type="button" id="tvcfwd" class="tvic" aria-label="Forward 10 seconds"' +
+            ' title="Forward 10 seconds (Right arrow)">' + ICON.fwd + '</button>' +
           '<div class="tvscrubwrap">' +
             // The picture and time over the place the pointer is on the bar.
             '<div class="tvprev" id="tvprev" aria-hidden="true" hidden>' +
@@ -115,6 +134,27 @@
           '</span>' +
           '<button type="button" id="tvcfull" class="tvic" aria-label="Full screen" aria-pressed="false"' +
             ' title="Full screen (F)">' + ICON.full + '</button>' +
+        '</div>' +
+        // Big buttons on the picture while the pointer moves over it. The row
+        // has the same ones for keyboard and screen readers, so these are
+        // for the pointer only.
+        '<div class="tvpmid" id="tvpmid" aria-hidden="true">' +
+          '<button type="button" id="tvmback" class="tvbig" tabindex="-1"' +
+            ' title="Back 5 seconds">' + ICON.back + '</button>' +
+          '<button type="button" id="tvmplay" class="tvbig tvbigmain" tabindex="-1"' +
+            ' title="Play (Space)">' + ICON.play + '</button>' +
+          '<button type="button" id="tvmfwd" class="tvbig" tabindex="-1"' +
+            ' title="Forward 10 seconds">' + ICON.fwd + '</button>' +
+        '</div>' +
+        // The small player's own bar.
+        '<div class="tvpminibar" id="tvpminibar">' +
+          '<button type="button" id="tvxexpand" class="tvic" aria-label="Expand the player"' +
+            ' title="Expand">' + ICON.expand + '</button>' +
+          '<button type="button" id="tvxplay" class="tvic" aria-label="Play"' +
+            ' title="Play">' + ICON.play + '</button>' +
+          '<span class="tvxtitle" id="tvxtitle"></span>' +
+          '<button type="button" id="tvxclose" class="tvic" aria-label="Close the player"' +
+            ' title="Close">' + ICON.close + '</button>' +
         '</div>' +
         '<div class="tvpmsg" id="tvpmsg" hidden></div>' +
         '<button type="button" class="tvpskip" id="tvpskip" hidden>Skip ad</button>' +
@@ -166,6 +206,9 @@
     });
     document.addEventListener('keydown', function (e) {
       if (el.hidden) return;
+      // The small player leaves the page's keys alone unless it has the focus.
+      if (mini && !el.contains(e.target)) return;
+      poke();
       var typing = e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
       var inMenu = e.target && e.target.closest && e.target.closest('#tvcmenu');
       if (inMenu && /^Arrow(Up|Down)$/.test(e.key)) {
@@ -212,16 +255,11 @@
       if (pendingSeek != null && video.currentTime >= 0.5) pendingSeek = null;
       drawScrub();
       showSkip();
+      autoSkipCheck();
     });
     el.querySelector('#tvpskip').addEventListener('click', function () {
       var b = breakAt(video.currentTime);
-      if (b) {
-        holdSeek(b.end);
-        skipSeekPending = true;
-        lastSkipAt = Date.now();
-        lastSkipTarget = b.end;
-        postPosition(b.end, 'skip');
-      }
+      if (b) skipBreak(b);
       showSkip();
     });
     video.addEventListener('pause', function () { pausedAt = Date.now(); drawRow(); });
@@ -253,6 +291,25 @@
     });
     track.addEventListener('pointercancel', function () { dragF = null; hidePreview(); drawScrub(); });
     el.querySelector('#tvcplay').addEventListener('click', togglePlay);
+    ['#tvcback', '#tvmback'].forEach(function (q) {
+      el.querySelector(q).addEventListener('click', function () { skipBy(-5); });
+    });
+    ['#tvcfwd', '#tvmfwd'].forEach(function (q) {
+      el.querySelector(q).addEventListener('click', function () { skipBy(10); });
+    });
+    el.querySelector('#tvmplay').addEventListener('click', togglePlay);
+    el.querySelector('#tvxplay').addEventListener('click', togglePlay);
+    el.querySelector('#tvpmini').addEventListener('click', function () { setMini(true); });
+    el.querySelector('#tvxexpand').addEventListener('click', function () { setMini(false); });
+    el.querySelector('#tvxclose').addEventListener('click', close);
+    // Any movement or key brings the bars back; idle hides them again.
+    el.addEventListener('pointermove', function (e) {
+      if (e.target.closest && e.target.closest('#tvpic')) midOn = true;
+      poke();
+    });
+    el.addEventListener('pointerdown', poke);
+    video.addEventListener('play', poke);
+    video.addEventListener('pause', poke);
     el.querySelector('#tvcmute').addEventListener('click', toggleMute);
     el.querySelector('#tvcvol').addEventListener('input', function () {
       video.volume = Number(this.value);
@@ -308,6 +365,30 @@
     }
     return null;
   }
+  function skipBreak(b) {
+    holdSeek(b.end);
+    skipSeekPending = true;
+    lastSkipAt = Date.now();
+    lastSkipTarget = b.end;
+    postPosition(b.end, 'skip');
+  }
+  // With the server's go-ahead, a break is skipped as playback enters it. A
+  // break skipped is left alone for 30 s, in case the viewer seeks back.
+  function autoSkipCheck() {
+    if (!autoSkip || !now || video.seeking) return;
+    var b = breakAt(video.currentTime);
+    if (!b) return;
+    var key = b.start + '-' + b.end, at = autoSkipped[key];
+    if (at && Date.now() - at < 30000) return;
+    autoSkipped[key] = Date.now();
+    skipBreak(b);
+    say('Skipped an ad break');
+    clearTimeout(skipMsgTimer);
+    skipMsgTimer = setTimeout(function () {
+      if (msg && msg.textContent === 'Skipped an ad break') say('');
+    }, 3000);
+    showSkip();
+  }
   function showSkip() { el.querySelector('#tvpskip').hidden = !breakAt(video.currentTime); }
 
   // Where the ads are. Asked again while the recording or the channel is
@@ -320,7 +401,9 @@
     fetch('/api/tv/recordings/' + asked.id + '/breaks').then(CE.readJson).then(function (d) {
       if (now !== asked || !d.ok) return;
       breaks = d.breaks || [];
+      autoSkip = d.auto === true;
       showSkip();
+      autoSkipCheck();
       if (d.growing || !d.final) breaksTimer = setTimeout(loadBreaks, d.growing ? 30000 : 60000);
     }).catch(function () {});
   }
@@ -590,6 +673,7 @@
     if (channel && channel.logo) logo.src = sameOriginHttps(channel.logo);
     el.querySelector('#tvpnum').textContent = channel ? channel.number : '';
     el.querySelector('#tvpt').textContent = title || '';
+    el.querySelector('#tvxtitle').textContent = title || '';
   }
 
   function whatIsOn() {
@@ -727,6 +811,14 @@
     if (!el || !ownRow) return;
     var play = el.querySelector('#tvcplay');
     var label = video.paused ? 'Play' : 'Pause';
+    var big = video.paused ? ICON.play : ICON.pause;
+    [['#tvmplay', ' (Space)'], ['#tvxplay', '']].forEach(function (q) {
+      var b = el.querySelector(q[0]);
+      if (b.getAttribute('data-l') !== label) {
+        b.innerHTML = big; b.setAttribute('data-l', label); b.title = label + q[1];
+        if (q[0] === '#tvxplay') b.setAttribute('aria-label', label);
+      }
+    });
     // Icons are swapped only on a change, so a hover never flickers.
     if (play.getAttribute('aria-label') !== label || !play.firstChild) {
       play.innerHTML = video.paused ? ICON.play : ICON.pause;
@@ -759,6 +851,44 @@
     } else {
       video.muted = true;
     }
+  }
+  // One step back or forward, kept inside what can be seeked.
+  function skipBy(step) {
+    if (scrub && scrub.duration > 0) seekRow(programPosition() + step);
+    else seekRow((video.currentTime || 0) + step);
+  }
+
+  // Hide the bars after a quiet spell, so the picture fills the player. They
+  // stay while the pointer is on one, a menu is open, or the video is paused.
+  function idleMs() { return window.CE_IDLE_MS > 0 ? window.CE_IDLE_MS : 3000; }
+  function poke() {
+    if (!el) return;
+    if (idle) { idle = false; el.classList.remove('idle'); }
+    el.classList.toggle('mid', midOn && ownRow);
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(tryIdle, idleMs());
+  }
+  function tryIdle() {
+    if (!el || el.hidden) return;
+    var busy = !ownRow || mini || video.paused ||
+      !el.querySelector('#tvcmenu').hidden || !guideBox.hidden ||
+      !el.querySelector('#tvpabout').hidden ||
+      el.querySelector('.tvpbar:hover, #tvscrub:hover, .tvpmid button:hover, .tvpminibar:hover');
+    if (busy) { idleTimer = setTimeout(tryIdle, idleMs()); return; }
+    idle = true; midOn = false;
+    el.classList.add('idle');
+    el.classList.remove('mid');
+  }
+  function setMini(on) {
+    if (!el || mini === on) return;
+    mini = on;
+    if (on) leaveFull();
+    idle = false;
+    el.classList.remove('idle');
+    el.classList.toggle('mini', on);
+    if (on) { el.classList.remove('mid'); closeGuide(); closeAudioMenu(false); }
+    else poke();
+    drawRow();
   }
   function togglePlay() {
     if (video.paused) video.play().catch(function () {}); else video.pause();
@@ -959,11 +1089,10 @@
       (t.tagName === 'INPUT' && t.type !== 'range');
     if (field || (t.tagName === 'INPUT' && /^(Arrow|Home|End| )/.test(e.key))) return;
     var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    var step = k === 'ArrowLeft' ? -10 : k === 'ArrowRight' ? 10 : 0;
+    var step = k === 'ArrowLeft' ? -5 : k === 'ArrowRight' ? 10 : 0;
     if (step) {
       e.preventDefault();
-      if (scrub && scrub.duration > 0) seekRow(programPosition() + step);
-      else seekRow((video.currentTime || 0) + step);
+      skipBy(step);
     } else if (k === 'Home') {
       e.preventDefault();
       if (scrub && scrub.captured.length) seekRow(scrub.captured[0][0]);
@@ -1057,6 +1186,7 @@
     placeCc(true);
     drawScrub();
     drawRow();
+    poke();
     playingCut = at === 'cut' && !!r.cut_playlist;
     var src = sameOriginHttps(playingCut ? r.cut_playlist : r.playlist);
     header(r.channel, r.title);
@@ -1104,7 +1234,7 @@
       report();
     }
     clearInterval(beat); beat = null;
-    clearTimeout(breaksTimer); breaksTimer = null; breaks = [];
+    clearTimeout(breaksTimer); breaksTimer = null; breaks = []; autoSkip = false; autoSkipped = {};
     pendingSwitch = null;
     recoveredEpoch = -1;
     bannerShownEpoch = -1;
@@ -1128,6 +1258,9 @@
 
   function close() {
     waitToken++;
+    setMini(false);
+    clearTimeout(idleTimer); idle = false; midOn = false;
+    el.classList.remove('idle', 'mid');
     stop();
     closeGuide();
     el.hidden = true;
@@ -1179,6 +1312,7 @@
   CE.Player = {
     /* Play a recording the page already holds. */
     play: function (r, at) {
+      build(); setMini(false);
       if (r.seconds > 0) { open(r, at); return; }
       wait(r.title, 'Getting the video ready...');
       whenPlayable(r.id, at, WAIT_TRIES, waitToken);
@@ -1186,6 +1320,7 @@
     /* Watch a channel live. Live TV already playing gives its tuner back
        first, the way a television changes channel. */
     watch: function (vcn) {
+      if (el) setMini(false);
       if (el && !el.hidden && onAir() && now.channel &&
           now.channel.number === vcn) { closeGuide(); return; }
       if (el) { closeGuide(); stop(); }

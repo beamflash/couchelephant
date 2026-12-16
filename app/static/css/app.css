@@ -1531,3 +1531,39 @@ body.guideoverlay .gprog .t{text-shadow:0 1px 2px rgba(0,0,0,.8)}
   .reportbox{padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
   .reportfoot button{flex:1}
 }
+
+/* Big round buttons on the picture, while the pointer moves over it. */
+.tvpmid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;
+  display:none;align-items:center;gap:28px}
+.tvplayer.mid .tvpic.ownrow .tvpmid{display:flex}
+.tvplayer .tvpmid .tvbig{width:64px;height:64px;border-radius:50%;padding:0;display:inline-flex;
+  align-items:center;justify-content:center;line-height:0;background:rgba(var(--bg-rgb),.72);
+  border:2px solid var(--line);color:var(--text)}
+.tvplayer .tvpmid .tvbig.tvbigmain{width:84px;height:84px}
+.tvplayer .tvpmid .tvbig .tvicon{width:32px;height:32px}
+.tvplayer .tvpmid .tvbig.tvbigmain .tvicon{width:42px;height:42px}
+.tvplayer .tvpmid .tvbig:hover{border-color:var(--accent)}
+/* Idle: the bars leave the layout so the picture fills the player, and the
+   cursor goes with them. Any movement or key puts them back. */
+@keyframes tvfadeout{from{opacity:1}to{opacity:0}}
+.tvplayer.idle,.tvplayer.idle video{cursor:none}
+.tvplayer.idle .tvpbar,.tvplayer.idle .tvscrub,.tvplayer.idle .tvpmid{
+  position:absolute;left:0;right:0;z-index:5;opacity:0;pointer-events:none;
+  animation:tvfadeout .4s ease}
+.tvplayer.idle .tvpbar{top:0}
+.tvplayer.idle .tvscrub{bottom:0}
+.tvplayer.idle .tvpmid{left:50%;right:auto}
+/* The small player: a floating window at the bottom right. Only its own box
+   takes the pointer, so the page under it stays usable. */
+.tvpminibar{display:none}
+.tvplayer.mini{inset:auto 16px 16px auto;width:400px;height:225px;max-width:calc(100vw - 32px);
+  border:1px solid var(--line);border-radius:10px;overflow:hidden;box-shadow:var(--shadow)}
+.tvplayer.mini .tvpbar,.tvplayer.mini .tvpabout,.tvplayer.mini .tvscrub,
+.tvplayer.mini .tvpmid,.tvplayer.mini .tvpskip,.tvplayer.mini .tvpguidebox{display:none}
+.tvplayer.mini .tvpic{position:relative}
+.tvplayer.mini .tvpminibar{display:flex;position:absolute;left:0;right:0;bottom:0;z-index:4;
+  align-items:center;gap:4px;padding:4px 6px;background:rgba(var(--bg-rgb),.8)}
+.tvplayer.mini .tvxtitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;font-size:.85em;color:var(--dim)}
+.tvplayer.mini .tvpminibar button{padding:4px;min-width:32px;min-height:32px}
+.tvplayer.mini .tvpmsg{font-size:.85em}

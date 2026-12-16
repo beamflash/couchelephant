@@ -537,7 +537,7 @@ def test_the_audio_button_is_hidden_with_one_track(page):
     assert not page.locator("#tvcaudio").is_visible()
 
 
-def test_arrows_step_ten_seconds_home_and_end(page, tmp_path):
+def test_arrows_step_back_5_forward_10_home_and_end(page, tmp_path):
     _live_page(page)
     _media(page, tmp_path, 100)
     page.wait_for_selector("#tvscrub:not([hidden])")
@@ -548,7 +548,7 @@ def test_arrows_step_ten_seconds_home_and_end(page, tmp_path):
     assert 29 <= _at(page) <= 31
     page.keyboard.press("ArrowLeft")
     page.keyboard.press("ArrowLeft")
-    assert 9 <= _at(page) <= 11
+    assert 19 <= _at(page) <= 21
     page.keyboard.press("End")
     live_edge = page.evaluate("(() => { const v = document.getElementById('tvvideo');"
                               " return v.seekable.end(v.seekable.length - 1) - 8; })()")
@@ -575,7 +575,7 @@ def test_tab_reaches_every_control_in_order_with_a_visible_focus_ring(page):
     _two_track_page(page)
     _captions(page)
     page.locator("#tvcplay").focus()
-    order = ["tvcplay", "tvscrubtrack", "tvcmute", "tvcvol", "tvpcc", "tvcaudio", "tvcfull"]
+    order = ["tvcplay", "tvcback", "tvcfwd", "tvscrubtrack", "tvcmute", "tvcvol", "tvpcc", "tvcaudio", "tvcfull"]
     seen = []
     for _ in order:
         seen.append(page.evaluate("document.activeElement.id"))
