@@ -174,7 +174,11 @@ Not for 1.5.90. Brainstorm with the owner before building.
   show is back, then fade back in. Choices for the cover:
   - a default video and a default audio track that CouchElephant ships,
   - the owner's own video or playlist and/or audio or playlist,
+  - the owner's own image or playlist of images (a slideshow), with or
+    without an audio track,
   - nothing: a black screen with no sound.
+  A separate "no sound" switch silences the cover even when the chosen
+  video or audio has sound.
   Same on web, Apple TV, iPhone and iPad.
 - **Skip ads automatically.** A setting that skips every detected ad break
   with no button press, as many DVRs do. It should follow the same "whole
