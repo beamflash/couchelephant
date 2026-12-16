@@ -1,7 +1,11 @@
 # comskip finds the ad breaks in a recording (app/adskip.py). Debian has no
 # package for it, so it is built from a pinned commit of its source here and
 # only the program is carried into the image below. GPL-2.0, see THIRD_PARTY.md.
-FROM python:3.12-slim AS comskip
+# A build can name another registry's copy of the base (CI uses Google's mirror,
+# which has no Docker Hub pull limit).
+ARG PYTHON_IMAGE=python:3.12-slim
+
+FROM ${PYTHON_IMAGE} AS comskip
 ARG COMSKIP_COMMIT=a140b6ac8bc8f596729e9052819affc779c3b377
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl build-essential \
@@ -11,7 +15,7 @@ RUN apt-get update \
  && cd "Comskip-${COMSKIP_COMMIT}" && ./autogen.sh && ./configure && make -j"$(nproc)" \
  && install -m 755 comskip /usr/local/bin/comskip
 
-FROM python:3.12-slim
+FROM ${PYTHON_IMAGE}
 
 # Filled in by the build, so `docker inspect` and the GitHub package page can
 # say what this image is and where it came from.

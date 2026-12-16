@@ -43,14 +43,48 @@ jobs:
         if: github.event_name == 'push'
         run: scripts/check_tag_version.sh "$GITHUB_REF_NAME"
 
-  test:
+  # The CI run for the same commit already ran the whole suite when it was
+  # pushed to main. If it passed, a tag on that commit needs no second run.
+  # A manual run (no tag push) always tests.
+  ci-status:
     needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      passed: ${{ steps.find.outputs.passed }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          passed=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" -q .total_count)
+            [ "${n:-0}" -gt 0 ] && passed=true
+          fi
+          echo "CI already passed for $GITHUB_SHA: $passed"
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: ci-status
+    if: needs.ci-status.outputs.passed != 'true'
     uses: ./.github/workflows/ci.yml
+
+  # Runs when the tests passed or were skipped because CI had passed already.
+  # A failed or cancelled test job stops everything after it.
+  gate:
+    needs: [ci-status, test]
+    if: ${{ !cancelled() && needs.ci-status.result == 'success' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Tests passed (or CI had already passed for this commit)."
 
   # The Docker image does not wait for the installers: the image is the
   # established product, and a broken installer must not hold it back.
   installers:
-    needs: test
+    needs: gate
     # id-token lets the Windows job sign in to Azure to sign the programs.
     permissions:
       contents: read
@@ -127,7 +161,7 @@ jobs:
           fi
 
   publish:
-    needs: test
+    needs: gate
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -135,8 +169,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Images come from Google's mirror of Docker Hub, which has no pull limit.
       - uses: docker/setup-qemu-action@v4
+        with:
+          image: mirror.gcr.io/tonistiigi/binfmt:latest
       - uses: docker/setup-buildx-action@v4
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
 
       - name: Log in to ghcr.io
         uses: docker/login-action@v4
@@ -183,7 +222,9 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
-          build-args: VERSION=${{ github.ref_name }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            PYTHON_IMAGE=mirror.gcr.io/library/python:3.12-slim
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

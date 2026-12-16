@@ -99,7 +99,7 @@ jobs:
         shell: pwsh
         run: |
           $url = "https://github.com/winsw/winsw/releases/download/$env:WINSW_VERSION/WinSW-x64.exe"
-          Invoke-WebRequest $url -OutFile packaging/windows/WinSW-x64.exe
+          Invoke-WebRequest $url -MaximumRetryCount 5 -RetryIntervalSec 5 -OutFile packaging/windows/WinSW-x64.exe
           $got = (Get-FileHash packaging/windows/WinSW-x64.exe -Algorithm SHA256).Hash.ToLower()
           if ($got -ne $env:WINSW_SHA256) { throw "WinSW hash mismatch: $got" }
 
@@ -202,7 +202,7 @@ jobs:
       # comskip, freezes the server and smoke tests it.
       - name: Build comskip, freeze and smoke test in Rocky Linux 9
         run: |
-          docker run --rm -v "$PWD:/src" -w /src rockylinux:9 \
+          docker run --rm -v "$PWD:/src" -w /src mirror.gcr.io/library/rockylinux:9 \
             packaging/linux/build_in_rocky.sh ${{ matrix.arch }} packaging/tools/linux-${{ matrix.arch }} "$(id -u):$(id -g)"
 
       - name: Build the packages
@@ -253,7 +253,7 @@ jobs:
       # libraries ask for macOS 15. The python.org build runs on macOS 10.13 and up.
       - name: Install Python from python.org
         run: |
-          curl -fsSL --retry 5 -o "$RUNNER_TEMP/python.pkg" "https://www.python.org/ftp/python/$PY_VERSION/python-$PY_VERSION-macos11.pkg"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/python.pkg" "https://www.python.org/ftp/python/$PY_VERSION/python-$PY_VERSION-macos11.pkg"
           echo "$PY_SHA256  $RUNNER_TEMP/python.pkg" | shasum -a 256 -c -
           sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
           /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 -m venv "$RUNNER_TEMP/venv"
@@ -283,7 +283,15 @@ jobs:
         run: |
           # ffmpeg 7 and argtable are built here for macOS 13 and linked in,
           # so comskip needs no Homebrew and nothing newer than macOS 13.
-          brew install autoconf automake libtool pkg-config nasm
+          # Some formulas fetch their source from ftp.gnu.org, which now and then
+          # drops a download. Homebrew retries the fetch itself, and the whole
+          # install is tried again if it still fails.
+          export HOMEBREW_CURL_RETRIES=5 HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          for try in 1 2 3; do
+            brew install autoconf automake libtool pkg-config nasm && break
+            [ "$try" = 3 ] && exit 1
+            echo "brew install failed, try $((try + 1)) of 3"; sleep 20
+          done
           packaging/macos/build_comskip_static.sh packaging/tools/macos-${{ matrix.arch }}
 
       - name: Freeze the server

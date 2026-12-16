@@ -6,7 +6,7 @@
 set -euo pipefail
 
 # CE_TEST_ONLY runs a single image, for debugging.
-if [ -n "${CE_TEST_ONLY:-}" ]; then DISTROS=("$CE_TEST_ONLY"); else DISTROS=(debian:12 ubuntu:22.04 fedora:40 rockylinux:9); fi
+if [ -n "${CE_TEST_ONLY:-}" ]; then DISTROS=("$CE_TEST_ONLY"); else DISTROS=(mirror.gcr.io/library/debian:12 mirror.gcr.io/library/ubuntu:22.04 mirror.gcr.io/library/fedora:40 mirror.gcr.io/library/rockylinux:9); fi
 
 if [ "${1:-}" = "--inside" ]; then
     inside=1
@@ -179,5 +179,5 @@ for d in "${DISTROS[@]}"; do
     run "$d" || status=1
 done
 # The tarball route, for systems with neither tool.
-run debian:12 tar || status=1
+run mirror.gcr.io/library/debian:12 tar || status=1
 exit $status

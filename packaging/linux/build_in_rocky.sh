@@ -1,6 +1,6 @@
 #!/bin/bash
 # Freeze the server, with portable comskip and fpcalc, inside a Rocky Linux 9 container.
-#   docker run --rm -v "$PWD:/src" -w /src rockylinux:9 \
+#   docker run --rm -v "$PWD:/src" -w /src mirror.gcr.io/library/rockylinux:9 \
 #       packaging/linux/build_in_rocky.sh <x64|arm64> <tools-dir> [<owner uid:gid>]
 # Rocky 9 has glibc 2.34, the oldest of the distros we install on (Debian 12,
 # Ubuntu 22.04, Fedora 40, Rocky 9). A bundle frozen on a newer system asks for
@@ -34,7 +34,7 @@ if [ "$need_comskip" = 1 ] || [ "$need_fpcalc" = 1 ]; then
     work=$(mktemp -d)
     cd "$work"
 
-    curl -fsSL --retry 5 --retry-delay 10 -o ff.tar.xz "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o ff.tar.xz "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
     echo "$FFMPEG_SHA256  ff.tar.xz" | sha256sum -c -
     tar xf ff.tar.xz
     (cd "ffmpeg-$FFMPEG_VERSION" && ./configure --prefix=$prefix --enable-static --disable-shared \
@@ -42,7 +42,7 @@ if [ "$need_comskip" = 1 ] || [ "$need_fpcalc" = 1 ]; then
         && sed -i 's/-latomic//g' ffbuild/config.mak && make -j"$(nproc)" && make install)
 
     if [ "$need_comskip" = 1 ]; then
-        curl -fsSL --retry 5 --retry-delay 10 -o at.tgz \
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o at.tgz \
             "https://downloads.sourceforge.net/project/argtable/argtable/argtable-2.13/argtable2-13.tar.gz"
         echo "$ARGTABLE_SHA256  at.tgz" | sha256sum -c -
         tar xf at.tgz
@@ -66,7 +66,7 @@ if [ "$need_comskip" = 1 ] || [ "$need_fpcalc" = 1 ]; then
     # Upstream linux-arm64 fpcalc links GLIBC_2.35 (Rocky 9 is 2.34), so rebuild
     # it against our static ffmpeg when the downloaded binary cannot start here.
     if [ "$need_fpcalc" = 1 ]; then
-        curl -fsSL --retry 5 --retry-delay 10 -o cp.tar.gz \
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o cp.tar.gz \
             "https://github.com/acoustid/chromaprint/releases/download/v$CHROMAPRINT_VERSION/chromaprint-$CHROMAPRINT_VERSION.tar.gz"
         echo "$CHROMAPRINT_SHA256  cp.tar.gz" | sha256sum -c -
         tar xf cp.tar.gz
