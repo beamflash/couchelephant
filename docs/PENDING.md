@@ -203,3 +203,10 @@ Not for 1.5.90. Brainstorm with the owner before building.
   with no button press, as many DVRs do. It should follow the same "whole
   break" rule as Skip ad (all ads found, program back, end of the break
   known). Today CouchElephant only offers a Skip ad button.
+- **AI checks on live TV (found 2026-12-16).** The live AI check only looks
+  at recordings in progress (`kind = 'recording'` in
+  `advision._next_live_candidate`); a live TV session (`kind = 'live'`) is
+  never checked, so the owner's live test ran on the standard detector alone
+  (Claude call count stayed at 1). Include live sessions that are being
+  watched, every 12 minutes of settled video as for recordings, and make the
+  Settings line say it covers live TV.
