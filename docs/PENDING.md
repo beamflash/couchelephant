@@ -146,6 +146,18 @@ test picks a safe port and retries.
   full/leave full); still to do: run tests/ui/test_player_guide.py and
   test_player_one_bar.py, look at it in a browser, and run the old player
   checks (keys Space/K/M/F/C, first bar).
+- **Web player: skip buttons (owner, 2026-12-16).** Add "back 5 seconds"
+  and "forward 10 seconds" buttons (icons) to the control row; each click
+  steps once. Decide whether Left/Right keys (both 10 s today) follow: back 5,
+  forward 10.
+- **Web player: controls on the picture.** While the pointer is over the
+  picture, show large Back 5, Play/Pause and Forward 10 in the middle of the
+  picture, and they work on click.
+- **Web player: hide everything when idle.** After 3 seconds with no pointer
+  movement over the player, fade out the middle controls, the top bar and the
+  bottom row, so the picture fills the whole browser window. Any movement or
+  key brings them back. Never hide while a menu is open or the pointer is on
+  a control.
 - **AI checks say when they work.** Today the server logs an AI commercial
   check only when it fails, so "is it working?" can only be read from the
   call counter. Log one line per check (recording, service, model, breaks
@@ -180,6 +192,13 @@ Not for 1.5.90. Brainstorm with the owner before building.
   A separate "no sound" switch silences the cover even when the chosen
   video or audio has sound.
   Same on web, Apple TV, iPhone and iPad.
+- **Small web player (like Plex's mini player).** A button shrinks the
+  player into a small window in a corner that keeps playing while the owner
+  uses the rest of the site (guide, recordings, settings). Click it to make
+  it full size again; close it to stop.
+- **Multiview in the browser.** The web app gets multiview, as the Apple TV
+  and iPad have it (several live channels on screen at once, one with
+  sound). See the Multiview wiki page for how the apps do it today.
 - **Skip ads automatically.** A setting that skips every detected ad break
   with no button press, as many DVRs do. It should follow the same "whole
   break" rule as Skip ad (all ads found, program back, end of the break
