@@ -158,10 +158,20 @@ test picks a safe port and retries.
   bottom row, so the picture fills the whole browser window. Any movement or
   key brings them back. Never hide while a menu is open or the pointer is on
   a control.
-- **AI checks say when they work.** Today the server logs an AI commercial
-  check only when it fails, so "is it working?" can only be read from the
-  call counter. Log one line per check (recording, service, model, breaks
-  found and moved, time taken).
+- **AI checks say when they work (owner, 2026-12-16).** Today the server
+  logs an AI commercial check only when it fails. Add a quiet summary to the
+  server log (and `docker logs`): one line per finished recording, plus one
+  summary line every 6 hours while AI ad detection is on, never more. The
+  summary gives checks run, failed, breaks found, breaks the AI moved or
+  removed or added versus the standard detector, average time, and tokens
+  used, with a verdict:
+  - **OK**: checks run and finish, and the AI changes some breaks.
+  - **Check settings**: checks run, but the AI almost never changes
+    anything (it may add cost for no gain), or it changes almost everything
+    (it may be wrong).
+  - **Failing**: most checks fail or none ran while there was work.
+  "Failing" also raises the normal AI notice. Show the same verdict on the
+  AI ad detection settings.
 - **Server log in `docker logs`.** The app's own log lines (warnings
   included) go only to the in-memory log in Settings, Help and about; Docker
   shows only web requests. Send them to stdout too.
