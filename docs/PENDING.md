@@ -120,19 +120,3 @@ Planned features (for both BYO AI Services and the optional hosted relay):
   guide and recommends or books a clean late-night rerun so nothing gets missed.
 - **Plain-English health diagnosis:** explains why a recording, tuner, or guide
   failed in one clear sentence with the exact fix step.
-
-## AI ad detection wording (owner, 2026-12-16)
-
-Looks only; the feature works (owner set up the Claude CLI and turned it on).
-In Settings, Recording, Commercials, AI-Assisted Ad Detection:
-
-- The button "Open AI Services (Beta)" reads as the brand OpenAI. Make it
-  "Set up an AI service", and the warning "No AI service is set up."
-- Hide the "Backfill existing recordings" offer until a service is set up.
-- "Backfill AI commercial detection now?" becomes "Check your N finished
-  recordings for commercials too?"
-- "(Beta)" only in the heading, not again on the checkbox.
-- "Finished recordings service" / "No connected AI service" becomes
-  "AI service" / "None set up".
-- Drop the help lines that repeat their label or menu ("Service used after a
-  recording finishes.", "Defaults to Auto (Fast / lower cost).").

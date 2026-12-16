@@ -1,9 +1,29 @@
 # Changelog
 
-## Unreleased
+## 1.5.89 - 2026-12-16
+
+### Added
+
+- **OpenRouter in AI Services.** One key reaches hundreds of models. The list
+  shows only models that can read a picture and answer in text.
+
+### Changed
+
+- **AI ad detection reads plainly.** The button that read like the brand
+  "OpenAI" is now "Set up an AI service". The offer to check older
+  recordings shows only once a service is set up, and "Backfill" is gone.
 
 ### Fixed
 
+- **AI commercial checks through a CLI work.** Claude's fast model tried to
+  run a script to look at the picture, was refused, and stopped with no
+  answer. Claude now has only the file reader, and every CLI (Claude, Codex,
+  AGY, OpenCode) is told to look and answer, never run commands. Codex failed
+  every check, because its strict answer format needs
+  `additionalProperties: false`; it now gets it. Tested live with Claude,
+  Codex and AGY.
+- **The problems panel no longer says "with Plex"** for problems that are
+  not Plex's (AI, storage, rules). AI notices no longer say "comskip".
 - **A fifth live channel no longer gets a tuner that is busy.** When several
   live channels start at once (multiview), a start in the moment a stream
   connected could find a tuner free that was not. The release build of the
@@ -13,8 +33,6 @@
   placeholder that only printed a note. It now runs Google's own installer,
   and Update runs `agy update`. Sign in prints Google's link and asks for the
   code, like Claude and Codex, so it works on a server with no screen.
-- **OpenRouter in AI Services.** One key reaches hundreds of models. The list
-  shows only models that can read a picture and answer in text.
 - **OpenAI and Gemini API fixes.** OpenAI's newer models (GPT-5, o-series)
   refused the request, because they need `max_completion_tokens`. OpenAI,
   Gemini and OpenRouter replies get more room, so a model that thinks first

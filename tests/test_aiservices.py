@@ -997,6 +997,7 @@ rec_p = Path({str(log_dir)!r}, "codex_args.json")
 rec = json.loads(rec_p.read_text()) if rec_p.exists() else []
 rec.append(args)
 rec_p.write_text(json.dumps(rec))
+Path({str(log_dir)!r}, "codex_schema.json").write_text(Path(args[args.index("--output-schema") + 1]).read_text())
 print(json.dumps({{"type": "item.completed", "item": {{"type": "agent_message", "text": '{{"breaks":[]}}'}}}}))
 print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 50, "output_tokens": 10}}}}))
 """,
@@ -1009,8 +1010,12 @@ print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 50, "out
     aiservices.analyze_vision("cli_claude", "auto:fast", img, "Find ads", SAMPLE_SCHEMA)
     c_args = json.loads((log_dir / "claude_args.json").read_text())
     assert c_args[-2] == "--"
-    assert c_args[-1].startswith("Inspect sheet.jpg")
+    assert c_args[-1].startswith("The picture is sheet.jpg")
     assert c_args.index("--allowedTools") < c_args.index("--")
+    # Read is the only tool Claude has: with Bash on offer, Haiku tried a
+    # script, was refused, and stopped with no answer (2026-12-16).
+    assert c_args[c_args.index("--tools") + 1] == "Read"
+    assert aiservices.CLI_RULE in c_args[-1]
     assert aiservices.today_usage("cli_claude")["tokens_in"] == 700
     assert aiservices.today_usage("cli_claude")["tokens_out"] == 25
 
@@ -1019,8 +1024,9 @@ print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 50, "out
     aiservices.analyze_vision("cli_agy", "auto:fast", img, "Find ads", SAMPLE_SCHEMA)
     a_args = json.loads((log_dir / "agy_args.json").read_text())
     assert a_args[-2] == "-p"
-    assert a_args[-1].startswith("Inspect sheet.jpg")
+    assert a_args[-1].startswith("The picture is sheet.jpg")
     assert a_args.index("--model") < a_args.index("-p")
+    assert aiservices.CLI_RULE in a_args[-1]
 
     # Codex omits -m when model is empty or codex_default, and includes -m when set.
     aiservices.save_provider("cli_codex", cli_path=codex_bin)
@@ -1028,6 +1034,11 @@ print(json.dumps({{"type": "turn.completed", "usage": {{"input_tokens": 50, "out
     aiservices._call_cli_vision("cli_codex", row, "", img, "Find ads", SAMPLE_SCHEMA, 10.0)
     aiservices._call_cli_vision("cli_codex", row, "codex_default", img, "Find ads", SAMPLE_SCHEMA, 10.0)
     aiservices._call_cli_vision("cli_codex", row, "gpt-6-luna", img, "Find ads", SAMPLE_SCHEMA, 10.0)
+    # Codex sends the schema in OpenAI's strict mode: every object needs
+    # additionalProperties false, or every call fails with HTTP 400.
+    sent = json.loads((log_dir / "codex_schema.json").read_text())
+    assert sent["additionalProperties"] is False
+    assert aiservices.CLI_RULE in json.loads((log_dir / "codex_args.json").read_text())[-1][-1]
     x_runs = json.loads((log_dir / "codex_args.json").read_text())
     assert "-m" not in x_runs[0]
     assert "-m" not in x_runs[1]
@@ -1123,3 +1134,22 @@ def test_gemini_wrong_key_reads_as_rejected(monkeypatch):
     with pytest.raises(aiservices.AIError) as e:
         aiservices._fetch_http_models("gemini", {"api_key": "wrong", "base_url": ""})
     assert e.value.kind == "auth_expired"
+
+
+def test_strict_schema_closes_every_object():
+    from app import advision
+    for schema in (advision.PASS1_SCHEMA, advision.PASS2_SCHEMA, advision.EXPAND_SCHEMA):
+        strict = aiservices._strict_schema(schema)
+
+        def walk(node):
+            if isinstance(node, dict):
+                if node.get("type") == "object":
+                    assert node["additionalProperties"] is False
+                    assert set(node["required"]) == set(node["properties"])
+                for v in node.values():
+                    walk(v)
+            elif isinstance(node, list):
+                for v in node:
+                    walk(v)
+        walk(strict)
+    assert "additionalProperties" not in advision.PASS1_SCHEMA   # the original is untouched

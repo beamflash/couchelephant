@@ -132,8 +132,9 @@ def _notice():
 def test_a_plex_house_aria_label_has_one_space(plex_url, client):
     _notice()
     html = client.get("/").text
-    assert 'aria-label="1 problem with Plex"' in html
-    assert 'aria-label="Problems with Plex"' in html
+    # The count names no source: most problems are not Plex's.
+    assert 'aria-label="1 problem"' in html
+    assert 'aria-label="Problems"' in html
 
 
 def test_a_no_plex_house_notice_badge_names_no_plex(house, client):

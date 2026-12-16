@@ -636,14 +636,14 @@
             <label class="row">
               <input type="checkbox" id="aiads-enabled"
                      {{ 'checked' if settings.adskip_ai_enabled == '1' }}>
-              <span>Use AI-assisted ad detection (Beta)</span>
+              <span>Use AI-assisted ad detection</span>
             </label>
           </div>
           <div class="aiads-body" id="aiads-body"
                {{ 'hidden' if settings.adskip_ai_enabled != '1' }}>
             <div class="banner warn" id="aiads-no-svc" hidden>
-              <span>No AI service is connected yet.</span>
-              <button type="button" class="tiny primary" data-open-ai-services>Open AI Services (Beta)</button>
+              <span>No AI service is set up.</span>
+              <button type="button" class="tiny primary" data-open-ai-services>Set up an AI service</button>
             </div>
             <div class="banner" id="aiads-onboard" hidden>
               <span id="aiads-onboard-text"></span>
@@ -654,33 +654,31 @@
             </div>
             <div class="aiads-grid">
               <div class="field">
-                <label for="aiads-rec-prov">Finished recordings service</label>
+                <label for="aiads-rec-prov">AI service</label>
                 <select id="aiads-rec-prov"></select>
-                <span class="help">Service used after a recording finishes.</span>
               </div>
               <div class="field">
-                <label for="aiads-rec-model">Finished recordings model</label>
+                <label for="aiads-rec-model">Model</label>
                 <select id="aiads-rec-model"></select>
                 <input id="aiads-rec-custom" placeholder="Custom model ID (optional)" style="margin-top:6px" hidden>
-                <span class="help">Defaults to Auto (Fast / lower cost).</span>
               </div>
             </div>
             <div class="field">
               <label class="row">
                 <input type="checkbox" id="aiads-live"
                        {{ 'checked' if settings.adskip_ai_live == '1' }}>
-                <span>Scan while still airing / live TV recordings</span>
+                <span>Also check shows while they record</span>
               </label>
-              <span class="help">Off by default to avoid constant token usage churn.</span>
+              <span class="help">The AI service is used all through the show, so it costs more.</span>
             </div>
             <div class="aiads-grid" id="aiads-live-fields"
                  {{ 'hidden' if settings.adskip_ai_live != '1' }}>
               <div class="field">
-                <label for="aiads-live-prov">Live TV service</label>
+                <label for="aiads-live-prov">AI service while recording</label>
                 <select id="aiads-live-prov"></select>
               </div>
               <div class="field">
-                <label for="aiads-live-model">Live TV model</label>
+                <label for="aiads-live-model">Model while recording</label>
                 <select id="aiads-live-model"></select>
                 <input id="aiads-live-custom" placeholder="Custom model ID (optional)" style="margin-top:6px" hidden>
               </div>
@@ -689,7 +687,7 @@
               <label class="row">
                 <input type="checkbox" id="aiads-auto-backfill"
                        {{ 'checked' if settings.adskip_ai_auto_backfill_failed != '0' }}>
-                <span>Automatically backfill failed recordings when AI recovers</span>
+                <span>Check recordings again that failed, once the AI service works</span>
               </label>
             </div>
             <div class="row">

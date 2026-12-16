@@ -57,6 +57,9 @@ _CLI_BINARIES: dict[str, str] = {
 }
 
 MAX_OUTPUT_TOKENS = 1024
+CLI_RULE = ("Look at the picture and answer. Open it with your file-reading tool only. "
+            "Do not run commands, scripts or code, and do not write files. "
+            "Reply with the JSON only.")
 # Models that think first (GPT-5, o-series, Gemini 2.5) spend part of the
 # reply limit on thinking; 1024 can leave nothing for the answer.
 THINKING_OUTPUT_TOKENS = 4096
@@ -1568,6 +1571,21 @@ def _parse_cli_output(
     return parsed_result, (tin if tin is not None else est_in), (tout if tout is not None else est_out)
 
 
+def _strict_schema(schema: Any) -> Any:
+    """The schema with additionalProperties: false on every object, and every
+    property required, as OpenAI's strict mode demands."""
+    if isinstance(schema, dict):
+        out = {k: _strict_schema(v) for k, v in schema.items()}
+        if out.get("type") == "object":
+            out["additionalProperties"] = False
+            if isinstance(out.get("properties"), dict):
+                out["required"] = list(out["properties"])
+        return out
+    if isinstance(schema, list):
+        return [_strict_schema(v) for v in schema]
+    return schema
+
+
 def _call_cli_vision(
     provider_id: str,
     row: Any,
@@ -1592,7 +1610,11 @@ def _call_cli_vision(
             fh.write(image_bytes)
 
         schema_str = json.dumps(schema or {})
-        file_prompt = prompt if "sheet.jpg" in prompt else f"Inspect sheet.jpg in the current directory.\n\n{prompt}"
+        # A CLI is an agent: left alone it may run a script to "inspect" the
+        # picture, which is blocked here, and then stops with no answer
+        # (Claude Haiku did, 2026-12-16). Every CLI gets the same rule.
+        prompt = f"{CLI_RULE}\n\n{prompt}"
+        file_prompt = prompt if "sheet.jpg" in prompt else f"The picture is sheet.jpg in the current folder.\n\n{prompt}"
 
         if provider_id == "cli_claude":
             cmd = [
@@ -1604,15 +1626,22 @@ def _call_cli_vision(
                 "json",
                 "--json-schema",
                 schema_str,
+                # Read is the only tool it has, not just the only one allowed.
+                "--tools",
+                "Read",
                 "--allowedTools",
                 "Read",
+                "--disable-slash-commands",
+                "--strict-mcp-config",
                 "--",
                 file_prompt,
             ]
         elif provider_id == "cli_codex":
             schema_file = os.path.join(sheet_dir, "schema.json")
             with open(schema_file, "w", encoding="utf-8") as fh:
-                fh.write(schema_str)
+                # Codex sends the schema in OpenAI's strict mode, which refuses
+                # one without additionalProperties: false (HTTP 400, every call).
+                fh.write(json.dumps(_strict_schema(schema or {})))
             cmd = [
                 bin_path,
                 "exec",

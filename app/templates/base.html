@@ -121,11 +121,12 @@
       {% if notices %}
         {% set count = notices|length %}
         {% set plural = '' if count == 1 else 's' %}
-        {% set withplex = ' with Plex' if plex else '' %}
+        {# Most problems here are not Plex's (storage, rules, AI), so the count names no source. #}
+        {% set withplex = '' %}
         <button type="button" class="iconbtn" id="syncbtn" data-notice-toggle
                 aria-haspopup="true" aria-expanded="false"
                 title="{{ sync_title }}
-{{ 'Plex has' if plex else ('There is' if count == 1 else 'There are') }} {{ count }} problem{{ plural }}. Click to read {{ 'it' if count == 1 else 'them' }}, or to sync anyway."
+{{ 'There is' if count == 1 else 'There are' }} {{ count }} problem{{ plural }}. Click to read {{ 'it' if count == 1 else 'them' }}, or to sync anyway."
                 aria-label="{{ count }} problem{{ plural }}{{ withplex }}">
           {{ sync_icon() }}
         </button>

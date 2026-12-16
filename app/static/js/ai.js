@@ -464,24 +464,26 @@
       var failedN = counts.failed || 0;
 
       if (onboard) {
-        var showOnboard = !!(enabledBox && enabledBox.checked && !ad.adskip_ai_onboarded && existingN > 0);
+        // Offered only once a service can do the work.
+        var showOnboard = !!(enabledBox && enabledBox.checked && !ad.adskip_ai_onboarded &&
+                             existingN > 0 && connected.length > 0);
         onboard.hidden = !showOnboard;
         if (showOnboard) {
           if (onboardText) {
-            onboardText.textContent = 'You have ' + existingN + ' existing finished recording' +
-              (existingN === 1 ? '' : 's') + '. Backfill AI commercial detection now?';
+            onboardText.textContent = 'Check your ' + existingN + ' finished recording' +
+              (existingN === 1 ? '' : 's') + ' for commercials too?';
           }
-          if (onboardGo) onboardGo.textContent = 'Backfill existing recordings (' + existingN + ')';
+          if (onboardGo) onboardGo.textContent = 'Check ' + existingN + ' recording' + (existingN === 1 ? '' : 's');
         }
       }
 
       if (bfFailed) {
-        bfFailed.hidden = failedN === 0;
-        bfFailed.textContent = 'Backfill failed recordings (' + failedN + ')';
+        bfFailed.hidden = failedN === 0 || !connected.length;
+        bfFailed.textContent = 'Check ' + failedN + ' failed recording' + (failedN === 1 ? '' : 's') + ' again';
       }
       if (bfExisting) {
-        bfExisting.hidden = existingN === 0;
-        bfExisting.textContent = 'Backfill existing recordings (' + existingN + ')';
+        bfExisting.hidden = existingN === 0 || !connected.length;
+        bfExisting.textContent = 'Check ' + existingN + ' finished recording' + (existingN === 1 ? '' : 's');
       }
 
       var curRecProv = ad.adskip_ai_recorded_provider || (connected[0] ? connected[0].id : '');
@@ -495,7 +497,7 @@
             opts.unshift('<option value="' + esc(savedRec.id) + '">' + esc(savedRec.label) + ' (needs attention)</option>');
           }
         }
-        if (!opts.length) opts.push('<option value="">No connected AI service</option>');
+        if (!opts.length) opts.push('<option value="">None set up</option>');
         recProvSel.innerHTML = opts.join('');
         if (curRecProv && byId(curRecProv)) recProvSel.value = curRecProv;
       }
@@ -725,7 +727,7 @@
                 bfMsgEl.className = 'aisvc-msg ok';
               }
             } else if (bfMsgEl) {
-              bfMsgEl.textContent = (j && j.error) || 'Backfill failed.';
+              bfMsgEl.textContent = (j && j.error) || 'The check could not start.';
               bfMsgEl.className = 'aisvc-msg bad';
             }
             loadStatus();
