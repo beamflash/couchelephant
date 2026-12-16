@@ -163,3 +163,20 @@ test picks a safe port and retries.
   Then show Skip ad, and skip to the end of the whole chain of ads.
   Same rule on web, Apple TV, iPhone and iPad. Check first whether the early
   break came from the standard detector or the AI check.
+
+## Future features (owner, 2026-12-16)
+
+Not for 1.5.90. Brainstorm with the owner before building.
+
+- **Ad break cover on live TV.** When playback reaches a detected ad break
+  (in the buffer while watching behind live, or as a break is detected while
+  watching live), fade the picture and sound out and play a cover until the
+  show is back, then fade back in. Choices for the cover:
+  - a default video and a default audio track that CouchElephant ships,
+  - the owner's own video or playlist and/or audio or playlist,
+  - nothing: a black screen with no sound.
+  Same on web, Apple TV, iPhone and iPad.
+- **Skip ads automatically.** A setting that skips every detected ad break
+  with no button press, as many DVRs do. It should follow the same "whole
+  break" rule as Skip ad (all ads found, program back, end of the break
+  known). Today CouchElephant only offers a Skip ad button.
