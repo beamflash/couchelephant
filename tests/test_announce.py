@@ -91,6 +91,9 @@ def _multicast_works():
         return False
 
 
+# Fixed ports and the one multicast group: not safe beside other workers.
+pytestmark = pytest.mark.serial
+
 needs_multicast = pytest.mark.skipif(
     not _multicast_works(), reason="no multicast route on loopback here")
 

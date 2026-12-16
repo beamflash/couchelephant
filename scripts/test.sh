@@ -9,7 +9,11 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-IMAGE=couchelephant-test
+# CE_TEST_IMAGE lets a second checkout keep its own image.
+IMAGE=${CE_TEST_IMAGE:-couchelephant-test}
+# Unit and API tests run on this many pytest-xdist workers: a number, or
+# "auto" (one per CPU). 0 or --serial runs them in one process.
+WORKERS=${CE_WORKERS:-auto}
 
 usage() {
   cat <<'USAGE'
@@ -21,6 +25,7 @@ scripts/test.sh [options] [pytest args...]
   --video     record the web clips for the site's promo video, then stop
   --quickstart  remake the wiki Quick Start web pictures into $QS_OUT
               (default ../ce-wiki-pages/images), then stop
+  --serial    run the unit suite in one process (default: parallel, CE_WORKERS=n)
   --build     rebuild the test image first
   -h, --help  this
 
@@ -39,6 +44,7 @@ for a in "$@"; do
     --quickstart) WHAT=quickstart ;;
     --ui)      WHAT=ui ;;
     --build)   BUILD=1 ;;
+    --serial)  WORKERS=0 ;;
     -h|--help) usage; exit 0 ;;
     *)         ARGS+=("$a") ;;
   esac
@@ -125,14 +131,23 @@ if [ "$WHAT" != ui ] && [ "$WHAT" != shots ]; then
     "$IMAGE" ruff check --no-cache app tests scripts || fail=1
 fi
 
+# Parallel: everything not marked `serial` on N workers, then the serial
+# tests alone (timing, fixed ports, multicast). Serial: one plain run.
+if [ "$WORKERS" = 0 ]; then
+  UNIT='pytest --ignore=tests/ui "$@"'
+else
+  UNIT='pytest --ignore=tests/ui -n "$WORKERS" --dist loadgroup -m "not serial" "$@"; a=$?; [ $a = 5 ] && a=0;
+        pytest --ignore=tests/ui -m serial "$@"; b=$?; [ $a = 0 ] && { [ $b = 0 ] || [ $b = 5 ]; }'
+fi
+
 if [ "$WHAT" != ui ]; then
   echo "==> unit and API suite"
   docker run --rm --name "ce-tests-unit-$$" \
     -v "$PWD:/src:ro" "${LISTMOUNT[@]}" -w /work \
     --tmpfs /work:exec,size=2g \
-    -e HOME=/work/home -e PYTHONPATH=/work \
+    -e HOME=/work/home -e PYTHONPATH=/work -e WORKERS="$WORKERS" \
     "$IMAGE" bash -c "$BOOT" -- \
-      pytest --ignore=tests/ui "${ARGS[@]}" || fail=1
+      bash -c "$UNIT" unit "${ARGS[@]}" || fail=1
 fi
 
 if [ "$WHAT" != unit ]; then

@@ -907,6 +907,8 @@ def _raise_fd_limit(n):
     return True
 
 
+# Holds 1000 sockets and times a handshake: needs the machine to itself.
+@pytest.mark.serial
 @pytest.mark.parametrize("mode", ["reader", "no_reader", "no_lowat"])
 def test_a_thousand_slow_clients_do_not_slow_a_normal_handshake(monkeypatch, mode):
     """Each holds a ClientHello that never finishes, during an order."""

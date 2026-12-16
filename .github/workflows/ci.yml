@@ -55,7 +55,11 @@ jobs:
         run: |
           export PEBBLE_DIRECTORY=https://pebble:14000/dir PEBBLE_TLS_PORT=5001
           export PEBBLE_DOMAIN=$(hostname)
-          pytest --ignore=tests/ui
+          # One worker per CPU. Tests that share the one Pebble service stay
+          # together on a worker (see tests/conftest.py).
+          # Then the few timing and fixed-port tests marked `serial`, alone.
+          pytest --ignore=tests/ui -n auto --dist loadgroup -m "not serial"
+          pytest --ignore=tests/ui -m serial
 
       - name: Browser suite
         env:

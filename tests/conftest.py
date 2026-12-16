@@ -11,6 +11,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # The environment has to be set before the app imports, because db.py reads
 # these at module level. Doing it in a fixture would be too late.
 _ROOT = tempfile.mkdtemp(prefix="ce-test-")
+# Each xdist worker is its own process with its own root. Temp files go there
+# too, so a test that lists or sweeps the shared /tmp never sees another worker's.
+os.makedirs(os.path.join(_ROOT, "tmp"), exist_ok=True)
+tempfile.tempdir = os.path.join(_ROOT, "tmp")
 os.environ["COUCHELEPHANT_DB"] = os.path.join(_ROOT, "couchelephant.db")
 # Anything that asks for the data folder (the own certificate) gets scratch.
 os.environ["COUCHELEPHANT_DATA"] = os.path.join(_ROOT, "data")
@@ -85,6 +89,19 @@ def sd_switched_on_for_its_tests(request, monkeypatch):
     monkeypatch.setattr(sd, "SD_ENABLED", True)
     monkeypatch.setitem(guides.KINDS, "sd", sd.SdSource)
     yield
+
+
+# Tests that share something fixed across workers (CI's one Pebble service
+# answers on one TLS port) run together on one worker (--dist loadgroup).
+_SHARED_GROUPS = {"pebble": "pebble", "at_pebble": "pebble"}
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        for fixture, group in _SHARED_GROUPS.items():
+            if fixture in getattr(item, "fixturenames", ()):
+                item.add_marker(pytest.mark.xdist_group(group))
+                break
 
 
 def pytest_sessionfinish(session, exitstatus):
