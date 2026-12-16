@@ -153,3 +153,10 @@ test picks a safe port and retries.
 - **Server log in `docker logs`.** The app's own log lines (warnings
   included) go only to the in-memory log in Settings, Help and about; Docker
   shows only web requests. Send them to stdout too.
+- **Live TV: offer Skip ad only for a whole break (owner, 2026-12-16).**
+  Live AI ad detection works well, but Skip ad showed after the first ad was
+  found, before the rest of the ads in that break. Skipping then lands in the
+  next ad. Show Skip ad only once the break's end is known (the show is back,
+  past `LIVE_SETTLE_SECONDS`), and skip to the end of the whole chain of ads.
+  Same rule on web, Apple TV, iPhone and iPad. Check first whether the early
+  break came from the standard detector or the AI check.
