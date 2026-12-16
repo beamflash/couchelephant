@@ -53,8 +53,10 @@ _PRESETS: dict[str, dict[str, Any]] = {
     },
     "login_agy": {
         "provider": "cli_agy",
-        "args": ("login",),
-        "hint": "AGY CLI (agy) is not installed yet. Install it here, then run: agy login",
+        # The link is printed, never opened: a browser would open on the
+        # server's own screen, not the owner's.
+        "args": ("login", "--no-browser"),
+        "hint": "AGY CLI (agy) is not installed yet. Install it here, then run: agy login --no-browser",
     },
     "login_opencode": {
         "provider": "cli_opencode",

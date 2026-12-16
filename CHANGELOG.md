@@ -11,7 +11,8 @@
   and tries once more, instead of waiting for hours.
 - **AGY installs like Claude.** In AI Services, Install for the AGY CLI ran a
   placeholder that only printed a note. It now runs Google's own installer,
-  and Update runs `agy update`.
+  and Update runs `agy update`. Sign in prints Google's link and asks for the
+  code, like Claude and Codex, so it works on a server with no screen.
 
 ## 1.5.88 - 2026-12-15
 
