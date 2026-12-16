@@ -56,7 +56,7 @@ LIVE_CHUNK_SECONDS = 12 * 60
 LIVE_SESSION_CHUNK_SECONDS = 6 * 60
 # A break whose end is this close to how far the checks have reached may
 # still be growing; players are not offered it yet.
-OPEN_EDGE_S = 30.0
+OPEN_EDGE_S = 90.0
 SUMMARY_EVERY_S = 6 * 3600
 STATS_KEEP = 400
 AUTH_CHECK_INTERVAL_S = 6 * 3600
@@ -127,8 +127,40 @@ def live_frontier(rec_id: int) -> float:
     same minutes again nor hides breaks already found."""
     with _live_lock:
         if rec_id not in _live_progress:
-            _live_progress[rec_id] = float(_saved_progress().get(str(rec_id), 0.0))
+            _live_progress[rec_id] = _edge_of(_saved_progress().get(str(rec_id)))
         return float(_live_progress[rec_id])
+
+
+def live_checks_on() -> bool:
+    """True when AI checks run on live TV and recordings in progress now: on,
+    a service chosen, and that service neither paused nor out of budget."""
+    if db.get_setting("adskip_ai_enabled") != "1" or db.get_setting("adskip_ai_live") != "1":
+        return False
+    prov, _ = _provider_for(is_live=True)
+    if not prov or prov not in aiservices.PROVIDERS or aiservices.is_paused(prov):
+        return False
+    try:
+        aiservices.check_budget(prov)
+    except aiservices.AIError:
+        return False
+    return True
+
+
+def _edge_of(entry: Any) -> float:
+    if isinstance(entry, dict):
+        return float(entry.get("edge", 0.0))
+    return float(entry or 0.0)
+
+
+def checked_windows(rec_id: int) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """The live pieces the AI checked: (finished, failed). Where it failed, the
+    standard detector's breaks stand; where it finished, its own do."""
+    entry = _saved_progress().get(str(rec_id))
+    if not isinstance(entry, dict):
+        return [], []
+    def pairs(key):
+        return [(float(a), float(b)) for a, b in entry.get(key, []) if b > a]
+    return pairs("ok"), pairs("failed")
 
 
 def _saved_progress() -> dict[str, float]:
@@ -139,9 +171,11 @@ def _saved_progress() -> dict[str, float]:
     return data if isinstance(data, dict) else {}
 
 
-def _set_progress(rec_id: int, value: float | None) -> None:
-    """Remember (or with None, forget) how far a recording's live checks reached.
-    Recordings that are gone are dropped on the way."""
+def _set_progress(rec_id: int, value: float | None,
+                  window: tuple[float, float] | None = None, ok: bool = True) -> None:
+    """Remember (or with None, forget) how far a recording's live checks reached,
+    and whether the piece just checked finished or failed. Recordings that are
+    gone are dropped on the way."""
     with _live_lock:
         if value is None:
             _live_progress.pop(rec_id, None)
@@ -151,7 +185,12 @@ def _set_progress(rec_id: int, value: float | None) -> None:
         if value is None:
             saved.pop(str(rec_id), None)
         else:
-            saved[str(rec_id)] = value
+            entry = saved.get(str(rec_id))
+            entry = entry if isinstance(entry, dict) else {"ok": [], "failed": []}
+            entry["edge"] = value
+            if window:
+                entry.setdefault("ok" if ok else "failed", []).append([window[0], window[1]])
+            saved[str(rec_id)] = entry
         live = {str(r["id"]) for r in db.query("SELECT id FROM recordings WHERE state IN ('scheduled', 'recording')")}
         saved = {k: v for k, v in saved.items() if k in live}
         db.set_setting("adskip_ai_live_progress", json.dumps(saved))
@@ -841,7 +880,9 @@ def scan_recording(
     ]
 
     total_ad = sum(e - s for s, e in merged)
-    if win_dur > 0 and (total_ad / win_dur) > MAX_AD_RATIO:
+    # A whole show is never mostly ads, but a 6-minute live piece can be
+    # (a news break of 4 minutes was refused this way, 2026-12-16).
+    if live_window is None and win_dur > 0 and (total_ad / win_dur) > MAX_AD_RATIO:
         raise ValueError(
             f"AI commercial ratio {total_ad / win_dur:.0%} exceeds {int(MAX_AD_RATIO * 100)}% sanity limit"
         )
@@ -1143,15 +1184,14 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
             "FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
             (rec_id,),
         )
-        covered = [
-            (float(r["start_s"]), float(r["end_s"]))
-            for r in rows
-            if r["source"] == "ai" or float(r["start_s"]) < win_end
-        ]
+        # The AI's own breaks so far, plus this piece's. The standard
+        # detector's breaks inside this piece are replaced by the AI's answer;
+        # the ones outside it stay the standard detector's, never relabeled.
+        covered = [(float(r["start_s"]), float(r["end_s"])) for r in rows if r["source"] == "ai"]
         future_comskip = [
             (float(r["start_s"]), float(r["end_s"]))
             for r in rows
-            if r["source"] != "ai" and float(r["start_s"]) >= win_end
+            if r["source"] != "ai" and not (win_start <= float(r["start_s"]) < win_end)
         ]
         ai_merged = adskip.merge_breaks(covered + new_breaks, min_gap_s=MERGE_GAP_S)
         with db.tx() as c:
@@ -1166,7 +1206,7 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
                 "VALUES (?, ?, ?, 0, 'comskip')",
                 [(rec_id, s, e) for s, e in future_comskip],
             )
-        _set_progress(rec_id, win_end)
+        _set_progress(rec_id, win_end, (win_start, win_end), ok=True)
         _note_check(rec, rec["kind"], True, time.monotonic() - began, base, new_breaks,
                     window=(win_start, win_end))
     except Exception as exc:  # noqa: BLE001
@@ -1176,7 +1216,7 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
         log.warning("Live AI ad detection failed for recording %s: %s", rec_id, exc)
         _note_check(rec, rec["kind"], False, time.monotonic() - began, base, [],
                     window=(win_start, win_end), error=_scrub_error(exc))
-        _set_progress(rec_id, win_end)
+        _set_progress(rec_id, win_end, (win_start, win_end), ok=False)
     try:
         health.refresh_ai_adskip(now)
     except Exception:  # noqa: BLE001

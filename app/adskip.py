@@ -242,7 +242,15 @@ def _store_live(rec_id: int, breaks, edge: float) -> None:
     ]
     comskip_breaks = merge_breaks(list(breaks) + kept)
     if ai_rows or ai_edge > 0:
-        comskip_kept = [(s, e) for s, e in comskip_breaks if s >= ai_edge]
+        # The AI's answer replaces the standard detector's only where an AI
+        # check finished. Where it failed, the standard breaks are kept (a
+        # failed check once wiped them, and Skip ad vanished, 2026-12-16).
+        done, failed = advision.checked_windows(rec_id)
+
+        def inside(s, wins):
+            return any(ws <= s < we for ws, we in wins)
+        comskip_kept = [(s, e) for s, e in comskip_breaks
+                        if not inside(s, done) and (inside(s, failed) or s >= ai_edge)]
         with db.tx() as c:
             c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
             c.executemany(
@@ -284,12 +292,18 @@ def breaks_for(rec) -> dict:
                     "ORDER BY start_s", (rec["id"],)) if shown else []
     if growing:
         # A break is offered only whole: every ad in it found, the show back,
-        # and its end known. The standard detector stores a break only after
-        # the show has run past it; an AI break that reaches the edge of what
-        # the AI has checked may still be growing, so it waits.
+        # and its end known. With AI checks on, only the AI says so: the
+        # standard detector often ends a break one ad early (3:57 against the
+        # real 4:26, 2026-12-16), so its breaks show only where an AI check
+        # failed. An AI break must end well before how far the AI has
+        # checked, so the show is seen running after it.
         from . import advision
         edge = advision.live_frontier(rec["id"]) - advision.OPEN_EDGE_S
-        rows = [r for r in rows if r["source"] != "ai" or r["end_s"] <= edge]
+        if advision.live_checks_on():
+            _, failed = advision.checked_windows(rec["id"])
+            rows = [r for r in rows
+                    if (r["source"] == "ai" and r["end_s"] <= edge)
+                    or (r["source"] != "ai" and any(ws <= r["start_s"] < we for ws, we in failed))]
     # A sports broadcast opens on its team intro, which comskip reads as an
     # ad because it has no program before it (a 0 to 188 s "break" found on
     # a football game). A real break never starts on the first second of a

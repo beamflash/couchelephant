@@ -210,22 +210,19 @@ tr:hover td{background:var(--panel2)}
   white-space:nowrap}
 .growr{display:flex;border-bottom:1px solid var(--line)}
 .growr:last-child{border-bottom:none}
-/* Logo only, the way Plex does it. The number and callsign appear on hover,
-   and stay visible for the handful of channels with no logo. */
+/* The logo with the channel number always under it, on every row; a
+   channel with no logo shows its number and short name. */
 .gchcol{position:sticky;left:0;z-index:2;flex:0 0 var(--chw);width:var(--chw);display:flex}
 .gch{position:relative;flex:1;min-width:0;
-  display:flex;align-items:center;justify-content:center;padding:0 10px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 8px;
   background:var(--panel);border-right:1px solid var(--line);cursor:default}
-.gch img{width:62px;height:38px;object-fit:contain;
+.gch img{width:58px;height:32px;object-fit:contain;
   background:var(--tile);border-radius:4px;padding:3px}
-.gch .n{font-size:12px;line-height:1.2;color:var(--dim);text-align:center}
-.gch:not(.nologo) .n{position:absolute;left:calc(100% + 8px);top:50%;
-  transform:translateY(-50%);white-space:nowrap;background:var(--panel2);
-  border:1px solid var(--line);border-radius:6px;padding:5px 9px;z-index:6;
-  opacity:0;pointer-events:none;transition:opacity .12s ease;
-  box-shadow:var(--shadow)}
-.gch:not(.nologo):hover .n{opacity:1}
-.gch:not(.nologo):hover{background:var(--panel2)}
+.gch .n{font-size:12px;line-height:1.2;color:var(--dim);text-align:center;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-variant-numeric:tabular-nums}
+.gch.nologo .n{font-size:13px;color:var(--text);white-space:normal}
+.gch:hover{background:var(--panel2)}
 .glane{position:relative;height:var(--rowh)}
 /* No overflow:hidden here. It would make the block its own scroll container,
    which stops the sticky label below from tracking the guide's scrollport. */
@@ -1135,9 +1132,8 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
   .gtick{font-size:11px;padding-left:6px}
   /* Hover has no meaning on a touch screen, so the channel number rides along
      under the logo instead of waiting for a pointer that never arrives. */
-  .gch{flex-direction:column;justify-content:center;gap:2px;padding:0 4px}
-  .gch:not(.nologo) .n{position:static;transform:none;opacity:1;background:none;
-    border:none;padding:0;font-size:10px;box-shadow:none}
+  .gch{padding:0 4px}
+  .gch .n{font-size:10px}
   .gload.right{width:96px}
 
   /* Full-height sheet. A centered dialog on a phone leaves useless margins and

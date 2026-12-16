@@ -731,8 +731,8 @@
           '</td>' +
           '<td style="white-space:nowrap">' +
             (a.live ? '<span class="pill live">LIVE</span> ' : '') +
-            (a.recording === 'couchelephant' ? '<span class="pill ce">Scheduled</span>' :
-              a.recording === 'plex' ? '<span class="pill plexsrc">Plex</span>' : '') +
+            (a.recording === 'couchelephant' ? '<span class="pill ce">Will record</span>' :
+              a.recording === 'plex' ? '<span class="pill ce">Will record (Plex)</span>' : '') +
           '</td></tr>';
       });
       h += '</tbody></table></div>';
@@ -1331,8 +1331,13 @@
     var label = document.createElement('div');
     label.className = 'gch' + (ch.logo ? '' : ' nologo');
     label.title = vcn + (name ? ' ' + name : '');
+    // Every row the same: the logo (when there is one) with the channel
+    // number always under it. With no logo, the number and the short name,
+    // the number said once ("38.1 KMCIDT", not "38.1 / 38.1 KMCIDT").
+    var shortName = name.indexOf(vcn) === 0 ? name.slice(vcn.length).trim() : name;
+    shortName = shortName.replace(/\s*\([^)]*\)\s*$/, '');
     label.innerHTML = (ch.logo ? '<img src="/logo/' + encodeURIComponent(vcn) + '" alt="' + esc(name) + '" loading="lazy">' : '') +
-      '<span class="n">' + esc(vcn) + '<br>' + esc(name) + '</span>';
+      '<span class="n">' + esc(vcn) + (ch.logo || !shortName ? '' : ' ' + esc(shortName)) + '</span>';
 
     if (CE.Player) {
       label.classList.add('watch');
@@ -1455,7 +1460,9 @@
       var w = blockW(visB, p.ends_at);
       var el = document.createElement('div');
       el.className = 'gprog' + (p.live ? ' live' : '') + (isDrm ? ' drm' : '') +
-        (sched === 'ce' ? ' sched-ce' : sched === 'plex' ? ' sched-plex' : '') +
+        // One look for every show that will be recorded, whoever records it
+        // (the legend says "Will record"); the details say when Plex does.
+        (sched ? ' sched-ce' : '') + (sched === 'plex' ? ' by-plex' : '') +
         (p.matches_category === false ? ' catdim' : '');
       el.style.left = lx + 'px';
       el.style.width = w + 'px';

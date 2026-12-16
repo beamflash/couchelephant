@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.5.91 - 2026-12-16
+
+### Fixed
+
+- **Skip ad waits for the AI.** With AI checks on, a live break is offered
+  only after the AI has checked it and seen the show running again. Before,
+  the standard detector's break showed first and often ended one ad early.
+- **A failed AI check no longer wipes the standard breaks.** Where an AI
+  check fails, the standard detector's breaks stay, so Skip ad no longer
+  shows and then vanishes.
+- **AI checks work on news.** A 6-minute live piece may be mostly ads; only a
+  whole show is held to the "mostly ads" limit, which refused a news break.
+
+### Changed
+
+- **Guide:** every channel row shows its number under the logo, and a
+  channel with no logo shows its number once. The legend reads "Will
+  record" and "Live", one color whoever records the show; the program's
+  details say when Plex records it.
+
 ## 1.5.90 - 2026-12-16
 
 ### Added

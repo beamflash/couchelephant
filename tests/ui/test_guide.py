@@ -107,3 +107,24 @@ def test_the_clock_follows_the_viewer_not_the_author(browser, base_url, synced,
         assert meridiem is wants_meridiem, f"{locale} rendered {ticks[:4]}"
     finally:
         ctx.close()
+
+
+def test_every_channel_row_shows_its_number(guide):
+    """Owner, 2026-12-16: rows with a logo showed no number; the one with no
+    logo said its number twice. Every row shows the number, once, without
+    hovering."""
+    cells = guide.locator(".gch")
+    for i in range(cells.count()):
+        cell = cells.nth(i)
+        num = cell.locator(".n")
+        assert num.is_visible()
+        vcn = cell.evaluate("el => el.closest('.growr').dataset.vcn")
+        text = num.inner_text().strip()
+        assert text.startswith(vcn)
+        assert text.count(vcn) == 1
+
+
+def test_the_legend_says_will_record_and_live(guide):
+    legend = guide.locator("#g-legend").inner_text()
+    assert "Will record" in legend and "Live" in legend
+    assert "Plex" not in legend and "scheduled by" not in legend

@@ -56,26 +56,56 @@ def test_a_second_size_of_a_channel_is_not_read_twice(monkeypatch):
     assert rec["id"] == src
 
 
-def test_an_ai_break_at_the_edge_of_the_checks_waits(monkeypatch):
+def test_with_ai_on_only_ai_confirmed_whole_breaks_are_offered(monkeypatch):
+    """Owner, 2026-12-16: the standard detector ended a Bob's Burgers break at
+    3:57; the AI, a few minutes later, at the real 4:26. Skip ad must wait for
+    the AI, and for the show to be seen running after the break."""
     rid = _rec(uid="u-edge")
+    _ai_on(monkeypatch, 900)
     db.set_setting("adskip_live", "1")
     with db.tx() as c:
         c.executemany("INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
                       "VALUES (?, ?, ?, 0, ?)",
-                      [(rid, 100.0, 200.0, "ai"), (rid, 330.0, 360.0, "ai"), (rid, 500.0, 560.0, "comskip")])
-    with advision._live_lock:
-        advision._live_progress[rid] = 360.0      # the AI has checked up to 6:00
+                      [(rid, 86.0, 266.0, "ai"), (rid, 300.0, 340.0, "ai"),
+                       (rid, 500.0, 560.0, "comskip")])
+    advision._set_progress(rid, 360.0, (0.0, 360.0), ok=True)
     try:
-        got = adskip.breaks_for(recorder.get(rid))["breaks"]
-        # 330-360 runs to the edge of what was checked: more ads may follow.
-        assert [(b["start"], b["end"]) for b in got] == [(100.0, 200.0), (500.0, 560.0)]
-        with advision._live_lock:
-            advision._live_progress[rid] = 720.0
-        got = adskip.breaks_for(recorder.get(rid))["breaks"]
-        assert (330.0, 360.0) in [(b["start"], b["end"]) for b in got]
+        got = [(b["start"], b["end"]) for b in adskip.breaks_for(recorder.get(rid))["breaks"]]
+        # 300-340 ends too close to 6:00, how far the AI has checked; the
+        # standard break past the checks waits for the AI too.
+        assert got == [(86.0, 266.0)]
+        advision._set_progress(rid, 720.0, (360.0, 720.0), ok=True)
+        got = [(b["start"], b["end"]) for b in adskip.breaks_for(recorder.get(rid))["breaks"]]
+        assert got == [(86.0, 266.0), (300.0, 340.0)]
     finally:
-        with advision._live_lock:
-            advision._live_progress.pop(rid, None)
+        advision._set_progress(rid, None)
+
+
+def test_where_an_ai_check_failed_the_standard_breaks_stand(monkeypatch):
+    """Owner, 2026-12-16: a failed check on a news stream wiped the standard
+    detector's two breaks, and Skip ad vanished on the Apple TV."""
+    rid = _rec(uid="u-failed")
+    _ai_on(monkeypatch, 900)
+    db.set_setting("adskip_live", "1")
+    advision._set_progress(rid, 364.0, (0.0, 364.0), ok=False)
+    try:
+        adskip._store_live(rid, [(12.0, 141.0), (239.0, 358.0)], edge=400.0)
+        rows = [(r["start_s"], r["end_s"], r["source"]) for r in db.query(
+            "SELECT start_s, end_s, COALESCE(source, 'comskip') AS source FROM ad_breaks "
+            "WHERE recording_id = ? ORDER BY start_s", (rid,))]
+        assert rows == [(12.0, 141.0, "comskip"), (239.0, 358.0, "comskip")]
+        got = [(b["start"], b["end"]) for b in adskip.breaks_for(recorder.get(rid))["breaks"]]
+        assert got == [(12.0, 141.0), (239.0, 358.0)]
+    finally:
+        advision._set_progress(rid, None)
+
+
+def test_a_live_piece_may_be_mostly_ads():
+    """A 6-minute piece of news can be 4 minutes of ads; only a whole show is
+    held to the 55% limit."""
+    import inspect
+    src = inspect.getsource(advision.scan_recording)
+    assert "live_window is None and win_dur > 0" in src
 
 
 def test_skip_ads_automatically_reaches_the_player(client):

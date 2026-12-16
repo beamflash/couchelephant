@@ -409,7 +409,8 @@ def test_live_ai_runs_on_recordings_and_live_tv_using_live_provider(monkeypatch)
     tv = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ?", (live_tv_id,))
     assert [(r["start_s"], r["end_s"]) for r in tv] == [(402.0, 504.0)]
     got = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? ORDER BY start_s", (live_rec_id,))
-    assert [(r["start_s"], r["end_s"]) for r in got] == [(60.0, 150.0), (402.0, 504.0)]
+    # The AI checked 0 to 840 s and its answer replaces the standard break there.
+    assert [(r["start_s"], r["end_s"]) for r in got] == [(402.0, 504.0)]
 
     # Nothing more until another piece has settled.
     assert advision._run_next(now=1_700_001_005) is False
@@ -728,8 +729,10 @@ def test_process_live_preserves_future_comskip_hints_past_win_end(monkeypatch):
         "SELECT start_s, end_s, source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
         (rec_id,),
     )
+    # Inside the checked piece the AI's answer replaces the standard
+    # detector's (60-150 was not an ad to the AI); past it, the standard
+    # break stays, still labeled as the standard detector's.
     assert [(r["start_s"], r["end_s"], r["source"]) for r in rows] == [
-        (60.0, 150.0, "ai"),
         (402.0, 504.0, "ai"),
         (950.0, 1040.0, "comskip"),
     ]
