@@ -133,3 +133,16 @@ iPad) and whether the server is involved; it may be all of them.
   screen that never goes away. In the player's subtitles menu, add a
   "Clear captions" action that wipes what is on screen and starts captions
   fresh from the current point. Find out first if it is possible on each app.
+
+## For 1.5.90 (owner, 2026-12-16)
+
+Already on main (CI green): CLI sign-in check allows 45 s; installer smoke
+test picks a safe port and retries.
+
+- **Web player buttons as icons.** Play/Pause, Mute and Full screen in the
+  player's control row become icons (the words stay as tooltips and screen
+  reader labels). CC gets a captions icon too. Started on branch
+  `pending/player-icons` (inline SVG, swaps play/pause, sound/muted,
+  full/leave full); still to do: run tests/ui/test_player_guide.py and
+  test_player_one_bar.py, look at it in a browser, and run the old player
+  checks (keys Space/K/M/F/C, first bar).
