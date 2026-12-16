@@ -193,6 +193,12 @@ test picks a safe port and retries.
   (Claude call count stayed at 1). Include live sessions that are being
   watched, every 12 minutes of settled video as for recordings, and make the
   Settings line say it covers live TV.
+- **Show what the AI check did.** Nothing on screen says whether AI ad
+  detection worked: no page shows a recording's AI state, and only the
+  "Today" call count moves. Add, in Settings, Recording, Commercials, a line
+  such as "Last AI check: Chiefs at Bills, 6 breaks, 2 moved, 4 min ago", and
+  on each recording which detector found its breaks (standard or AI) and
+  whether the AI check failed and why.
 
 ## Future features (owner, 2026-12-16)
 
