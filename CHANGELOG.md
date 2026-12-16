@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A fifth live channel no longer gets a tuner that is busy.** When several
+  live channels start at once (multiview), a start in the moment a stream
+  connected could find a tuner free that was not. The release build of the
+  Mac installers also stops waiting on Apple's notarization after 25 minutes
+  and tries once more, instead of waiting for hours.
+
 ## 1.5.88 - 2026-12-15
 
 ### Changed

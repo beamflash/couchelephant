@@ -8,6 +8,7 @@ Driven against the fake HDHomeRun over real HTTP, like test_recorder.py.
 import os
 import shutil
 import subprocess
+import threading
 import time
 
 import pytest
@@ -67,6 +68,42 @@ def test_four_at_once_before_any_stream_connects_still_refuses_the_fifth(
     assert client.post("/api/tv/live/19.1").status_code == 409
     _until(lambda: len(six.live) == 4)
     assert _live_rows() == 4
+
+
+def test_a_stream_that_is_connecting_counts_until_its_tuner_is_held(
+        client, six, monkeypatch):
+    """At the moment a stream connects, the capture counts as busy either as
+    connecting or as held, never as neither. CI caught a fifth start getting
+    a tuner in that gap (1.5.88)."""
+    six.silent = True
+    for vcn in ("5.1", "9.1", "41.1"):
+        assert client.post(f"/api/tv/live/{vcn}").status_code == 200
+    _until(lambda: len(six.live) == 3)
+    seen = []
+    real_hold = tuner_mod.hold
+
+    def hold(jid, box_id, vcn):
+        # A fifth start on its own thread, asking in the gap. It read the box's
+        # status a moment before this stream reached it, so the box does not
+        # list the stream.
+        six.live.remove(vcn)
+
+        def ask():
+            try:
+                seen.append(recorder._no_room_for_live("19.1"))
+            finally:
+                six.live.append(vcn)
+
+        t = threading.Thread(target=ask)
+        t.start()
+        t.join(1)        # it may wait on this capture's lock, held here
+        out = real_hold(jid, box_id, vcn)
+        return out
+
+    monkeypatch.setattr(tuner_mod, "hold", hold)
+    assert client.post("/api/tv/live/62.1").status_code == 200
+    _until(lambda: seen)
+    assert seen[0] is True
 
 
 def test_a_status_read_seconds_ago_does_not_hide_a_full_house(client, six, monkeypatch):

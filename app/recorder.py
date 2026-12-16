@@ -1251,11 +1251,14 @@ class Capture(threading.Thread):
                     self.error = "Every tuner is in use."
                     return False
                 r.raise_for_status()
-                self.box_id = box["id"]
+                # Held before box_id is set: until then the capture counts as
+                # connecting. The other order leaves a moment when it counts as
+                # neither, and a start in that moment gets a tuner that is busy.
                 with self._write_lock:
                     jid = self.job_id
                     rec = get(jid)
                     tuner.hold(jid, box["id"], rec["channel_vcn"] if rec else "")
+                self.box_id = box["id"]
                 self._fresh = True
                 held = True
                 # Unbuffered, so the converter reading this file sees each
