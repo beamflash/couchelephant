@@ -57,6 +57,7 @@ _CLI_BINARIES: dict[str, str] = {
 }
 
 MAX_OUTPUT_TOKENS = 1024
+CLI_STATUS_TIMEOUT = 45.0
 CLI_RULE = ("Look at the picture and answer. Open it with your file-reading tool only. "
             "Do not run commands, scripts or code, and do not write files. "
             "Reply with the JSON only.")
@@ -1228,7 +1229,9 @@ def check_auth(provider_id: str) -> dict[str, Any]:
 
     for idx, cmd in enumerate(status_cmds[provider_id]):
         try:
-            rc, out, err = _run_cli(cmd, cwd=ai_home(), env=env, timeout=10.0, provider_id=provider_id)
+            # The first run after a restart can take well over 10 s (Claude
+            # CLI did on 1.5.89); a slow first answer is not an error.
+            rc, out, err = _run_cli(cmd, cwd=ai_home(), env=env, timeout=CLI_STATUS_TIMEOUT, provider_id=provider_id)
         except AIError as exc:
             state, detail = "error", str(exc)
             break

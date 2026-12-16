@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Test on a CLI service no longer fails right after a restart.** The
+  sign-in check allowed 10 seconds, and the first one after a restart can
+  take longer. It now allows 45.
+
 ## 1.5.89 - 2026-12-16
 
 ### Added
