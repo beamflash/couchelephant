@@ -233,6 +233,9 @@ jobs:
             runner: macos-15-intel
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
+    # Ends a hung job (Apple notarization, a stuck download) instead of
+    # letting it run for GitHub's 6-hour limit.
+    timeout-minutes: 150
     # The Developer ID secrets live in the signing environment, which only
     # version tags may use. Other builds stay unsigned.
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'signing' || '' }}
@@ -360,7 +363,7 @@ jobs:
           printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc.p8"
           trap 'rm -f "$RUNNER_TEMP/asc.p8"' EXIT
           for dmg in dist/CouchElephant-*.dmg; do
-            xcrun notarytool submit "$dmg" --key "$RUNNER_TEMP/asc.p8" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER" --wait
+            packaging/macos/notarize.sh "$dmg" "$RUNNER_TEMP/asc.p8" "$ASC_KEY_ID" "$ASC_ISSUER"
             xcrun stapler staple "$dmg"
           done
 

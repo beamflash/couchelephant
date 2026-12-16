@@ -27,6 +27,6 @@ codesign --verify --deep --strict --verbose=2 "$app"
 
 zip="$(mktemp -d)/CouchElephant.zip"
 ditto -c -k --keepParent "$app" "$zip"
-xcrun notarytool submit "$zip" --key "$p8" --key-id "$key_id" --issuer "$issuer" --wait
+packaging/macos/notarize.sh "$zip" "$p8" "$key_id" "$issuer"
 xcrun stapler staple "$app"
 xcrun stapler validate "$app"
