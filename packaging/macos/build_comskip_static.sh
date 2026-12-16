@@ -23,7 +23,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work" "$(dirname "$prefix")"' EXIT
 cd "$work"
 
-curl -fsSL --retry 5 --retry-delay 10 -o ff.tar.xz "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o ff.tar.xz "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
 echo "$FFMPEG_SHA256  ff.tar.xz" | shasum -a 256 -c -
 tar xf ff.tar.xz
 # --disable-autodetect keeps Homebrew libraries and Apple frameworks out.
@@ -32,7 +32,7 @@ tar xf ff.tar.xz
     --extra-cflags="-mmacosx-version-min=13.0" --extra-ldflags="-mmacosx-version-min=13.0" \
     && make -j"$(getconf _NPROCESSORS_ONLN)" && make install)
 
-curl -fsSL --retry 5 --retry-delay 10 -o at.tgz \
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o at.tgz \
     "https://downloads.sourceforge.net/project/argtable/argtable/argtable-2.13/argtable2-13.tar.gz"
 echo "$ARGTABLE_SHA256  at.tgz" | shasum -a 256 -c -
 tar xf at.tgz

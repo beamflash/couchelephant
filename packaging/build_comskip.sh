@@ -15,7 +15,7 @@ dest="$(cd "$dest" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"
-curl -fsSL "https://codeload.github.com/erikkaashoek/Comskip/tar.gz/${COMMIT}" | tar xz
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://codeload.github.com/erikkaashoek/Comskip/tar.gz/${COMMIT}" | tar xz
 cd "Comskip-${COMMIT}"
 ./autogen.sh
 ./configure

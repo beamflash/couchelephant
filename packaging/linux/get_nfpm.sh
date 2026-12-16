@@ -17,7 +17,7 @@ dir=$here/../tools/nfpm-$VERSION
 if [ ! -x "$dir/nfpm" ]; then
     mkdir -p "$dir"
     tgz=$dir/nfpm.tar.gz
-    curl -fsSL -o "$tgz" \
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$tgz" \
         "https://github.com/goreleaser/nfpm/releases/download/v$VERSION/nfpm_${VERSION}_Linux_$arch.tar.gz"
     got=$(sha256sum "$tgz" | cut -d' ' -f1)
     if [ "$got" != "$want" ]; then
