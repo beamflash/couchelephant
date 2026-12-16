@@ -173,9 +173,9 @@ def test_recording_ai_controls_pickers_disclaimer_and_backfill(page, monkeypatch
     prompt.wait_for(state="visible", timeout=5000)
     assert "1" in prompt.inner_text()
 
-    # Live AI OFF by default with token-churn disclaimer visible
+    # Live AI off by default, with the cost warning visible
     assert not page.is_checked("#aiads-live")
-    assert "Off by default to avoid constant token usage churn." in page.locator("#aiads-body").inner_text()
+    assert "so it costs more" in page.locator("#aiads-body").inner_text()
 
     # Grouped model picker never auto-selects flagship
     rec_sel = page.locator("#aiads-rec-model")
