@@ -85,6 +85,9 @@ jobs:
   # established product, and a broken installer must not hold it back.
   installers:
     needs: gate
+    # A skipped test job (CI already passed) would skip everything after it
+    # unless each job says what it waits for (v1.5.91 published nothing).
+    if: ${{ !cancelled() && needs.gate.result == 'success' }}
     # id-token lets the Windows job sign in to Azure to sign the programs.
     permissions:
       contents: read
@@ -101,7 +104,7 @@ jobs:
   # A manual run only ever makes a draft, and only when given a tag.
   release-assets:
     needs: installers
-    if: github.event_name == 'push' || inputs.tag != ''
+    if: ${{ !cancelled() && needs.installers.result == 'success' && (github.event_name == 'push' || inputs.tag != '') }}
     runs-on: ubuntu-latest
     # The signing secrets live in this environment, as for the installer jobs;
     # without it SIGNED below is always false and the notes say "not signed".
@@ -162,6 +165,7 @@ jobs:
 
   publish:
     needs: gate
+    if: ${{ !cancelled() && needs.gate.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
