@@ -146,3 +146,10 @@ test picks a safe port and retries.
   full/leave full); still to do: run tests/ui/test_player_guide.py and
   test_player_one_bar.py, look at it in a browser, and run the old player
   checks (keys Space/K/M/F/C, first bar).
+- **AI checks say when they work.** Today the server logs an AI commercial
+  check only when it fails, so "is it working?" can only be read from the
+  call counter. Log one line per check (recording, service, model, breaks
+  found and moved, time taken).
+- **Server log in `docker logs`.** The app's own log lines (warnings
+  included) go only to the in-memory log in Settings, Help and about; Docker
+  shows only web requests. Send them to stdout too.
