@@ -175,6 +175,24 @@ test picks a safe port and retries.
   Then show Skip ad, and skip to the end of the whole chain of ads.
   Same rule on web, Apple TV, iPhone and iPad. Check first whether the early
   break came from the standard detector or the AI check.
+- **Small web player (like Plex's mini player).** A button shrinks the
+  player into a small window in a corner that keeps playing while the owner
+  uses the rest of the site (guide, recordings, settings). Click it to make
+  it full size again; close it to stop.
+- **Skip ads automatically.** A setting that skips every detected ad break
+  with no button press, as many DVRs do. It should follow the same "whole
+  break" rule as Skip ad (all ads found, program back, end of the break
+  known). Today CouchElephant only offers a Skip ad button.
+  Not hard on top of the whole-break rule: the player presses Skip ad by
+  itself. A Settings switch, off by default. Web first; the Apple apps get it
+  in their next build.
+- **AI checks on live TV (found 2026-12-16).** The live AI check only looks
+  at recordings in progress (`kind = 'recording'` in
+  `advision._next_live_candidate`); a live TV session (`kind = 'live'`) is
+  never checked, so the owner's live test ran on the standard detector alone
+  (Claude call count stayed at 1). Include live sessions that are being
+  watched, every 12 minutes of settled video as for recordings, and make the
+  Settings line say it covers live TV.
 
 ## Future features (owner, 2026-12-16)
 
@@ -192,21 +210,6 @@ Not for 1.5.90. Brainstorm with the owner before building.
   A separate "no sound" switch silences the cover even when the chosen
   video or audio has sound.
   Same on web, Apple TV, iPhone and iPad.
-- **Small web player (like Plex's mini player).** A button shrinks the
-  player into a small window in a corner that keeps playing while the owner
-  uses the rest of the site (guide, recordings, settings). Click it to make
-  it full size again; close it to stop.
 - **Multiview in the browser.** The web app gets multiview, as the Apple TV
   and iPad have it (several live channels on screen at once, one with
   sound). See the Multiview wiki page for how the apps do it today.
-- **Skip ads automatically.** A setting that skips every detected ad break
-  with no button press, as many DVRs do. It should follow the same "whole
-  break" rule as Skip ad (all ads found, program back, end of the break
-  known). Today CouchElephant only offers a Skip ad button.
-- **AI checks on live TV (found 2026-12-16).** The live AI check only looks
-  at recordings in progress (`kind = 'recording'` in
-  `advision._next_live_candidate`); a live TV session (`kind = 'live'`) is
-  never checked, so the owner's live test ran on the standard detector alone
-  (Claude call count stayed at 1). Include live sessions that are being
-  watched, every 12 minutes of settled video as for recordings, and make the
-  Settings line say it covers live TV.
