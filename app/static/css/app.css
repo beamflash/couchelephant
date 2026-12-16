@@ -1358,6 +1358,11 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
   border-top:1px solid var(--line);background:var(--panel);font-variant-numeric:tabular-nums}
 .tvscrub[hidden]{display:none}
 .tvscrub button{padding:5px 12px}
+/* Icon buttons in the player: a square hit area and a 20px icon. */
+.tvplayer button.tvic{display:inline-flex;align-items:center;justify-content:center;
+  padding:6px;min-width:36px;min-height:36px;line-height:0}
+.tvplayer .tvicon{width:20px;height:20px;display:block}
+.tvplayer button.tvic[aria-pressed=true]#tvpcc{color:var(--accent)}
 .tvscrubt{color:var(--dim);font-size:.85em;min-width:4.2em;text-align:center}
 .tvscrubwrap{position:relative;display:flex;align-items:center;gap:10px;flex:1 1 220px;min-width:220px}
 /* The preview over the place the pointer is on the bar: the picture at that

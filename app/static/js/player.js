@@ -44,6 +44,25 @@
     b.hidden = !captionTracks().length;
   }
 
+  // The row's buttons are icons, as in other players; the words stay in
+  // aria-label and the tooltip.
+  function svg(body, fill) {
+    return '<svg class="tvicon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"' +
+      (fill ? ' fill="currentColor" stroke="none"' :
+              ' fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"') +
+      '>' + body + '</svg>';
+  }
+  var ICON = {
+    play: svg('<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/>', true),
+    pause: svg('<rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/>', true),
+    sound: svg('<path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>'),
+    muted: svg('<path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="m16 9 6 6"/><path d="m22 9-6 6"/>'),
+    full: svg('<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>'),
+    unfull: svg('<path d="M9 4v5H4"/><path d="M15 4v5h5"/><path d="M9 20v-5H4"/><path d="M15 20v-5h5"/>'),
+    cc: svg('<rect x="2.5" y="5" width="19" height="14" rx="2.5"/>' +
+            '<path d="M10.5 10.2a2.2 2.2 0 1 0 0 3.6"/><path d="M17 10.2a2.2 2.2 0 1 0 0 3.6"/>')
+  };
+
   function build() {
     if (el) return;
     el = document.createElement('div');
@@ -57,8 +76,8 @@
         '<div class="tvptitle"><b id="tvpt"></b></div>' +
         '<button type="button" id="tvpinfo" class="tvpinfo" aria-label="About this program"' +
           ' aria-expanded="false">i</button>' +
-        '<button type="button" id="tvpcc" aria-pressed="false" hidden' +
-          ' aria-label="Captions">CC</button>' +
+        '<button type="button" id="tvpcc" class="tvic" aria-pressed="false" hidden' +
+          ' aria-label="Captions" title="Captions (C)">' + ICON.cc + '</button>' +
         '<button type="button" id="tvpguide" hidden aria-expanded="false"' +
           ' title="The guide over the picture (down arrow)">Guide</button>' +
         '<button type="button" id="tvpstart">From the start</button>' +
@@ -72,7 +91,8 @@
         '<video id="tvvideo" controls playsinline></video>' +
         // The one row of controls, in place of the browser's own.
         '<div class="tvscrub" id="tvscrub" role="group" aria-label="Player controls" hidden>' +
-          '<button type="button" id="tvcplay" aria-label="Play">Play</button>' +
+          '<button type="button" id="tvcplay" class="tvic" aria-label="Play"' +
+            ' title="Play (Space)">' + ICON.play + '</button>' +
           '<div class="tvscrubwrap">' +
             // The picture and time over the place the pointer is on the bar.
             '<div class="tvprev" id="tvprev" aria-hidden="true" hidden>' +
@@ -83,7 +103,8 @@
               ' aria-label="Program bar"></div>' +
             '<span class="tvscrubt" id="tvscrubr"></span>' +
           '</div>' +
-          '<button type="button" id="tvcmute" aria-label="Mute" aria-pressed="false">Mute</button>' +
+          '<button type="button" id="tvcmute" class="tvic" aria-label="Mute" aria-pressed="false"' +
+            ' title="Mute (M)">' + ICON.sound + '</button>' +
           '<input type="range" id="tvcvol" min="0" max="1" step="0.05" value="1"' +
             ' aria-label="Volume">' +
           '<span id="tvcslot"></span>' +
@@ -92,8 +113,8 @@
               'Audio</button>' +
             '<div class="tvcmenu" id="tvcmenu" role="menu" aria-label="Audio track" hidden></div>' +
           '</span>' +
-          '<button type="button" id="tvcfull" aria-label="Full screen" aria-pressed="false">' +
-            'Full screen</button>' +
+          '<button type="button" id="tvcfull" class="tvic" aria-label="Full screen" aria-pressed="false"' +
+            ' title="Full screen (F)">' + ICON.full + '</button>' +
         '</div>' +
         '<div class="tvpmsg" id="tvpmsg" hidden></div>' +
         '<button type="button" class="tvpskip" id="tvpskip" hidden>Skip ad</button>' +
@@ -706,12 +727,29 @@
     if (!el || !ownRow) return;
     var play = el.querySelector('#tvcplay');
     var label = video.paused ? 'Play' : 'Pause';
-    play.textContent = label;
-    play.setAttribute('aria-label', label);
-    el.querySelector('#tvcmute').setAttribute('aria-pressed', video.muted ? 'true' : 'false');
+    // Icons are swapped only on a change, so a hover never flickers.
+    if (play.getAttribute('aria-label') !== label || !play.firstChild) {
+      play.innerHTML = video.paused ? ICON.play : ICON.pause;
+      play.setAttribute('aria-label', label);
+      play.title = label + ' (Space)';
+    }
+    var mute = el.querySelector('#tvcmute');
+    var silent = video.muted || video.volume === 0;
+    if (mute.getAttribute('data-silent') !== String(silent)) {
+      mute.innerHTML = silent ? ICON.muted : ICON.sound;
+      mute.setAttribute('data-silent', String(silent));
+      mute.title = (silent ? 'Unmute' : 'Mute') + ' (M)';
+    }
+    mute.setAttribute('aria-pressed', video.muted ? 'true' : 'false');
     var vol = el.querySelector('#tvcvol');
     vol.value = video.muted ? 0 : video.volume;
-    el.querySelector('#tvcfull').setAttribute('aria-pressed', fullElement() === el ? 'true' : 'false');
+    var full = el.querySelector('#tvcfull');
+    var isFull = fullElement() === el;
+    if (full.getAttribute('aria-pressed') !== String(isFull)) {
+      full.innerHTML = isFull ? ICON.unfull : ICON.full;
+      full.title = (isFull ? 'Leave full screen' : 'Full screen') + ' (F)';
+    }
+    full.setAttribute('aria-pressed', isFull ? 'true' : 'false');
   }
   // Unmuting from a volume dragged to 0 would still be silent, so it restores one.
   function toggleMute() {
