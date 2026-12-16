@@ -351,7 +351,9 @@ def test_plex_recording_scanned_from_plex_path_and_switch_resets_ads_ai_state(tm
     assert recorder.get(rec_id)["ads_ai_state"] is None
 
 
-def test_live_ai_runs_only_on_recordings_never_live_tv_using_live_provider(monkeypatch):
+def test_live_ai_runs_on_recordings_and_live_tv_using_live_provider(monkeypatch):
+    """Live TV is checked too (owner, 2026-12-16: the standard detector found 1
+    of 3 breaks on a live session the AI was never shown)."""
     _add_provider("gemini", api_key="key-rec")
     _add_provider("openai", api_key="key-live")
     db.set_setting("adskip_ai_enabled", "1")
@@ -400,14 +402,16 @@ def test_live_ai_runs_only_on_recordings_never_live_tv_using_live_provider(monke
     monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
 
     assert advision._run_next(now=1_700_001_000) is True
-    # Only the scheduled recording ran, using openai / gpt-5-mini / role="fast".
+    assert advision._run_next(now=1_700_001_001) is True
+    # Both ran, using openai / gpt-5-mini / role="fast".
     assert used_providers
     assert all(p == "openai" and m == "gpt-5-mini" and r == "fast" for p, m, r in used_providers)
-    assert db.query("SELECT * FROM ad_breaks WHERE recording_id = ?", (live_tv_id,)) == []
+    tv = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ?", (live_tv_id,))
+    assert [(r["start_s"], r["end_s"]) for r in tv] == [(402.0, 504.0)]
     got = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? ORDER BY start_s", (live_rec_id,))
     assert [(r["start_s"], r["end_s"]) for r in got] == [(60.0, 150.0), (402.0, 504.0)]
 
-    # Calling _run_next again immediately does nothing because chunk isn't 720s further yet, and live TV is ignored.
+    # Nothing more until another piece has settled.
     assert advision._run_next(now=1_700_001_005) is False
 
 

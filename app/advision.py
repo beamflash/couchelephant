@@ -6,6 +6,7 @@ import concurrent.futures
 import contextlib
 import io
 import logging
+import json
 import math
 import os
 import shutil
@@ -50,6 +51,14 @@ MAX_AD_RATIO = 0.55
 MERGE_GAP_S = 15.0
 
 LIVE_CHUNK_SECONDS = 12 * 60
+# Someone is watching a live TV session now, so it is checked in shorter
+# pieces: a break is found within minutes, not a quarter hour.
+LIVE_SESSION_CHUNK_SECONDS = 6 * 60
+# A break whose end is this close to how far the checks have reached may
+# still be growing; players are not offered it yet.
+OPEN_EDGE_S = 30.0
+SUMMARY_EVERY_S = 6 * 3600
+STATS_KEEP = 400
 AUTH_CHECK_INTERVAL_S = 6 * 3600
 FFMPEG_TIMEOUT_S = 120.0
 FFPROBE_TIMEOUT_S = 30.0
@@ -113,9 +122,39 @@ _FONT = ImageFont.load_default()
 
 
 def live_frontier(rec_id: int) -> float:
-    """Return the furthest timestamp covered by live AI detection for rec_id."""
+    """Return the furthest timestamp covered by live AI detection for rec_id.
+    Kept in the database too, so a restart neither checks (and pays for) the
+    same minutes again nor hides breaks already found."""
     with _live_lock:
-        return float(_live_progress.get(rec_id, 0.0))
+        if rec_id not in _live_progress:
+            _live_progress[rec_id] = float(_saved_progress().get(str(rec_id), 0.0))
+        return float(_live_progress[rec_id])
+
+
+def _saved_progress() -> dict[str, float]:
+    try:
+        data = json.loads(db.get_setting("adskip_ai_live_progress") or "{}")
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _set_progress(rec_id: int, value: float | None) -> None:
+    """Remember (or with None, forget) how far a recording's live checks reached.
+    Recordings that are gone are dropped on the way."""
+    with _live_lock:
+        if value is None:
+            _live_progress.pop(rec_id, None)
+        else:
+            _live_progress[rec_id] = value
+        saved = _saved_progress()
+        if value is None:
+            saved.pop(str(rec_id), None)
+        else:
+            saved[str(rec_id)] = value
+        live = {str(r["id"]) for r in db.query("SELECT id FROM recordings WHERE state IN ('scheduled', 'recording')")}
+        saved = {k: v for k, v in saved.items() if k in live}
+        db.set_setting("adskip_ai_live_progress", json.dumps(saved))
 
 
 def busy(rec_id: int) -> bool:
@@ -907,9 +946,11 @@ def _next_live_candidate() -> tuple[Any, float, float] | None:
     except aiservices.AIError:
         return None
 
+    # Recordings in progress and live TV sessions alike. A second size of a
+    # live channel follows its source's capture, so only the source is read.
     rows = db.query(
-        "SELECT * FROM recordings WHERE kind = 'recording' AND state = 'recording' "
-        "ORDER BY started_at DESC, id DESC"
+        "SELECT * FROM recordings WHERE kind IN ('recording', 'live') AND state = 'recording' "
+        "AND live_source IS NULL ORDER BY started_at DESC, id DESC"
     )
     for rec in rows:
         src = _source_path(rec)
@@ -921,7 +962,8 @@ def _next_live_candidate() -> tuple[Any, float, float] | None:
                 dur = _probe_duration(src)
         settled_end = float(dur) - adskip.LIVE_SETTLE_SECONDS
         last_end = live_frontier(rec["id"])
-        if settled_end - last_end >= LIVE_CHUNK_SECONDS:
+        chunk = LIVE_SESSION_CHUNK_SECONDS if rec["kind"] == "live" else LIVE_CHUNK_SECONDS
+        if settled_end - last_end >= chunk:
             return rec, last_end, settled_end
     return None
 
@@ -938,8 +980,114 @@ def _has_work() -> bool:
     return _next_live_candidate() is not None
 
 
+# ---------- how the AI checks are doing ----------
+
+def _std_breaks(rec_id: int) -> list[tuple[float, float]]:
+    """The standard detector's breaks for a recording, to compare the AI with."""
+    return [(float(r["start_s"]), float(r["end_s"])) for r in db.query(
+        "SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? "
+        "AND COALESCE(source, 'comskip') != 'ai' ORDER BY start_s", (rec_id,))]
+
+
+def _compare(base, ai, tol: float = 20.0) -> dict[str, int]:
+    """How the AI's breaks differ from the standard detector's: kept (both
+    ends within tol), moved (overlap, an end differs), added, removed."""
+    kept = moved = added = 0
+    for s, e in ai:
+        over = [(bs, be) for bs, be in base if bs < e and be > s]
+        if not over:
+            added += 1
+        elif any(abs(bs - s) <= tol and abs(be - e) <= tol for bs, be in over):
+            kept += 1
+        else:
+            moved += 1
+    removed = sum(1 for bs, be in base if not any(s < be and e > bs for s, e in ai))
+    return {"kept": kept, "moved": moved, "added": added, "removed": removed}
+
+
+def _load_stats() -> list[dict[str, Any]]:
+    try:
+        data = json.loads(db.get_setting("adskip_ai_stats") or "[]")
+    except ValueError:
+        return []
+    return data if isinstance(data, list) else []
+
+
+def _note_check(rec, kind: str, ok: bool, secs: float, base, ai, *,
+                window: tuple[float, float] | None = None, error: str | None = None) -> None:
+    """One line in the log per check, and a short history for the summary."""
+    try:
+        diff = _compare(base, ai) if ok else {"kept": 0, "moved": 0, "added": 0, "removed": 0}
+        where = f" {window[0] / 60:.0f} to {window[1] / 60:.0f} min" if window else ""
+        if ok:
+            log.info("AI ad check, %s %s%s (%s): %d breaks; vs standard: %d same, %d moved, "
+                     "%d added, %d removed; %.0f s",
+                     kind, rec["id"], where, rec["title"], len(ai), diff["kept"], diff["moved"],
+                     diff["added"], diff["removed"], secs)
+        stats = _load_stats()
+        stats.append({"at": int(time.time()), "ok": ok, "kind": kind, "secs": round(secs, 1),
+                      "breaks": len(ai), **diff, "title": rec["title"] or "", "error": error or ""})
+        db.set_setting("adskip_ai_stats", json.dumps(stats[-STATS_KEEP:]))
+    except Exception:  # noqa: BLE001
+        log.debug("could not note an AI check", exc_info=True)
+
+
+def summary(now: int | None = None, hours: int = 24) -> dict[str, Any]:
+    """The last `hours` of AI checks, and a verdict: ok, tune, failing or idle."""
+    cur = int(time.time()) if now is None else int(now)
+    recent = [c for c in _load_stats() if c.get("at", 0) >= cur - hours * 3600]
+    done = [c for c in recent if c.get("ok")]
+    failed = len(recent) - len(done)
+    tot = {k: sum(int(c.get(k, 0)) for c in done) for k in ("breaks", "kept", "moved", "added", "removed")}
+    changed = tot["moved"] + tot["added"] + tot["removed"]
+    compared = changed + tot["kept"]
+    avg = sum(float(c.get("secs", 0)) for c in done) / len(done) if done else 0.0
+    if not recent:
+        verdict = "idle"
+    elif failed > len(done):
+        verdict = "failing"
+    elif len(done) >= 6 and compared and changed == 0:
+        verdict = "tune"          # the AI agrees with everything: cost for nothing
+    elif len(done) >= 6 and compared and tot["kept"] == 0 and tot["removed"] > tot["breaks"]:
+        verdict = "tune"          # it throws away nearly everything: likely wrong
+    else:
+        verdict = "ok"
+    last = recent[-1] if recent else None
+    return {"verdict": verdict, "hours": hours, "checks": len(recent), "failed": failed,
+            "avg_secs": round(avg), **tot, "last": last}
+
+
+_VERDICT_WORDS = {
+    "ok": "OK",
+    "tune": "Check settings: the AI changes almost nothing, or almost everything",
+    "failing": "Failing: most checks did not finish",
+    "idle": "No checks yet",
+}
+
+
+def summary_line(now: int | None = None) -> str:
+    s = summary(now)
+    if s["verdict"] == "idle":
+        return "AI ad detection: no checks in the last 24 hours."
+    return (f"AI ad detection, last 24 hours: {_VERDICT_WORDS[s['verdict']]}. "
+            f"{s['checks']} checks, {s['failed']} failed, {s['breaks']} breaks; "
+            f"vs standard: {s['kept']} same, {s['moved']} moved, {s['added']} added, "
+            f"{s['removed']} removed; about {s['avg_secs']} s a check.")
+
+
+def _maybe_log_summary(cur: int) -> None:
+    last = int(db.get_setting("adskip_ai_summary_at") or 0)
+    if cur - last < SUMMARY_EVERY_S:
+        return
+    db.set_setting("adskip_ai_summary_at", str(cur))
+    if last:                       # not on the very first tick after start
+        log.info("%s", summary_line(cur))
+
+
 def _process_finished(rec, now: int) -> None:
     rec_id = rec["id"]
+    began = time.monotonic()
+    base = _std_breaks(rec_id)
     try:
         breaks = scan_recording(rec)
         if _stopping.is_set():
@@ -956,8 +1104,8 @@ def _process_finished(rec, now: int) -> None:
                 "ads_ai_error = NULL, ads_final = 1, updated_at = ? WHERE id = ?",
                 (now, now, rec_id),
             )
-        with _live_lock:
-            _live_progress.pop(rec_id, None)
+        _set_progress(rec_id, None)
+        _note_check(rec, "recording", True, time.monotonic() - began, base, breaks)
         if breaks and adrecon.enabled():
             try:
                 adrecon.queue_learn(rec_id, source="ai", breaks=breaks)
@@ -968,6 +1116,7 @@ def _process_finished(rec, now: int) -> None:
             log.info("AI ad detection interrupted during shutdown for recording %s", rec_id)
             return
         log.warning("AI ad detection failed for recording %s: %s", rec_id, exc)
+        _note_check(rec, "recording", False, time.monotonic() - began, base, [], error=_scrub_error(exc))
         recorder._set(
             rec_id,
             ads_ai_state="failed",
@@ -983,6 +1132,8 @@ def _process_finished(rec, now: int) -> None:
 
 def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
     rec_id = rec["id"]
+    began = time.monotonic()
+    base = [(s, e) for s, e in _std_breaks(rec_id) if e > win_start and s < win_end]
     try:
         new_breaks = scan_recording(rec, live_window=(win_start, win_end))
         if _stopping.is_set():
@@ -1015,15 +1166,17 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
                 "VALUES (?, ?, ?, 0, 'comskip')",
                 [(rec_id, s, e) for s, e in future_comskip],
             )
-        with _live_lock:
-            _live_progress[rec_id] = win_end
+        _set_progress(rec_id, win_end)
+        _note_check(rec, rec["kind"], True, time.monotonic() - began, base, new_breaks,
+                    window=(win_start, win_end))
     except Exception as exc:  # noqa: BLE001
         if _stopping.is_set():
             log.info("Live AI ad detection interrupted during shutdown for recording %s", rec_id)
             return
         log.warning("Live AI ad detection failed for recording %s: %s", rec_id, exc)
-        with _live_lock:
-            _live_progress[rec_id] = win_end
+        _note_check(rec, rec["kind"], False, time.monotonic() - began, base, [],
+                    window=(win_start, win_end), error=_scrub_error(exc))
+        _set_progress(rec_id, win_end)
     try:
         health.refresh_ai_adskip(now)
     except Exception:  # noqa: BLE001
@@ -1139,6 +1292,7 @@ def tick(now: int | None = None) -> None:
                 log.warning("Periodic AI health refresh failed")
 
         _midnight_rollover(cur)
+        _maybe_log_summary(cur)
 
         with _worker_lock:
             worker_alive = _worker is not None and _worker.is_alive()

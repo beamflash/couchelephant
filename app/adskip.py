@@ -279,8 +279,17 @@ def breaks_for(rec) -> dict:
     more may still come."""
     growing = rec["state"] in ("scheduled", "recording")
     shown = live_on() if growing else final_on()
-    rows = db.query("SELECT start_s, end_s, final FROM ad_breaks WHERE recording_id = ? "
+    rows = db.query("SELECT start_s, end_s, final, COALESCE(source, 'comskip') AS source "
+                    "FROM ad_breaks WHERE recording_id = ? "
                     "ORDER BY start_s", (rec["id"],)) if shown else []
+    if growing:
+        # A break is offered only whole: every ad in it found, the show back,
+        # and its end known. The standard detector stores a break only after
+        # the show has run past it; an AI break that reaches the edge of what
+        # the AI has checked may still be growing, so it waits.
+        from . import advision
+        edge = advision.live_frontier(rec["id"]) - advision.OPEN_EDGE_S
+        rows = [r for r in rows if r["source"] != "ai" or r["end_s"] <= edge]
     # A sports broadcast opens on its team intro, which comskip reads as an
     # ad because it has no program before it (a 0 to 188 s "break" found on
     # a football game). A real break never starts on the first second of a
@@ -290,7 +299,9 @@ def breaks_for(rec) -> dict:
     return {"ok": True,
             "breaks": [{"start": r["start_s"], "end": r["end_s"]} for r in rows],
             "final": rec["ads_final"] == 1,
-            "growing": growing}
+            "growing": growing,
+            # Skip every break with no button press (Settings, Commercials).
+            "auto": db.get_setting("adskip_auto") == "1"}
 
 
 # ---------- the loop ----------

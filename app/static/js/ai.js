@@ -458,6 +458,14 @@
 
       var connected = state.providers.filter(function (p) { return p.connected; });
       if (noSvc) noSvc.hidden = connected.length > 0;
+      // One line on how the checks did today: OK, check settings, or failing.
+      var statusEl = box.querySelector('#aiads-status');
+      if (statusEl) {
+        var sm = ad.summary || {};
+        statusEl.hidden = !(enabledBox && enabledBox.checked) || !ad.summary_line;
+        statusEl.textContent = ad.summary_line || '';
+        statusEl.className = 'banner' + (sm.verdict === 'failing' ? ' bad' : sm.verdict === 'tune' ? ' warn' : sm.verdict === 'ok' ? ' ok' : '');
+      }
 
       var counts = ad.backfill_counts || {};
       var existingN = counts.existing || 0;

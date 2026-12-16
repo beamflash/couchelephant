@@ -1,0 +1,162 @@
+"""1.5.90 AI ad detection: live TV sessions are checked, a break is offered
+only whole, automatic skipping, and the quiet log and verdict."""
+import json
+import logging
+import os
+import time
+
+from app import adskip, advision, db, recorder
+
+
+def _rec(kind="live", state="recording", uid="u190", live_source=None, title="News"):
+    now = int(time.time())
+    with db.tx() as c:
+        c.execute(
+            "INSERT INTO recordings (uid, kind, state, title, section, begins_at, ends_at, "
+            "starts_at, stops_at, started_at, created_at, updated_at, live_source) "
+            "VALUES (?, ?, ?, ?, 'shows', ?, ?, ?, ?, ?, ?, ?, ?)",
+            (uid, kind, state, title, now, now + 3600, now, now + 3600, now, now, now, live_source))
+        return c.execute("SELECT last_insert_rowid()").fetchone()[0]
+
+
+def _file(uid):
+    p = recorder.broadcast_path(uid)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "wb") as f:
+        f.write(b"ts")
+
+
+def _ai_on(monkeypatch, seconds):
+    from app import aiservices
+    aiservices.save_provider("gemini", api_key="k")
+    db.set_setting("adskip_ai_enabled", "1")
+    db.set_setting("adskip_ai_recorded_provider", "gemini")
+    db.set_setting("adskip_ai_live", "1")
+    monkeypatch.setattr(advision, "_probe_duration", lambda s: seconds)
+    monkeypatch.setattr(recorder, "view_info", lambda uid: {"seconds": seconds, "segments": 1})
+
+
+def test_a_live_tv_session_is_checked_in_six_minute_pieces(monkeypatch):
+    rid = _rec(uid="u-tv")
+    _file("u-tv")
+    _ai_on(monkeypatch, 60 + 5 * 60)          # five settled minutes: not yet
+    assert advision._next_live_candidate() is None
+    _ai_on(monkeypatch, 60 + 6 * 60)
+    rec, start, end = advision._next_live_candidate()
+    assert rec["id"] == rid and start == 0 and end == 6 * 60
+
+
+def test_a_second_size_of_a_channel_is_not_read_twice(monkeypatch):
+    src = _rec(uid="u-src")
+    _rec(uid="u-small", live_source=src)
+    _file("u-src")
+    _file("u-small")
+    _ai_on(monkeypatch, 60 + 6 * 60)
+    rec, _, _ = advision._next_live_candidate()
+    assert rec["id"] == src
+
+
+def test_an_ai_break_at_the_edge_of_the_checks_waits(monkeypatch):
+    rid = _rec(uid="u-edge")
+    db.set_setting("adskip_live", "1")
+    with db.tx() as c:
+        c.executemany("INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+                      "VALUES (?, ?, ?, 0, ?)",
+                      [(rid, 100.0, 200.0, "ai"), (rid, 330.0, 360.0, "ai"), (rid, 500.0, 560.0, "comskip")])
+    with advision._live_lock:
+        advision._live_progress[rid] = 360.0      # the AI has checked up to 6:00
+    try:
+        got = adskip.breaks_for(recorder.get(rid))["breaks"]
+        # 330-360 runs to the edge of what was checked: more ads may follow.
+        assert [(b["start"], b["end"]) for b in got] == [(100.0, 200.0), (500.0, 560.0)]
+        with advision._live_lock:
+            advision._live_progress[rid] = 720.0
+        got = adskip.breaks_for(recorder.get(rid))["breaks"]
+        assert (330.0, 360.0) in [(b["start"], b["end"]) for b in got]
+    finally:
+        with advision._live_lock:
+            advision._live_progress.pop(rid, None)
+
+
+def test_skip_ads_automatically_reaches_the_player(client):
+    rid = _rec(kind="recording", state="finished", uid="u-auto")
+    assert adskip.breaks_for(recorder.get(rid))["auto"] is False
+    r = client.post("/settings/recorder", data={"adskip_auto": "1"}, follow_redirects=False)
+    assert r.status_code in (200, 303)
+    assert db.get_setting("adskip_auto") == "1"
+    assert adskip.breaks_for(recorder.get(rid))["auto"] is True
+    # A form that does not send it leaves it alone.
+    client.post("/settings/recorder", data={"adskip_live": "1"}, follow_redirects=False)
+    assert db.get_setting("adskip_auto") == "1"
+
+
+def test_compare_names_what_the_ai_changed():
+    base = [(100.0, 200.0), (600.0, 700.0), (900.0, 960.0)]
+    ai = [(102.0, 198.0), (580.0, 760.0), (1500.0, 1600.0)]
+    assert advision._compare(base, ai) == {"kept": 1, "moved": 1, "added": 1, "removed": 1}
+
+
+def test_each_check_logs_one_line_and_the_summary_gives_a_verdict(caplog):
+    rec = {"id": 7, "title": "Chiefs at Bills"}
+    caplog.set_level(logging.INFO, logger="couchelephant")
+    advision._note_check(rec, "recording", True, 41.0, [(100.0, 200.0)], [(100.0, 200.0), (900.0, 1000.0)])
+    line = [r.getMessage() for r in caplog.records if "AI ad check" in r.getMessage()]
+    assert line and "2 breaks" in line[0] and "1 same" in line[0] and "1 added" in line[0]
+    s = advision.summary()
+    assert s["verdict"] == "ok" and s["checks"] == 1 and s["added"] == 1
+    assert advision.summary_line().startswith("AI ad detection, last 24 hours: OK.")
+
+
+def test_the_verdict_says_tune_when_the_ai_never_changes_anything():
+    now = int(time.time())
+    same = [{"at": now, "ok": True, "kind": "recording", "secs": 30, "breaks": 3,
+             "kept": 3, "moved": 0, "added": 0, "removed": 0} for _ in range(8)]
+    db.set_setting("adskip_ai_stats", json.dumps(same))
+    assert advision.summary()["verdict"] == "tune"
+
+
+def test_the_verdict_says_failing_when_most_checks_fail():
+    now = int(time.time())
+    rows = [{"at": now, "ok": False, "kind": "live", "secs": 5, "breaks": 0,
+             "kept": 0, "moved": 0, "added": 0, "removed": 0, "error": "x"} for _ in range(3)]
+    rows.append({"at": now, "ok": True, "kind": "live", "secs": 5, "breaks": 1,
+                 "kept": 0, "moved": 0, "added": 1, "removed": 0})
+    db.set_setting("adskip_ai_stats", json.dumps(rows))
+    assert advision.summary()["verdict"] == "failing"
+
+
+def test_the_summary_is_logged_every_six_hours_not_more(caplog):
+    caplog.set_level(logging.INFO, logger="couchelephant")
+    t = 1_800_000_000
+    advision._maybe_log_summary(t)                     # first tick: only remembers
+    advision._maybe_log_summary(t + 3600)
+    assert not [r for r in caplog.records if "AI ad detection" in r.getMessage()]
+    advision._maybe_log_summary(t + advision.SUMMARY_EVERY_S)
+    assert len([r for r in caplog.records if "AI ad detection" in r.getMessage()]) == 1
+
+
+def test_the_app_log_also_goes_to_stdout(monkeypatch):
+    from app import logring
+    lg = logging.getLogger("couchelephant")
+    saved = list(lg.handlers)
+    try:
+        lg.handlers = []
+        monkeypatch.setenv("COUCHELEPHANT_LOG_STDOUT", "1")
+        # pytest's own capture handler sits on the root logger here; a server has none.
+        monkeypatch.setattr(logring, "_has_other_handler", lambda name: False)
+        logring.install()
+        assert logring._stdout in lg.handlers
+    finally:
+        lg.handlers = saved
+
+
+def test_live_progress_survives_a_restart(monkeypatch):
+    rid = _rec(uid="u-restart")
+    advision._set_progress(rid, 720.0)
+    with advision._live_lock:
+        advision._live_progress.clear()           # what a restart does
+    assert advision.live_frontier(rid) == 720.0
+    advision._set_progress(rid, None)
+    with advision._live_lock:
+        advision._live_progress.clear()
+    assert advision.live_frontier(rid) == 0.0

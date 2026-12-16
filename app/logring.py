@@ -3,6 +3,8 @@ Lines are raw here; callers must scrub them before they leave the server."""
 
 import collections
 import logging
+import os
+import sys
 import threading
 import time
 
@@ -45,12 +47,23 @@ class _RingHandler(logging.Handler):
 _handler = _RingHandler(logging.INFO)
 
 
+_stdout = logging.StreamHandler(sys.stdout)
+_stdout.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+
+
 def install() -> None:
-    """Attach the handler once; safe to call again."""
+    """Attach the handler once; safe to call again. Our own log also goes to
+    stdout (INFO and up), so `docker logs` and the service log show it, not
+    only the server log page; COUCHELEPHANT_LOG_STDOUT=0 turns that off."""
+    to_stdout = os.environ.get("COUCHELEPHANT_LOG_STDOUT", "1") != "0"
     for name in _LOGGERS:
         lg = logging.getLogger(name)
         if _handler not in lg.handlers:
             lg.addHandler(_handler)
+        # uvicorn already prints its own; ours had only the fallback, warnings up.
+        if to_stdout and name == "couchelephant" and _stdout not in lg.handlers \
+                and not _has_other_handler(name):
+            lg.addHandler(_stdout)
         # an unset level would inherit root's WARNING and drop INFO
         if lg.level == logging.NOTSET:
             lg.setLevel(logging.INFO)

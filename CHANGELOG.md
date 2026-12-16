@@ -1,8 +1,30 @@
 # Changelog
 
-## Unreleased
+## 1.5.90 - 2026-12-16
+
+### Added
+
+- **AI ad detection on live TV.** Live TV is now checked too, every 6
+  minutes of video, so breaks are found while you watch. On a 42-minute test
+  the standard detector found 1 break and the AI found all 3.
+- **Skip ads automatically** (Settings, Recording, Commercials). Off by
+  default.
+- **How the AI checks are doing.** Each check writes one line to the server
+  log, and every 6 hours a summary says OK, Check settings or Failing. The
+  same line shows in the AI ad detection settings.
+- **Web player:** PLAYER_ITEMS
+
+### Changed
+
+- **Skip ad waits for the whole break.** A break is offered only when every
+  ad in it is found, the show is back, and the end is known.
+- **The server's own log goes to `docker logs`** and the service log, not
+  only to the server log page.
 
 ### Fixed
+
+- **A restart no longer forgets how far the AI checked a live show**, so it
+  neither pays to check the same minutes again nor hides breaks it found.
 
 - **Test on a CLI service no longer fails right after a restart.** The
   sign-in check allowed 10 seconds, and the first one after a restart can

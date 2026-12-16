@@ -757,6 +757,7 @@ DEFAULTS = {
     # players. One while a recording is still being made, one after it ends.
     "adskip_live": "1",
     "adskip_final": "1",
+    "adskip_auto": "0",
     "show_advanced_settings": "0",
     "adskip_ai_enabled": "0",
     "adskip_ai_onboarded": "0",

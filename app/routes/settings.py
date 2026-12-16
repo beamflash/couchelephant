@@ -133,7 +133,7 @@ NUMBERS = {
 KEYS = ("plex_url", "plex_token", "timezone", "preferred_language", "dry_run",
         "recorder_shows_folder", "recorder_movies_folder",
         "recorder_shows_section", "recorder_movies_section",
-        "sportsdb_key", "live_start_early", "adskip_live", "adskip_final", "sports_overtime", "recorder_paused", "announce",
+        "sportsdb_key", "live_start_early", "adskip_live", "adskip_final", "adskip_auto", "sports_overtime", "recorder_paused", "announce",
         "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex", "plexrec_scan_finished",
         *CHOICES, *NUMBERS)
 
@@ -168,7 +168,7 @@ def apply(values: dict) -> list[str]:
             if value not in language.LANGUAGES:
                 refused.append(key)
                 continue
-        elif key in ("dry_run", "adskip_live", "adskip_final", "sports_overtime",
+        elif key in ("dry_run", "adskip_live", "adskip_final", "adskip_auto", "sports_overtime",
                      "recorder_paused", "announce", "live_start_early",
                      "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex",
                      "plexrec_scan_finished"):
@@ -260,6 +260,7 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str | None = 
                       live_start_max_wait: str | None = Form(None),
                       live_copies_max: str | None = Form(None),
                       adskip_live: str | None = Form(None), adskip_final: str | None = Form(None),
+                      adskip_auto: str | None = Form(None),
                       sports_overtime: str | None = Form(None),
                       overtime_cap_minutes: str | None = Form(None),
                       oneoff_keep: str = Form(""), oneoff_keep_days: str = Form("")):
@@ -286,7 +287,7 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str | None = 
                live_start_early=live_start_early,
                live_start_max_wait=live_start_max_wait,
                live_copies_max=live_copies_max,
-               adskip_live=adskip_live, adskip_final=adskip_final,
+               adskip_live=adskip_live, adskip_final=adskip_final, adskip_auto=adskip_auto,
                sports_overtime=sports_overtime,
                overtime_cap_minutes=overtime_cap_minutes,
                # Not sent means unchanged: an older client, or a house with no

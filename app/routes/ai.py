@@ -146,6 +146,9 @@ def _adskip_status() -> dict[str, Any]:
         "adskip_ai_auto_backfill_failed": db.get_setting("adskip_ai_auto_backfill_failed") != "0",
         "adskip_ai_onboarded": db.get_setting("adskip_ai_onboarded") == "1",
         "backfill_counts": _backfill_counts(),
+        # How the AI checks did in the last 24 hours, in one line.
+        "summary": advision.summary(),
+        "summary_line": advision.summary_line(),
     }
 
 

@@ -577,7 +577,7 @@
       <section data-sec="recording" data-tab="commercials" data-tab-label="Commercials" hidden>
         <h2>Commercials</h2>
         <form method="post" action="/settings/recorder" class="setform" id="adskipform">
-          <div class="field" data-find="skip ad commercials comskip breaks finished live airing button">
+          <div class="field" data-find="skip ad commercials comskip breaks finished live airing button automatic auto skip">
             <label>Skip ad button</label>
             <label class="row">
               <input type="hidden" name="adskip_final" value="0">
@@ -591,8 +591,15 @@
                      {{ 'checked' if settings.adskip_live != '0' }}>
               <span>In live TV and recordings still in progress</span>
             </label>
-            <span class="help">Nothing is skipped until you press the button.{% if plex %} The
-              file Plex gets is never changed.{% endif %}</span>
+            <label class="row">
+              <input type="hidden" name="adskip_auto" value="0">
+              <input type="checkbox" name="adskip_auto" value="1"
+                     {{ 'checked' if settings.adskip_auto == '1' }}>
+              <span>Skip ads automatically</span>
+            </label>
+            <span class="help">With automatic skipping off, nothing is skipped until you
+              press the button. A break is offered once all of it is found and the show is
+              back.{% if plex %} The file Plex gets is never changed.{% endif %}</span>
           </div>
           <div class="row"><button class="primary">Save</button><span class="saved"></span></div>
         </form>
@@ -641,6 +648,7 @@
           </div>
           <div class="aiads-body" id="aiads-body"
                {{ 'hidden' if settings.adskip_ai_enabled != '1' }}>
+            <p class="banner" id="aiads-status" hidden></p>
             <div class="banner warn" id="aiads-no-svc" hidden>
               <span>No AI service is set up.</span>
               <button type="button" class="tiny primary" data-open-ai-services>Set up an AI service</button>
@@ -667,7 +675,7 @@
               <label class="row">
                 <input type="checkbox" id="aiads-live"
                        {{ 'checked' if settings.adskip_ai_live == '1' }}>
-                <span>Also check shows while they record</span>
+                <span>Also check live TV and shows while they record</span>
               </label>
               <span class="help">The AI service is used all through the show, so it costs more.</span>
             </div>

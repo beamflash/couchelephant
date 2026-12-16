@@ -134,84 +134,11 @@ iPad) and whether the server is involved; it may be all of them.
   "Clear captions" action that wipes what is on screen and starts captions
   fresh from the current point. Find out first if it is possible on each app.
 
-## For 1.5.90 (owner, 2026-12-16)
+## Left over from 1.5.90
 
-Already on main (CI green): CLI sign-in check allows 45 s; installer smoke
-test picks a safe port and retries.
-
-- **Web player buttons as icons.** Play/Pause, Mute and Full screen in the
-  player's control row become icons (the words stay as tooltips and screen
-  reader labels). CC gets a captions icon too. Started on branch
-  `pending/player-icons` (inline SVG, swaps play/pause, sound/muted,
-  full/leave full); still to do: run tests/ui/test_player_guide.py and
-  test_player_one_bar.py, look at it in a browser, and run the old player
-  checks (keys Space/K/M/F/C, first bar).
-- **Web player: skip buttons (owner, 2026-12-16).** Add "back 5 seconds"
-  and "forward 10 seconds" buttons (icons) to the control row; each click
-  steps once. Decide whether Left/Right keys (both 10 s today) follow: back 5,
-  forward 10.
-- **Web player: controls on the picture.** While the pointer is over the
-  picture, show large Back 5, Play/Pause and Forward 10 in the middle of the
-  picture, and they work on click.
-- **Web player: hide everything when idle.** After 3 seconds with no pointer
-  movement over the player, fade out the middle controls, the top bar and the
-  bottom row, so the picture fills the whole browser window. Any movement or
-  key brings them back. Never hide while a menu is open or the pointer is on
-  a control.
-- **AI checks say when they work (owner, 2026-12-16).** Today the server
-  logs an AI commercial check only when it fails. Add a quiet summary to the
-  server log (and `docker logs`): one line per finished recording, plus one
-  summary line every 6 hours while AI ad detection is on, never more. The
-  summary gives checks run, failed, breaks found, breaks the AI moved or
-  removed or added versus the standard detector, average time, and tokens
-  used, with a verdict:
-  - **OK**: checks run and finish, and the AI changes some breaks.
-  - **Check settings**: checks run, but the AI almost never changes
-    anything (it may add cost for no gain), or it changes almost everything
-    (it may be wrong).
-  - **Failing**: most checks fail or none ran while there was work.
-  "Failing" also raises the normal AI notice. Show the same verdict on the
-  AI ad detection settings.
-- **Server log in `docker logs`.** The app's own log lines (warnings
-  included) go only to the in-memory log in Settings, Help and about; Docker
-  shows only web requests. Send them to stdout too.
-- **Live TV: offer Skip ad only for a whole break (owner, 2026-12-16).**
-  Live AI ad detection works well, but Skip ad showed after the first ad was
-  found, before the rest of the ads in that break. Skipping then lands in the
-  next ad. Until all three are true, show nothing and wait:
-  1. it believes it has found every ad in the break,
-  2. the program has really started again,
-  3. it has found the end of the whole break.
-  Then show Skip ad, and skip to the end of the whole chain of ads.
-  Same rule on web, Apple TV, iPhone and iPad. Check first whether the early
-  break came from the standard detector or the AI check.
-- **Small web player (like Plex's mini player).** A button shrinks the
-  player into a small window in a corner that keeps playing while the owner
-  uses the rest of the site (guide, recordings, settings). Click it to make
-  it full size again; close it to stop.
-- **Skip ads automatically.** A setting that skips every detected ad break
-  with no button press, as many DVRs do. It should follow the same "whole
-  break" rule as Skip ad (all ads found, program back, end of the break
-  known). Today CouchElephant only offers a Skip ad button.
-  Not hard on top of the whole-break rule: the player presses Skip ad by
-  itself. A Settings switch, off by default. Web first; the Apple apps get it
-  in their next build.
-- **AI checks on live TV (found 2026-12-16).** The live AI check only looks
-  at recordings in progress (`kind = 'recording'` in
-  `advision._next_live_candidate`); a live TV session (`kind = 'live'`) is
-  never checked, so the owner's live test ran on the standard detector alone
-  (Claude call count stayed at 1). Include live sessions that are being
-  watched, every 12 minutes of settled video as for recordings, and make the
-  Settings line say it covers live TV.
-  Proof it is worth it (2026-12-16, live session 427, 42 minutes): the
-  standard detector found 1 break (0:21 to 2:43); the AI found 3 (0:00 to
-  2:43, 9:10 to 13:46, 31:44 to 36:14) in 89 s, 9 calls, Claude Haiku.
-- **Show what the AI check did.** Nothing on screen says whether AI ad
-  detection worked: no page shows a recording's AI state, and only the
-  "Today" call count moves. Add, in Settings, Recording, Commercials, a line
-  such as "Last AI check: Chiefs at Bills, 6 breaks, 2 moved, 4 min ago", and
-  on each recording which detector found its breaks (standard or AI) and
-  whether the AI check failed and why.
+- **Each recording shows which detector found its breaks** (standard or AI)
+  and why an AI check failed. The Settings summary line covers "is it
+  working" for now.
 
 ## Future features (owner, 2026-12-16)
 
