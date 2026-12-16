@@ -5,6 +5,7 @@
 Exits 0 and prints "smoke ok" on success.
 """
 import os
+import random
 import socket
 import subprocess
 import sys
@@ -15,9 +16,17 @@ from pathlib import Path
 
 
 def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+    """A free port below the range the OS hands to outgoing connections
+    (macOS 49152 and up, Linux 32768 and up). A port picked from that range
+    was once taken by an outgoing connection before the server bound it."""
+    for port in random.sample(range(20000, 32000), 200):
+        with socket.socket() as s:
+            try:
+                s.bind(("0.0.0.0", port))
+            except OSError:
+                continue
+            return port
+    raise SystemExit("no free port between 20000 and 32000")
 
 
 def _get(url: str) -> int:
@@ -82,18 +91,29 @@ def main(exe_arg: str) -> int:
     suffix = ".exe" if os.name == "nt" else ""
     bin_dir = exe.parent / "bin"
     with tempfile.TemporaryDirectory() as data:
-        port = _free_port()
         env = dict(os.environ, COUCHELEPHANT_DATA=data)
         for key in ("COUCHELEPHANT_DB", "COUCHELEPHANT_FFMPEG",
                     "COUCHELEPHANT_FFPROBE", "COUCHELEPHANT_COMSKIP",
                     "COUCHELEPHANT_FPCALC"):
             env.pop(key, None)       # the build must use what is inside it
-        proc = subprocess.Popen([str(exe), "--port", str(port), "--no-open"], env=env)
+        # A port can still be taken between the check and the bind; that is
+        # the runner's luck, not the build's, so it gets a new port.
+        for attempt in range(3):
+            port = _free_port()
+            proc = subprocess.Popen([str(exe), "--port", str(port), "--no-open"], env=env)
+            try:
+                # app.web imports zeroconf at module level, so a build that
+                # lost it never answers here.
+                _wait_for(f"http://127.0.0.1:{port}/api/tv/hello", proc)
+                break
+            except SystemExit as err:
+                if "exited early" not in str(err) or attempt == 2:
+                    if proc.poll() is None:
+                        _stop(proc)
+                    raise
+                print(f"port {port} was taken, trying another", flush=True)
         try:
             base = f"http://127.0.0.1:{port}"
-            # app.web imports zeroconf at module level, so a build that lost
-            # it never answers here.
-            _wait_for(f"{base}/api/tv/hello", proc)
             if _get(f"{base}/static/css/app.css") != 200:
                 raise SystemExit("static files are missing from the build")
             # Renders a time, so a build with no time zone data fails here.
