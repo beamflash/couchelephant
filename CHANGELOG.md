@@ -12,7 +12,16 @@
 - **How the AI checks are doing.** Each check writes one line to the server
   log, and every 6 hours a summary says OK, Check settings or Failing. The
   same line shows in the AI ad detection settings.
-- **Web player:** PLAYER_ITEMS
+- **Web player:**
+  - Play, Pause, Mute, Full screen and Captions are icons.
+  - New Back 5 seconds and Forward 10 seconds buttons. The Left and Right
+    arrow keys now match them.
+  - Large Back 5, Play/Pause and Forward 10 buttons show on the picture
+    while the pointer moves over it.
+  - After 3 seconds with no movement, the bars and buttons fade out and the
+    picture fills the window.
+  - A **Small player** button keeps the show playing in a corner while you
+    use the rest of the site.
 
 ### Changed
 
