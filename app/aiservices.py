@@ -27,6 +27,7 @@ PROVIDERS: tuple[str, ...] = (
     "anthropic",
     "openai",
     "gemini",
+    "openrouter",
     "openai_compat",
     "cli_claude",
     "cli_codex",
@@ -38,6 +39,7 @@ PROVIDER_LABELS: dict[str, str] = {
     "anthropic": "Anthropic API",
     "openai": "OpenAI API",
     "gemini": "Google Gemini API",
+    "openrouter": "OpenRouter",
     "openai_compat": "OpenAI-compatible / Ollama",
     "cli_claude": "Claude CLI",
     "cli_codex": "Codex CLI",
@@ -55,6 +57,12 @@ _CLI_BINARIES: dict[str, str] = {
 }
 
 MAX_OUTPUT_TOKENS = 1024
+# Models that think first (GPT-5, o-series, Gemini 2.5) spend part of the
+# reply limit on thinking; 1024 can leave nothing for the answer.
+THINKING_OUTPUT_TOKENS = 4096
+OPENROUTER_BASE = "https://openrouter.ai/api"
+# OpenRouter shows these on its own usage pages.
+OPENROUTER_HEADERS = {"HTTP-Referer": "https://couchelephant.app", "X-Title": "CouchElephant"}
 EXPIRY_WARN_SECONDS = 48 * 3600
 TRANSIENT_BACKOFF_SECONDS = (300, 1800, 7200, 86400)
 
@@ -703,10 +711,18 @@ def _check_http_error(resp: httpx.Response, provider_id: str, secret: str = "") 
     body = _scrub_text(resp.text, secret=secret)
     low = body.lower()
 
-    if code in (401, 403):
+    # Gemini answers a wrong key with 400 API_KEY_INVALID, not 401.
+    if code in (401, 403) or (code == 400 and ("api_key_invalid" in low or "api key not valid" in low)):
         raise AIError(
             f"{_label(provider_id)} authentication rejected ({code}).",
             kind="auth_expired",
+            provider=provider_id,
+        )
+    if code == 402:
+        # OpenRouter: the account is out of credit.
+        raise AIError(
+            f"{_label(provider_id)} has no credit left (402).",
+            kind="quota",
             provider=provider_id,
         )
     if code == 429:
@@ -889,6 +905,26 @@ def _fetch_http_models(provider_id: str, row: Any) -> list[dict[str, Any]]:
                 if resp.status_code >= 400:
                     _check_http_error(resp, provider_id, secret=api_key)
                 return aimodels.parse_api_models("gemini", _parse_http_json_dict(resp, provider_id))
+
+            if provider_id == "openrouter":
+                if not api_key:
+                    raise AIError(f"{_label(provider_id)} API key is not set.", kind="config", provider=provider_id)
+                base = base_url or OPENROUTER_BASE
+                resp = client.get(
+                    f"{base}/v1/models",
+                    headers={"Authorization": f"Bearer {api_key}", **OPENROUTER_HEADERS},
+                )
+                if resp.status_code >= 400:
+                    _check_http_error(resp, provider_id, secret=api_key)
+                # The model list is public, so a bad key still lists models:
+                # ask for the key's own details to prove it works.
+                key_resp = client.get(
+                    f"{base}/v1/key",
+                    headers={"Authorization": f"Bearer {api_key}", **OPENROUTER_HEADERS},
+                )
+                if key_resp.status_code >= 400:
+                    _check_http_error(key_resp, provider_id, secret=api_key)
+                return aimodels.parse_api_models("openrouter", _parse_http_json_dict(resp, provider_id))
 
             if provider_id == "openai_compat":
                 if not base_url:
@@ -1314,7 +1350,8 @@ def _call_http_vision(
                 data = _parse_http_json_dict(resp, provider_id)
                 text, tin, tout = _extract_anthropic_reply(data, provider_id)
 
-            elif provider_id in ("openai", "openai_compat"):
+            elif provider_id in ("openai", "openai_compat", "openrouter"):
+                headers = {"Content-Type": "application/json"}
                 if provider_id == "openai":
                     v1_base = f"{base_url or 'https://api.openai.com'}/v1"
                     resp_fmt: dict[str, Any] | None = (
@@ -1322,16 +1359,29 @@ def _call_http_vision(
                         if schema
                         else None
                     )
+                elif provider_id == "openrouter":
+                    v1_base = f"{base_url or OPENROUTER_BASE}/v1"
+                    # Not every model behind OpenRouter takes a schema; the
+                    # prompt carries it, and JSON mode is the common ground.
+                    resp_fmt = {"type": "json_object"} if schema else None
+                    headers.update(OPENROUTER_HEADERS)
                 else:
                     v1_base, _ = _openai_compat_urls(base_url)
                     resp_fmt = {"type": "json_object"} if schema else None
 
-                headers = {"Content-Type": "application/json"}
                 if api_key:
                     headers["Authorization"] = f"Bearer {api_key}"
+                # OpenAI's newer models refuse max_tokens and want
+                # max_completion_tokens; local servers know only max_tokens.
+                if provider_id == "openai":
+                    limit = {"max_completion_tokens": THINKING_OUTPUT_TOKENS}
+                elif provider_id == "openrouter":
+                    limit = {"max_tokens": THINKING_OUTPUT_TOKENS}
+                else:
+                    limit = {"max_tokens": MAX_OUTPUT_TOKENS}
                 payload: dict[str, Any] = {
                     "model": model,
-                    "max_tokens": MAX_OUTPUT_TOKENS,
+                    **limit,
                     "messages": [
                         {
                             "role": "user",
@@ -1353,7 +1403,7 @@ def _call_http_vision(
             elif provider_id == "gemini":
                 base = base_url or "https://generativelanguage.googleapis.com"
                 gen_cfg: dict[str, Any] = {
-                    "maxOutputTokens": MAX_OUTPUT_TOKENS,
+                    "maxOutputTokens": THINKING_OUTPUT_TOKENS,
                     "responseMimeType": "application/json",
                 }
                 if schema:

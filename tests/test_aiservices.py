@@ -46,6 +46,7 @@ def test_providers_labels_and_crud(tmp_path):
         "anthropic",
         "openai",
         "gemini",
+        "openrouter",
         "openai_compat",
         "cli_claude",
         "cli_codex",
@@ -66,7 +67,7 @@ def test_providers_labels_and_crud(tmp_path):
         prompt_prefix="Strict JSON only.",
     )
     items = {p["id"]: p for p in aiservices.list_providers()}
-    assert len(items) == 8
+    assert len(items) == len(aiservices.PROVIDERS)
     oc = items["cli_opencode"]
     assert oc["label"] == "OpenCode"
     assert oc["daily_tokens_in_limit"] == 50000
@@ -162,7 +163,7 @@ def test_http_adapters_shapes_usage_and_conservative_fallback(monkeypatch):
     assert oll_usage["tokens_out"] >= 1
     assert oll_usage["calls"] == 1
 
-    # Verify exact request shapes and max_output_tokens=1024 on POST vision calls.
+    # Verify exact request shapes and reply limits on POST vision calls.
     posts = [c for c in captured if c[0] == "POST"]
     assert len(posts) == 4
     ant_post, oai_post, gem_post, oll_post = posts
@@ -170,10 +171,12 @@ def test_http_adapters_shapes_usage_and_conservative_fallback(monkeypatch):
     assert ant_post[3]["max_tokens"] == 1024
     assert ant_post[3]["messages"][0]["content"][0]["type"] == "image"
     assert oai_post[2]["authorization"] == "Bearer sk-oai-secret"
-    assert oai_post[3]["max_tokens"] == 1024
+    # GPT-5 and the o-series refuse max_tokens; thinking needs room.
+    assert oai_post[3]["max_completion_tokens"] == aiservices.THINKING_OUTPUT_TOKENS
+    assert "max_tokens" not in oai_post[3]
     assert oai_post[3]["messages"][0]["content"][1]["type"] == "image_url"
     assert gem_post[2]["x-goog-api-key"] == "AIza-secret"
-    assert gem_post[3]["generationConfig"]["maxOutputTokens"] == 1024
+    assert gem_post[3]["generationConfig"]["maxOutputTokens"] == aiservices.THINKING_OUTPUT_TOKENS
     assert "inline_data" in gem_post[3]["contents"][0]["parts"][1]
     assert oll_post[1] == "http://127.0.0.1:11434/v1/chat/completions"
     assert oll_post[3]["max_tokens"] == 1024
@@ -1042,3 +1045,81 @@ def test_quota_markers_ignore_timing_429ms_and_persistent_dir_strips_whitespace(
     monkeypatch.setattr(aiservices.paths, "_in_container", lambda: False)
     monkeypatch.setenv("COUCHELEPHANT_AI_HOME", "   ")
     assert aiservices._using_persistent_ai_dir() is False
+
+
+OPENROUTER_MODELS = {"data": [
+    {"id": "openai/gpt-6-luna", "name": "GPT-6 Luna",
+     "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}},
+    {"id": "openai/gpt-6-luna:batch", "name": "GPT-6 Luna (batch)",
+     "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["text"]}},
+    {"id": "deepseek/text-only-mini", "name": "Text only",
+     "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}},
+    {"id": "google/gemini-nano-banana-3", "name": "Makes pictures",
+     "architecture": {"input_modalities": ["text", "image"], "output_modalities": ["image", "text"]}},
+]}
+
+
+def test_openrouter_lists_only_models_that_read_pictures_and_answer_in_text(monkeypatch):
+    from app import aimodels
+    ids = [m["id"] for m in aimodels.parse_api_models("openrouter", OPENROUTER_MODELS)]
+    assert ids == ["openai/gpt-6-luna"]
+
+
+def test_openrouter_end_to_end(monkeypatch):
+    captured = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        body = json.loads(request.content) if request.content else None
+        captured.append((request.method, url, dict(request.headers), body))
+        if url == "https://openrouter.ai/api/v1/models":
+            return httpx.Response(200, json=OPENROUTER_MODELS)
+        if url == "https://openrouter.ai/api/v1/key":
+            return httpx.Response(200, json={"data": {"label": "x"}})
+        if url == "https://openrouter.ai/api/v1/chat/completions":
+            return httpx.Response(200, json={
+                "choices": [{"message": {"content": '{"breaks":[]}'}}],
+                "usage": {"prompt_tokens": 300, "completion_tokens": 20}})
+        return httpx.Response(404, json={"error": "unexpected"})
+
+    monkeypatch.setattr(aiservices, "_transport", httpx.MockTransport(handler))
+    aiservices.save_provider("openrouter", api_key="sk-or-secret")
+    assert aiservices.check_auth("openrouter")["auth_state"] == "ready"
+    res = aiservices.analyze_vision("openrouter", "auto:fast", _make_jpeg_bytes(), "Find ads", SAMPLE_SCHEMA)
+    assert res == {"breaks": []}
+    post = [c for c in captured if c[0] == "POST"][0]
+    assert post[3]["model"] == "openai/gpt-6-luna"
+    assert post[2]["authorization"] == "Bearer sk-or-secret"
+    assert post[2]["x-title"] == "CouchElephant"
+    assert post[3]["response_format"] == {"type": "json_object"}
+    assert aiservices.today_usage("openrouter")["tokens_in"] == 300
+
+
+def test_openrouter_bad_key_is_caught_though_models_are_public(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url).endswith("/v1/models"):
+            return httpx.Response(200, json=OPENROUTER_MODELS)
+        return httpx.Response(401, json={"error": {"message": "No auth credentials found"}})
+
+    monkeypatch.setattr(aiservices, "_transport", httpx.MockTransport(handler))
+    aiservices.save_provider("openrouter", api_key="sk-or-wrong")
+    assert aiservices.check_auth("openrouter")["auth_state"] != "ready"
+
+
+def test_out_of_credit_is_a_quota_error(monkeypatch):
+    monkeypatch.setattr(aiservices, "_transport", httpx.MockTransport(
+        lambda req: httpx.Response(402, json={"error": {"message": "Insufficient credits"}})))
+    with pytest.raises(aiservices.AIError) as e:
+        with aiservices._http_client(5) as c:
+            aiservices._check_http_error(c.get("https://openrouter.ai/api/v1/key"), "openrouter")
+    assert e.value.kind == "quota"
+
+
+def test_gemini_wrong_key_reads_as_rejected(monkeypatch):
+    monkeypatch.setattr(aiservices, "_transport", httpx.MockTransport(lambda req: httpx.Response(
+        400, json={"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.",
+                             "status": "INVALID_ARGUMENT",
+                             "details": [{"reason": "API_KEY_INVALID"}]}})))
+    with pytest.raises(aiservices.AIError) as e:
+        aiservices._fetch_http_models("gemini", {"api_key": "wrong", "base_url": ""})
+    assert e.value.kind == "auth_expired"

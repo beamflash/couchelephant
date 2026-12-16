@@ -102,7 +102,7 @@ def test_ai_services_cards_limits_and_terminal_modal(browser, base_url, synced):
 
         # All 8 service cards render with 0 default token limits
         cards = page.locator("#aisvc-list .aisvc-card")
-        assert cards.count() == 8
+        assert cards.count() == len(aiservices.PROVIDERS)
         _open_cards(page)
         for pid in aiservices.PROVIDERS:
             card = page.locator(f'#aisvc-list .aisvc-card[data-provider="{pid}"]')
@@ -219,7 +219,7 @@ def test_gear_overlay_wires_advanced_and_ai_settings(page):
     page.check("#showadvsettings")
     page.click('#setnav .nav-item[data-sec="ai"]')
     page.wait_for_selector("#aisvc-list .aisvc-card", timeout=5000)
-    assert page.locator("#aisvc-list .aisvc-card").count() == 8
+    assert page.locator("#aisvc-list .aisvc-card").count() == len(aiservices.PROVIDERS)
     _open_cards(page)
     page.click("#setclose")
     assert page.csp_violations == []

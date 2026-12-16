@@ -13,6 +13,12 @@
   placeholder that only printed a note. It now runs Google's own installer,
   and Update runs `agy update`. Sign in prints Google's link and asks for the
   code, like Claude and Codex, so it works on a server with no screen.
+- **OpenRouter in AI Services.** One key reaches hundreds of models. The list
+  shows only models that can read a picture and answer in text.
+- **OpenAI and Gemini API fixes.** OpenAI's newer models (GPT-5, o-series)
+  refused the request, because they need `max_completion_tokens`. OpenAI,
+  Gemini and OpenRouter replies get more room, so a model that thinks first
+  still has room left to answer.
 
 ## 1.5.88 - 2026-12-15
 

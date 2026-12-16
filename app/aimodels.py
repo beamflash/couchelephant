@@ -251,6 +251,17 @@ def parse_api_models(provider: str, payload: dict[str, Any]) -> list[dict[str, A
     for item in raw_items:
         if not isinstance(item, dict):
             continue
+        # OpenRouter lists hundreds of models; keep the ones that read images.
+        arch = item.get("architecture")
+        if prov == "openrouter" and isinstance(arch, dict):
+            mods = arch.get("input_modalities")
+            if isinstance(mods, list) and "image" not in mods:
+                continue
+            outs = arch.get("output_modalities")
+            if isinstance(outs, list) and outs != ["text"]:
+                continue                 # makes pictures or sound, not an answer
+        if prov == "openrouter" and ":batch" in _s(item.get("id")):
+            continue                     # answers hours later
         methods = item.get("supportedGenerationMethods")
         if prov == "gemini" and isinstance(methods, list) and methods:
             if "generateContent" not in methods:

@@ -104,7 +104,7 @@ def test_advanced_toggle_and_status_shape():
     assert data["ok"] is True
     assert data["show_advanced_settings"] is False
     assert isinstance(data["terminal_available"], bool)
-    assert len(data["providers"]) == 8
+    assert len(data["providers"]) == 9
     ids = [p["id"] for p in data["providers"]]
     assert ids == list(aiservices.PROVIDERS)
     for p in data["providers"]:
