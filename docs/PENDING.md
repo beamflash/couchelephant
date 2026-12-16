@@ -203,6 +203,9 @@ test picks a safe port and retries.
   (Claude call count stayed at 1). Include live sessions that are being
   watched, every 12 minutes of settled video as for recordings, and make the
   Settings line say it covers live TV.
+  Proof it is worth it (2026-12-16, live session 427, 42 minutes): the
+  standard detector found 1 break (0:21 to 2:43); the AI found 3 (0:00 to
+  2:43, 9:10 to 13:46, 31:44 to 36:14) in 89 s, 9 calls, Claude Haiku.
 - **Show what the AI check did.** Nothing on screen says whether AI ad
   detection worked: no page shows a recording's AI state, and only the
   "Today" call count moves. Add, in Settings, Recording, Commercials, a line
