@@ -9,6 +9,9 @@
   connected could find a tuner free that was not. The release build of the
   Mac installers also stops waiting on Apple's notarization after 25 minutes
   and tries once more, instead of waiting for hours.
+- **AGY installs like Claude.** In AI Services, Install for the AGY CLI ran a
+  placeholder that only printed a note. It now runs Google's own installer,
+  and Update runs `agy update`.
 
 ## 1.5.88 - 2026-12-15
 

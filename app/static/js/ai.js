@@ -22,8 +22,8 @@
     },
     cli_agy: {
       short: 'agy',
-      install: 'echo "Install the AGY CLI package for your platform into /data/ai/.local/bin/agy"',
-      update: 'echo "Update your AGY CLI binary in /data/ai/.local/bin/agy"'
+      install: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+      update: 'agy update'
     },
     cli_opencode: {
       short: 'opencode',
