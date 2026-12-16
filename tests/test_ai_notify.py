@@ -41,7 +41,8 @@ def test_ai_fault_notifies_strictly_once_never_reminds_and_clears_silently(chat)
     sent = fake_chat.webhook_sent()
     assert len(sent) == 1
     assert "Anthropic API" in sent[0]["title"] or "Anthropic API" in sent[0]["body"]
-    assert "comskip" in sent[0]["body"].lower()
+    assert "standard way" in sent[0]["body"].lower()
+    assert "comskip" not in sent[0]["body"].lower()
     assert "harness" not in (sent[0]["title"] + sent[0]["body"]).lower()
 
     # Re-record the same error 10 times well past remind_hours=1 -> still 1 delivery total.
@@ -83,7 +84,8 @@ def test_all_five_ai_prefixes_once_only_and_friendly_wording(chat, kind, catalog
     label = aiservices.PROVIDER_LABELS[provider_id]
     text = f"{notice['title']} {notice['detail']} {notice.get('hint') or ''}"
     assert label in text
-    assert "comskip" in notice["detail"].lower()
+    assert "standard way" in notice["detail"].lower()
+    assert "comskip" not in text.lower()
     assert "harness" not in text.lower()
     assert "plex" not in text.lower()
 

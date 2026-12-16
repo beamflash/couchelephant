@@ -120,3 +120,16 @@ Planned features (for both BYO AI Services and the optional hosted relay):
   guide and recommends or books a clean late-night rerun so nothing gets missed.
 - **Plain-English health diagnosis:** explains why a recording, tuner, or guide
   failed in one clear sentence with the exact fix step.
+
+## Captions (owner, 2026-12-16)
+
+Look first at which apps draw captions (web player, Apple TV, iPhone and
+iPad) and whether the server is involved; it may be all of them.
+
+- **Caption size.** Today's size becomes the default (the middle step). A
+  setting gives two smaller and two larger steps, five sizes in all. Same
+  steps and names on every app.
+- **Clear stuck captions.** Some sources leave a line of caption text on
+  screen that never goes away. In the player's subtitles menu, add a
+  "Clear captions" action that wipes what is on screen and starts captions
+  fresh from the current point. Find out first if it is possible on each app.
