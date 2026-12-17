@@ -19,7 +19,7 @@
   storage is, and a small bar in the header shows how full the recordings
   disk is. It turns amber below 50 GB free.
 - **Biggest recordings.** Settings, Recording, Storage lists the 20 largest
-  recordings, biggest first, with a Delete button on each.
+  recordings kept on its own disk, biggest first, with a Delete button on each.
 
 ### Changed
 
