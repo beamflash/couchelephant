@@ -455,6 +455,8 @@
       if (liveBox) liveBox.checked = !!ad.adskip_ai_live;
       if (liveFields) liveFields.hidden = !(liveBox && liveBox.checked);
       if (autoBf) autoBf.checked = ad.adskip_ai_auto_backfill_failed !== false;
+      var lanesSel = box.querySelector('#aiads-lanes');
+      if (lanesSel && ad.adskip_ai_recorded_lanes) lanesSel.value = String(ad.adskip_ai_recorded_lanes);
 
       var connected = state.providers.filter(function (p) { return p.connected; });
       if (noSvc) noSvc.hidden = connected.length > 0;
@@ -656,7 +658,8 @@
           adskip_ai_live: liveBox && liveBox.checked ? '1' : '0',
           adskip_ai_live_provider: liveProvSel ? (liveProvSel.value || 'same') : 'same',
           adskip_ai_live_model: readModelValue(liveModelSel, liveCustom),
-          adskip_ai_auto_backfill_failed: autoBf && autoBf.checked ? '1' : '0'
+          adskip_ai_auto_backfill_failed: autoBf && autoBf.checked ? '1' : '0',
+          adskip_ai_recorded_lanes: (adBox.querySelector('#aiads-lanes') || {}).value || '1'
         };
         postJson('/settings/ai-ads', payload).then(function (j) {
           if (j && j.ok) {

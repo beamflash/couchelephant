@@ -190,3 +190,59 @@ def test_live_progress_survives_a_restart(monkeypatch):
     with advision._live_lock:
         advision._live_progress.clear()
     assert advision.live_frontier(rid) == 0.0
+
+
+def test_live_tv_has_a_lane_of_its_own(monkeypatch):
+    """Owner, 2026-12-16: a backfill of old recordings must never make a live
+    stream wait for its AI checks."""
+    tv = _rec(uid="u-lane-tv")
+    _file("u-lane-tv")
+    _ai_on(monkeypatch, 60 + 6 * 60)
+    done = _rec(kind="recording", state="finished", uid="u-lane-old")
+    _file("u-lane-old")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET ads_ai_state = 'queued' WHERE id = ?", (done,))
+    seen = []
+    monkeypatch.setattr(advision, "_process_finished", lambda rec, now: seen.append(("recorded", rec["id"])))
+    monkeypatch.setattr(advision, "_process_live", lambda rec, a, b, now: seen.append(("live", rec["id"])))
+    assert advision._run_next(lane="live") is True
+    assert seen == [("live", tv)]
+    assert advision._run_next(lane="recorded") is True
+    assert seen[-1] == ("recorded", done)
+
+
+def test_two_recorded_lanes_never_take_the_same_recording(monkeypatch):
+    _ai_on(monkeypatch, 900)
+    rid = _rec(kind="recording", state="finished", uid="u-claim")
+    _file("u-claim")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET ads_ai_state = 'queued' WHERE id = ?", (rid,))
+    first = advision._take_finished()
+    assert first is not None and first["id"] == rid
+    assert advision._take_finished() is None          # taken by the first lane
+    with advision._claim_lock:
+        advision._claimed.discard(rid)
+
+
+def test_tick_starts_the_live_lane_while_the_recorded_lane_is_busy(monkeypatch):
+    _ai_on(monkeypatch, 60 + 6 * 60)
+    _rec(uid="u-tick-tv")
+    _file("u-tick-tv")
+
+    class Alive:
+        def is_alive(self):
+            return True
+    monkeypatch.setattr(advision, "_worker", Alive())
+    started = []
+    monkeypatch.setattr(advision, "_start_live_worker", lambda: started.append("live"))
+    monkeypatch.setattr(advision, "_last_auth_check", int(time.time()))
+    advision.tick()
+    assert started == ["live"]
+    advision._worker = None
+
+
+def test_recorded_lanes_setting_is_kept_between_1_and_4(client):
+    for sent, kept in (("3", "3"), ("9", "4"), ("0", "1"), ("x", "1")):
+        r = client.post("/settings/ai-ads", json={"adskip_ai_recorded_lanes": sent})
+        assert r.json()["ok"]
+        assert db.get_setting("adskip_ai_recorded_lanes") == kept

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.92 - 2026-12-16
+
+### Changed
+
+- **Live TV never waits for the AI.** Live TV and recordings in progress have
+  their own lane for AI checks, so checking a backlog of old recordings never
+  holds up Skip ad on what you are watching. Finished recordings are checked
+  1 to 4 at a time (Settings, Recording, Commercials, "Finished recordings
+  checked at once", default 1).
+
 ## 1.5.91 - 2026-12-16
 
 ### Fixed

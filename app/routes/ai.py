@@ -145,6 +145,7 @@ def _adskip_status() -> dict[str, Any]:
         "adskip_ai_live_model": live_model,
         "adskip_ai_auto_backfill_failed": db.get_setting("adskip_ai_auto_backfill_failed") != "0",
         "adskip_ai_onboarded": db.get_setting("adskip_ai_onboarded") == "1",
+        "adskip_ai_recorded_lanes": advision.recorded_lanes(),
         "backfill_counts": _backfill_counts(),
         # How the AI checks did in the last 24 hours, in one line.
         "summary": advision.summary(),
@@ -363,6 +364,12 @@ async def ai_ads_save(request: Request):
         db.set_setting("adskip_ai_live", _as_bool_str(data["adskip_ai_live"], "0"))
     if "adskip_ai_auto_backfill_failed" in data:
         db.set_setting("adskip_ai_auto_backfill_failed", _as_bool_str(data["adskip_ai_auto_backfill_failed"], "1"))
+    if "adskip_ai_recorded_lanes" in data:
+        try:
+            lanes = int(str(data["adskip_ai_recorded_lanes"]))
+        except ValueError:
+            lanes = 1
+        db.set_setting("adskip_ai_recorded_lanes", str(max(1, min(advision.MAX_RECORDED_LANES, lanes))))
     if "adskip_ai_onboarded" in data:
         db.set_setting("adskip_ai_onboarded", _as_bool_str(data["adskip_ai_onboarded"], "0"))
 

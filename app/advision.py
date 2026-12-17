@@ -106,8 +106,17 @@ EXPAND_SCHEMA: dict[str, Any] = {
 }
 
 _worker_lock = threading.Lock()
-_worker: threading.Thread | None = None
+# Two lanes (owner, 2026-12-16): live TV always has its own, so a backfill of
+# old recordings never makes a live stream wait; recorded media queues in 1 to
+# 4 lanes (Settings: adskip_ai_recorded_lanes, default 1).
+_worker: threading.Thread | None = None          # recorded lane 1
 _worker_stop: threading.Event | None = None
+_live_worker: threading.Thread | None = None
+_live_stop: threading.Event | None = None
+_extra_workers: list[tuple[threading.Thread, threading.Event]] = []   # recorded lanes 2 to 4
+_claim_lock = threading.RLock()   # taken again inside _next_finished_recording
+_claimed: set[int] = set()       # recordings a lane is working on now
+MAX_RECORDED_LANES = 4
 _stopping = threading.Event()
 
 _busy_lock = threading.Lock()
@@ -958,8 +967,10 @@ def _next_finished_recording():
         "COALESCE(ended_at, updated_at, created_at, 0) DESC, id DESC"
     )
     wait_comskip = adskip.available() and adskip.final_on()
+    with _claim_lock:
+        taken = set(_claimed)
     for rec in rows:
-        if rec["id"] in adskip._scans:
+        if rec["id"] in adskip._scans or rec["id"] in taken:
             continue
         if (
             wait_comskip
@@ -993,7 +1004,11 @@ def _next_live_candidate() -> tuple[Any, float, float] | None:
         "SELECT * FROM recordings WHERE kind IN ('recording', 'live') AND state = 'recording' "
         "AND live_source IS NULL ORDER BY started_at DESC, id DESC"
     )
+    with _claim_lock:
+        taken = set(_claimed)
     for rec in rows:
+        if rec["id"] in taken:
+            continue
         src = _source_path(rec)
         if not src:
             continue
@@ -1223,38 +1238,104 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
         log.exception("Failed to refresh AI health notices")
 
 
-def _run_next(now: int | None = None) -> bool:
-    """Process one pending finished or live AI ad-detection item synchronously."""
+def recorded_lanes() -> int:
+    try:
+        n = int(db.get_setting("adskip_ai_recorded_lanes") or 1)
+    except ValueError:
+        n = 1
+    return max(1, min(MAX_RECORDED_LANES, n))
+
+
+@contextlib.contextmanager
+def _claim(rec_id: int):
+    """Mark a recording as being worked on, so no other lane takes it too."""
+    with _claim_lock:
+        _claimed.add(rec_id)
+    try:
+        yield
+    finally:
+        with _claim_lock:
+            _claimed.discard(rec_id)
+
+
+def _take_finished():
+    """The next finished recording, claimed for the calling lane, or None."""
+    rec_prov, _ = _provider_for(is_live=False)
+    if not rec_prov or rec_prov not in aiservices.PROVIDERS or aiservices.is_paused(rec_prov):
+        return None
+    try:
+        aiservices.check_budget(rec_prov)
+    except aiservices.AIError:
+        return None
+    with _claim_lock:
+        rec = _next_finished_recording()
+        if rec is not None:
+            _claimed.add(rec["id"])
+    return rec
+
+
+def _run_next(now: int | None = None, lane: str = "all") -> bool:
+    """Process one pending item synchronously. lane: "live" (live TV and
+    recordings in progress only), "recorded" (finished recordings only), or
+    "all"."""
     cur = int(time.time()) if now is None else int(now)
     if db.get_setting("adskip_ai_enabled") != "1":
         return False
 
-    rec_prov, _ = _provider_for(is_live=False)
-    if rec_prov and rec_prov in aiservices.PROVIDERS and not aiservices.is_paused(rec_prov):
-        try:
-            aiservices.check_budget(rec_prov)
-            rec = _next_finished_recording()
-        except aiservices.AIError:
-            rec = None
+    if lane in ("all", "recorded"):
+        rec = _take_finished()
         if rec is not None:
-            _process_finished(rec, cur)
+            try:
+                _process_finished(rec, cur)
+            finally:
+                with _claim_lock:
+                    _claimed.discard(rec["id"])
             return True
+        if lane == "recorded":
+            return False
 
     live_item = _next_live_candidate()
     if live_item is not None:
         rec, win_start, win_end = live_item
-        _process_live(rec, win_start, win_end, cur)
+        with _claim(rec["id"]):
+            _process_live(rec, win_start, win_end, cur)
         return True
     return False
 
 
-def _worker_loop(stop_ev: threading.Event) -> None:
+def _worker_loop(stop_ev: threading.Event, lane: str = "recorded") -> None:
     try:
         while not stop_ev.is_set() and not _stopping.is_set():
-            if not _run_next():
+            if not _run_next(lane=lane):
                 break
     except Exception:  # noqa: BLE001
-        log.exception("AI vision worker loop crashed")
+        log.exception("AI vision worker loop crashed (%s lane)", lane)
+
+
+def _start_lane(lane: str) -> tuple[threading.Thread, threading.Event]:
+    stop_ev = threading.Event()
+    t = threading.Thread(target=_worker_loop, args=(stop_ev, lane), daemon=True,
+                         name=f"ce-advision-{lane}")
+    t.start()
+    return t, stop_ev
+
+
+def _start_live_worker() -> None:
+    global _live_worker, _live_stop
+    with _worker_lock:
+        if _stopping.is_set() or (_live_worker is not None and _live_worker.is_alive()):
+            return
+        _live_worker, _live_stop = _start_lane("live")
+
+
+def _start_extra_workers() -> None:
+    """Recorded lanes 2 to 4, when the owner allows more than one."""
+    with _worker_lock:
+        if _stopping.is_set():
+            return
+        _extra_workers[:] = [(t, e) for t, e in _extra_workers if t.is_alive()]
+        while len(_extra_workers) < recorded_lanes() - 1:
+            _extra_workers.append(_start_lane("recorded"))
 
 
 def _start_worker() -> None:
@@ -1267,7 +1348,7 @@ def _start_worker() -> None:
         stop_ev = threading.Event()
         _worker_stop = stop_ev
         _worker = threading.Thread(
-            target=_worker_loop, args=(stop_ev,), daemon=True, name="ce-advision",
+            target=_worker_loop, args=(stop_ev, "recorded"), daemon=True, name="ce-advision",
         )
         _worker.start()
 
@@ -1336,21 +1417,32 @@ def tick(now: int | None = None) -> None:
 
         with _worker_lock:
             worker_alive = _worker is not None and _worker.is_alive()
+            live_alive = _live_worker is not None and _live_worker.is_alive()
         if not worker_alive and _has_work():
             _start_worker()
+            if recorded_lanes() > 1:
+                _start_extra_workers()
+        # Live TV never waits behind recorded media: it has a lane of its own.
+        if not live_alive and _next_live_candidate() is not None:
+            _start_live_worker()
     except Exception:  # noqa: BLE001
         log.exception("advision tick failed")
 
 
 def shutdown() -> None:
     """Stop any running AI vision worker and terminate active ffmpeg reads."""
-    global _worker, _worker_stop, _last_auth_check, _last_day
+    global _worker, _worker_stop, _live_worker, _live_stop, _last_auth_check, _last_day
     _stopping.set()
     with _worker_lock:
         w = _worker
         stop_ev = _worker_stop
+        others = [(t, e) for t, e in _extra_workers]
+        if _live_worker is not None and _live_stop is not None:
+            others.append((_live_worker, _live_stop))
     if stop_ev is not None:
         stop_ev.set()
+    for _, e in others:
+        e.set()
     with _busy_lock:
         procs = list(_active_procs)
     for proc in procs:
@@ -1360,11 +1452,19 @@ def shutdown() -> None:
             pass
     if w is not None and w.is_alive() and w is not threading.current_thread():
         w.join(timeout=10.0)
+    for t, _ in others:
+        if t.is_alive() and t is not threading.current_thread():
+            t.join(timeout=10.0)
     if w is not None and w.is_alive():
         return
     with _worker_lock:
         _worker = None
         _worker_stop = None
+        _live_worker = None
+        _live_stop = None
+        _extra_workers.clear()
+    with _claim_lock:
+        _claimed.clear()
     _stopping.clear()
     with _live_lock:
         _live_progress.clear()

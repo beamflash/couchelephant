@@ -698,6 +698,14 @@
                 <span>Check recordings again that failed, once the AI service works</span>
               </label>
             </div>
+            <div class="field">
+              <label for="aiads-lanes">Finished recordings checked at once</label>
+              <select id="aiads-lanes">
+                {% for n in (1, 2, 3, 4) %}<option value="{{ n }}" {{ 'selected' if (settings.adskip_ai_recorded_lanes or '1') == n|string }}>{{ n }}</option>{% endfor %}
+              </select>
+              <span class="help">Live TV is always checked right away, on its own. More at
+                once finishes a backlog sooner but uses the AI service faster.</span>
+            </div>
             <div class="row">
               <button type="button" class="primary" id="aiads-save">Save AI ad settings</button>
               <span class="aisvc-msg" id="aiads-msg"></span>
