@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.5.94 - 2026-12-17
+
+### Added
+
+- **Schedules tab.** Everything set to record (Scheduled, Sports pass,
+  Season pass, and the add button) now has its own tab, between Recordings
+  and Settings. Old links and bookmarks still land in the right place.
+- **Find a recording fast.** The Recordings tab has a search box that is
+  always there. It looks only through your recordings: title, episode name,
+  channel name and number. It ignores case and accents, so "cafe" finds
+  "Café".
+- **Two ways to list recordings.** Program groups every episode under its
+  show. Air time lists everything newest first. The All, Sports, TV and
+  Movies filter works with both, and an Unwatched switch hides what you
+  already watched to the end. Each device remembers your choices.
+- **Storage bar.** Turn on Settings, Recording, Storage, Show how full
+  storage is, and a small bar in the header shows how full the recordings
+  disk is. It turns amber below 50 GB free.
+- **Biggest recordings.** Settings, Recording, Storage lists the 20 largest
+  recordings, biggest first, with a Delete button on each.
+
+### Changed
+
+- **Home rows stop at 10.** Each row on Home shows at most 10 items, then a
+  See all card. Recent recordings opens the Recordings tab in Air time order.
+- **Thousands of recordings stay quick.** The recordings list keeps each
+  finished recording's length on file instead of reading the video files on
+  every visit. With 5,000 recordings the list loads in under half a second
+  (it took up to 8 seconds before), and the page draws 100 at a time with a
+  Show more button.
+
+### Fixed
+
+- **A slow network share can no longer hold up a recording.** The check that
+  tidies copies already handed over to Plex now looks at a few hundred at a
+  time in the background, instead of every one on every pass of the loop
+  that starts recordings.
+
 ## 1.5.93 - 2026-12-17
 
 ### Changed
