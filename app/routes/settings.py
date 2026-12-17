@@ -44,8 +44,7 @@ from ..guides import index as guide_index
 from ..guides import linking, plex_set_up, sd, sd_client, xmltv
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
-from . import tv as tv_routes
-from .tv import app_address, device_for
+from .tv import _names, app_address, device_for
 
 router = APIRouter()
 log = logging.getLogger("couchelephant.settings")
@@ -2356,7 +2355,7 @@ def storage_biggest():
         "ORDER BY bytes DESC, id LIMIT 20")
     items = []
     for r in rows:
-        big, small = tv_routes._names(r["show_title"], r["title"], r["section"] == "sports")
+        big, small = _names(r["show_title"], r["title"], r["section"] == "sports")
         items.append({"id": r["id"], "title": big or "Recording", "subtitle": small,
                       "bytes": int(r["bytes"]), "begins_at": r["begins_at"]})
     return {"items": items}
