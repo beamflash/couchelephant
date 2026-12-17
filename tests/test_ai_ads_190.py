@@ -36,14 +36,14 @@ def _ai_on(monkeypatch, seconds):
     monkeypatch.setattr(recorder, "view_info", lambda uid: {"seconds": seconds, "segments": 1})
 
 
-def test_a_live_tv_session_is_checked_in_six_minute_pieces(monkeypatch):
+def test_a_live_tv_session_is_checked_in_four_minute_pieces(monkeypatch):
     rid = _rec(uid="u-tv")
     _file("u-tv")
-    _ai_on(monkeypatch, 60 + 5 * 60)          # five settled minutes: not yet
+    _ai_on(monkeypatch, 60 + 3 * 60)          # three settled minutes: not yet
     assert advision._next_live_candidate() is None
-    _ai_on(monkeypatch, 60 + 6 * 60)
+    _ai_on(monkeypatch, 60 + 4 * 60)
     rec, start, end = advision._next_live_candidate()
-    assert rec["id"] == rid and start == 0 and end == 6 * 60
+    assert rec["id"] == rid and start == 0 and end == 4 * 60
 
 
 def test_a_second_size_of_a_channel_is_not_read_twice(monkeypatch):

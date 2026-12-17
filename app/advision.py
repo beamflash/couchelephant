@@ -45,9 +45,12 @@ MAX_AD_RATIO = 0.55
 MERGE_GAP_S = 15.0
 
 LIVE_CHUNK_SECONDS = 12 * 60
-# Someone is watching a live TV session now, so it is checked in shorter
-# pieces: a break is found within minutes, not a quarter hour.
-LIVE_SESSION_CHUNK_SECONDS = 6 * 60
+# Someone is watching (live TV, or a recording in progress a player is on),
+# so it is checked in shorter pieces: Skip ad comes within minutes of a
+# break's end, not up to a quarter hour later (2026-12-17 tests: 3 to 10
+# minutes late with 6 and 12 minute pieces).
+LIVE_SESSION_CHUNK_SECONDS = 4 * 60
+WATCHED_WITHIN_S = 600
 # A break whose end is this close to how far the checks have reached may
 # still be growing; players are not offered it yet. Two Pass 1 tiles of the
 # program after it close it.
@@ -939,7 +942,8 @@ def _next_live_candidate() -> tuple[Any, float, float] | None:
                 dur = _probe_duration(src)
         settled_end = float(dur) - adskip.LIVE_SETTLE_SECONDS
         last_end = live_frontier(rec["id"])
-        chunk = LIVE_SESSION_CHUNK_SECONDS if rec["kind"] == "live" else LIVE_CHUNK_SECONDS
+        watched = rec["kind"] == "live" or recorder.watched_recently(rec, WATCHED_WITHIN_S)
+        chunk = LIVE_SESSION_CHUNK_SECONDS if watched else LIVE_CHUNK_SECONDS
         if _break_open(rec["id"]):
             chunk = FOLLOW_UP_S
         elif db.one(

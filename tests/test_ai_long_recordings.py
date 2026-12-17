@@ -253,3 +253,16 @@ def test_a_standard_break_that_ended_starts_a_check(monkeypatch):
     adskip._store(rec_id, [(880.0, 980.0)], final=False, source="comskip")
     cand = advision._next_live_candidate()
     assert cand is not None and cand[1:] == (840.0, 1040.0)
+
+
+def test_a_watched_recording_is_checked_in_short_pieces(monkeypatch):
+    length = [900.0]
+    rec_id = _live_rec("u-watched", monkeypatch, length)
+    monkeypatch.setattr(advision, "_extract_frames", _frames_for)
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle([]))
+    assert advision._run_next(now=1_700_001_000, lane="live") is True    # 0..840
+    length[0] = 900.0 + 300
+    assert advision._next_live_candidate() is None      # nobody watching: 12-minute pieces
+    recorder.watching(rec_id, 500.0)
+    cand = advision._next_live_candidate()
+    assert cand is not None and cand[1:] == (840.0, 1140.0)

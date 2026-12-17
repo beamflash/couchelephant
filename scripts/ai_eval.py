@@ -179,6 +179,13 @@ def _sync_live() -> list[int]:
             c.execute(f"INSERT OR REPLACE INTO recordings ({','.join(keep)}) "
                       f"VALUES ({','.join('?' * len(keep))})", [r[k] for k in keep])
             ids.append(r["id"])
+        # The server's own standard breaks, which can start a check early.
+        for rid in ids:
+            std = p.execute("SELECT start_s, end_s, final FROM ad_breaks WHERE recording_id = ? "
+                            "AND COALESCE(source, 'comskip') != 'ai'", (rid,)).fetchall()
+            c.execute("DELETE FROM ad_breaks WHERE recording_id = ? AND COALESCE(source, 'comskip') != 'ai'", (rid,))
+            c.executemany("INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+                          "VALUES (?, ?, ?, ?, 'comskip')", [(rid, a, b, f) for a, b, f in std])
         # Finished on the server: finished here too, so the lane lets go.
         c.execute(f"UPDATE recordings SET state = 'finished' WHERE state = 'recording' "
                   f"AND id NOT IN ({','.join('?' * len(ids)) or 'NULL'})", ids)
@@ -288,6 +295,7 @@ def main():
     r.add_argument("--ids", required=True)
     r.add_argument("--model", default="auto:fast")
     r.add_argument("--label", required=True)
+    r.add_argument("--passes", default="full", help=argparse.SUPPRESS)   # older queue scripts
     f = sub.add_parser("follow")
     f.add_argument("--model", default="auto:fast")
     f.add_argument("--label", required=True)
