@@ -1852,3 +1852,31 @@ def test_the_source_check_runs_with_the_recorder_off(no_loops, client, tuner, tm
     # The recorder's own tidy did not run: the copies are still there.
     assert all(os.path.isdir(recorder.view_dir(r["uid"]))
                for r in db.query("SELECT uid FROM recordings"))
+
+
+def test_a_stuck_plex_share_never_holds_the_loop(no_loops, client, tuner, tmp_path,
+                                                 monkeypatch):
+    import threading
+
+    from app import handover
+    path = _handed_over(1, tmp_path)
+    stuck, reached = threading.Event(), threading.Event()
+    real = os.path.exists
+
+    def exists(p):
+        if p == path:
+            reached.set()
+            stuck.wait(10)       # a share that does not answer
+        return real(p)
+    monkeypatch.setattr(os.path, "exists", exists)
+    t = time.perf_counter()
+    handover.tidy_in_background(True)
+    assert time.perf_counter() - t < 0.5, "the loop waited on the share"
+    first = handover._tidier
+    assert reached.wait(5)
+    handover.tidy_in_background(True)     # still stuck: no second pass starts
+    assert handover._tidier is first and first.is_alive()
+    assert sum(t.name == "ce-tidy" for t in threading.enumerate()) == 1
+    stuck.set()
+    first.join(5)
+    assert not first.is_alive()

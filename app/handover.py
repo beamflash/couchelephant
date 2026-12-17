@@ -580,6 +580,9 @@ def tidy(now: int | None = None) -> None:
         # Not while someone is watching it on demand: its segments are in use.
         # The check and the removal are one step under the recording's lock,
         # so a viewer cannot start in between.
+        # A hung share can still hold this stat, and with it on-demand play of
+        # this one recording (its lock) and the source check after it, but no
+        # longer the recorder's loop (tidy_in_background).
         with ondemand.lock(rec["uid"]):
             if (recorder.watched_recently(rec) or recorder.busy(rec["id"])
                     or ondemand.running(rec["uid"])):
@@ -629,6 +632,13 @@ def tidy_in_background(recorder_on: bool) -> None:
 
     _tidier = threading.Thread(target=run, daemon=True, name="ce-tidy")
     _tidier.start()
+
+
+def shutdown(wait: float = 5.0) -> None:
+    """Let a running tidy pass finish, briefly. For tests, and a clean exit."""
+    t = _tidier
+    if t and t.is_alive():
+        t.join(wait)
 
 
 def _remove_copy(uid: str) -> None:

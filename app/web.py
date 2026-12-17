@@ -380,6 +380,7 @@ async def startup():
 async def shutdown():
     await asyncio.to_thread(announce.stop)
     recorder.shutdown()
+    handover.shutdown()
     recart.stop()
     adskip.shutdown()
     advision.shutdown()

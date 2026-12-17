@@ -48,6 +48,7 @@ from app import (  # noqa: E402
     adskip,
     auth,
     db,
+    handover,
     plexrec,
     ratelimit,
     recorder,
@@ -129,6 +130,7 @@ def clean_db(plex_url):
     # No worker from the last test may still be writing, and no file of its
     # may be left for this one to find.
     recorder.shutdown()
+    handover.shutdown()
     adskip.shutdown()
     adrecon.shutdown()
     plexrec.shutdown()
