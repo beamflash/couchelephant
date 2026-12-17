@@ -549,16 +549,34 @@ def send_positions(now: int | None = None) -> None:
         log.info("resume position not sent to Plex yet: %s", e)
 
 
+# Where tidy's next slice of each list starts, and how many rows a pass
+# looks at: each is a stat of a file on Plex's disk, often a network one.
+TIDY_BATCH = 250
+_tidy_after = {"in_plex": 0, "library": 0}
+_tidy_lock = threading.Lock()
+
+
+def _tidy_slice(which: str, sql: str, params: tuple) -> list:
+    with _tidy_lock:
+        rows = db.query(sql + " AND id > ? ORDER BY id LIMIT ?",
+                        (*params, _tidy_after[which], TIDY_BATCH))
+        _tidy_after[which] = rows[-1]["id"] if len(rows) == TIDY_BATCH else 0
+    return rows
+
+
 def tidy(now: int | None = None) -> None:
     """Remove viewing copies Plex has had long enough, and rows for
-    recordings that are gone from Plex too."""
+    recordings that are gone from Plex too. A slice of each list per pass
+    (TIDY_BATCH), round and round, so a pass costs a bounded number of looks
+    at Plex's disk however many recordings there are."""
     now = now or int(time.time())
     try:
         keep = max(0, int(db.get_setting("recorder_keep_days") or 2)) * 86400
     except ValueError:
         keep = 2 * 86400
-    for rec in db.query("SELECT * FROM recordings WHERE state = 'in_plex' "
-                        "AND recorded_by = 'couchelephant' AND moved_at <= ?", (now - keep,)):
+    for rec in _tidy_slice("in_plex", "SELECT * FROM recordings WHERE state = 'in_plex' "
+                           "AND recorded_by = 'couchelephant' AND moved_at <= ?",
+                           (now - keep,)):
         # Not while someone is watching it on demand: its segments are in use.
         # The check and the removal are one step under the recording's lock,
         # so a viewer cannot start in between.
@@ -576,18 +594,41 @@ def tidy(now: int | None = None) -> None:
                     c.execute("DELETE FROM recordings WHERE id = ?", (rec["id"],))
     # Recordings in our own library: the viewing copy goes the same way, and
     # playback is then made on demand from the library file.
-    for rec in db.query("SELECT * FROM recordings WHERE state = 'finished' "
-                        "AND recorded_by = 'couchelephant' "
-                        "AND COALESCE(library_path, '') != '' AND filed_at <= ?",
-                        (now - keep,)):
+    for rec in _tidy_slice("library", "SELECT * FROM recordings WHERE state = 'finished' "
+                           "AND recorded_by = 'couchelephant' "
+                           "AND COALESCE(library_path, '') != '' AND filed_at <= ?",
+                           (now - keep,)):
         with ondemand.lock(rec["uid"]):
             if (recorder.watched_recently(rec) or recorder.busy(rec["id"])
                     or ondemand.running(rec["uid"])
                     or not os.path.exists(rec["library_path"])):
                 continue
             _remove_copy(rec["uid"])
-    # Whether each recording in Plex still has its file, a slice per pass.
-    ondemand.check_sources()
+
+
+_tidier: threading.Thread | None = None
+
+
+def tidy_in_background(recorder_on: bool) -> None:
+    """One pass of tidy and of ondemand.check_sources in their own thread, so
+    the recorder's loop never waits on Plex's disk (a stuck network share
+    would hold up every recording start). A pass still running is left to
+    finish. The source check runs even with the recorder off: it only looks
+    at Plex's files, and the list's answer must not freeze."""
+    global _tidier
+    if _tidier and _tidier.is_alive():
+        return
+
+    def run():
+        try:
+            if recorder_on:
+                tidy()
+            ondemand.check_sources()
+        except Exception:  # noqa: BLE001
+            log.exception("tidy pass failed")
+
+    _tidier = threading.Thread(target=run, daemon=True, name="ce-tidy")
+    _tidier.start()
 
 
 def _remove_copy(uid: str) -> None:

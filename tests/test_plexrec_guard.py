@@ -30,10 +30,10 @@ def _plex_row(state, vcn="5.1", **kw):
     return cur.lastrowid
 
 
-# What the list keeps about a row's files, read from disk and never acted on:
-# keeping it fresh is not touching the row.
-_KEPT_FROM_DISK = ("view_seconds", "view_complete", "view_segments", "view_stamp",
-                   "od_seconds", "source_found")
+# What the list keeps about a Plex row's files in Plex, read from disk and
+# never acted on: keeping it fresh is not touching the row. The view_*
+# summary stays in the comparison, since only our own copy changes it.
+_KEPT_FROM_DISK = ("od_seconds", "source_found")
 
 
 def _row(rid):

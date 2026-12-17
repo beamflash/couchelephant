@@ -95,36 +95,54 @@ def _source(rec) -> str | None:
     return p if os.path.exists(p) else None
 
 
-# Where the next check_sources slice starts.
+# Where the next check_sources slice starts. Moved under its lock: the tidy
+# thread moves it, and a test or a second pass may run beside it.
 _checked_after = 0
+_checked_lock = threading.Lock()
 SOURCE_BATCH = 250
+
+
+def _in_plex_after(after: int, batch: int) -> list:
+    return db.query("SELECT * FROM recordings WHERE state = 'in_plex' AND id > ? "
+                    "ORDER BY id LIMIT ?", (after, batch))
+
+
+def _keep_found(rows) -> None:
+    changed = []
+    for r in rows:
+        found = 1 if _source(r) else 0
+        if r["source_found"] != found:
+            changed.append((found, r["id"], r["plex_path"], r["library_path"]))
+    if changed:
+        # Only where the paths are still the ones looked at: a row whose path
+        # changed meanwhile was set back to NULL (db trigger) and waits its turn.
+        with db.tx() as c:
+            c.executemany("UPDATE recordings SET source_found = ? WHERE id = ? "
+                          "AND plex_path IS ? AND library_path IS ?", changed)
 
 
 def check_sources(batch: int = SOURCE_BATCH) -> int:
     """Keep on each recording in Plex whether its file is there to play from
     (source_found), so a list of thousands asks no disk. A slice of rows per
-    call, round and round, from the recorder's loop. Returns rows looked at."""
+    call, round and round, from the tidy thread. Returns rows looked at."""
     global _checked_after
-    rows = db.query("SELECT * FROM recordings WHERE state = 'in_plex' AND id > ? "
-                    "ORDER BY id LIMIT ?", (_checked_after, batch))
-    _checked_after = rows[-1]["id"] if len(rows) == batch else 0
-    changed = []
-    for r in rows:
-        found = 1 if _source(r) else 0
-        if r["source_found"] != found:
-            changed.append((found, r["id"]))
-    if changed:
-        with db.tx() as c:
-            c.executemany("UPDATE recordings SET source_found = ? WHERE id = ?", changed)
+    with _checked_lock:
+        rows = _in_plex_after(_checked_after, batch)
+        _checked_after = rows[-1]["id"] if len(rows) == batch else 0
+    _keep_found(rows)
     return len(rows)
 
 
 def check_all_sources() -> None:
-    """check_sources over every row once, for startup."""
-    global _checked_after
-    _checked_after = 0
-    while check_sources() == SOURCE_BATCH:
-        pass
+    """Every recording in Plex once, for startup. Its own place in the list,
+    so the tidy thread's is left alone."""
+    after = 0
+    while True:
+        rows = _in_plex_after(after, SOURCE_BATCH)
+        _keep_found(rows)
+        if len(rows) < SOURCE_BATCH:
+            return
+        after = rows[-1]["id"]
 
 
 def source_found(rec) -> bool:

@@ -1792,3 +1792,63 @@ def test_the_on_demand_length_is_kept_when_it_is_worked_out(no_loops, client, tu
     d = ondemand.duration(recorder.get(rec["id"]))     # probes the file, once
     assert d == 99.5
     assert db.one("SELECT od_seconds FROM recordings WHERE id = ?", (rec["id"],))[0] == d
+
+
+# ---------- the tidy pass looks at Plex's disk a slice at a time ----------
+
+def _handed_over(n, tmp_path):
+    _fill_recordings(n)
+    f = tmp_path / "in-plex.ts"
+    f.write_bytes(b"x")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'in_plex', recorded_by = 'couchelephant', "
+                  "plex_path = ?, moved_at = 1", (str(f),))
+    return str(f)
+
+
+def test_a_tidy_pass_looks_at_most_a_slice_of_plex_files(no_loops, client, tuner,
+                                                          tmp_path, monkeypatch):
+    from app import handover
+    path = _handed_over(5000, tmp_path)
+    looks = []
+    real = os.path.exists
+    monkeypatch.setattr(os.path, "exists",
+                        lambda p: (looks.append(p) if p == path else None, real(p))[1])
+    handover.tidy()
+    ondemand.check_sources()
+    assert 0 < len(looks) <= handover.TIDY_BATCH + ondemand.SOURCE_BATCH
+    # Round and round: 20 passes reach every row once.
+    looks.clear()
+    for _ in range(19):
+        handover.tidy()
+    assert len(looks) == 5000 - handover.TIDY_BATCH
+
+
+def test_a_new_plex_path_is_looked_at_afresh(no_loops, client, tuner, tmp_path):
+    _handed_over(1, tmp_path)
+    ondemand.check_all_sources()
+    rid = db.one("SELECT id FROM recordings")["id"]
+    assert db.one("SELECT source_found FROM recordings")[0] == 1
+    recorder._set(rid, plex_path="/nowhere/moved.ts")
+    assert db.one("SELECT source_found FROM recordings")[0] is None
+    ondemand.check_all_sources()
+    assert db.one("SELECT source_found FROM recordings")[0] == 0
+    recorder._set(rid, plex_path=str(tmp_path / "in-plex.ts"), position=5)
+    assert db.one("SELECT source_found FROM recordings")[0] is None
+    recorder._set(rid, position=9)          # an unrelated change keeps the answer
+    ondemand.check_all_sources()
+    recorder._set(rid, position=10)
+    assert db.one("SELECT source_found FROM recordings")[0] == 1
+
+
+def test_the_source_check_runs_with_the_recorder_off(no_loops, client, tuner, tmp_path):
+    from app import handover
+    _handed_over(3, tmp_path)
+    for r in db.query("SELECT uid FROM recordings"):
+        _playlist(r["uid"], 5)
+    handover.tidy_in_background(recorder_on=False)
+    handover._tidier.join(10)
+    assert [r[0] for r in db.query("SELECT source_found FROM recordings")] == [1, 1, 1]
+    # The recorder's own tidy did not run: the copies are still there.
+    assert all(os.path.isdir(recorder.view_dir(r["uid"]))
+               for r in db.query("SELECT uid FROM recordings"))

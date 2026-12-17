@@ -215,6 +215,8 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
         // puts them back as they were.
         var isOpen = open[n] || !!query;
         if (items.length === 1) { h.push(one(items[0], true)); budget--; return; }
+        // No room for a single row under an open group: it starts on the next page.
+        if (query && budget < 2) { hidden += 1 + items.length; budget = 0; return; }
         h.push('<div class="recgroup' + (isOpen ? ' open' : '') + '" data-group="' + esc(n) + '">' +
                '<span class="chev">' + (isOpen ? '&#9662;' : '&#9656;') + '</span><b>' +
                esc(n || 'Untitled recording') + '</b><span class="dim tiny">' + items.length +

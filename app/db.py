@@ -1152,6 +1152,13 @@ def init() -> None:
     # install the column does not exist until _migrate has run.
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS passes_uid ON passes(uid)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_recordings_grab ON recordings(plex_grab_id)")
+    # Whether a recording's file is there (source_found) was looked up for
+    # the paths it had then: a new path is looked at afresh, by every writer.
+    conn.execute(
+        "CREATE TRIGGER IF NOT EXISTS recordings_source_path AFTER UPDATE OF "
+        "plex_path, library_path ON recordings "
+        "WHEN OLD.plex_path IS NOT NEW.plex_path OR OLD.library_path IS NOT NEW.library_path "
+        "BEGIN UPDATE recordings SET source_found = NULL WHERE id = NEW.id; END")
     _ensure_guide_indexes(conn)
     _backfill_guide_indexes(conn)
     conn.commit()

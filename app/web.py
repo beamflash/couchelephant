@@ -414,9 +414,12 @@ async def recorder_loop():
                                  name="tuner-discovery").start()
             await asyncio.to_thread(recorder.tick)
             await asyncio.to_thread(plexrec.tick)
-            if recorder.available():
+            on = recorder.available()
+            if on:
                 await asyncio.to_thread(handover.tick)
-                await asyncio.to_thread(handover.tidy)
+            # Its own thread: it looks at Plex's disk, which may be slow.
+            handover.tidy_in_background(on)
+            if on:
                 await asyncio.to_thread(folders.tick)
                 await asyncio.to_thread(adskip.tick)
                 await asyncio.to_thread(thumbs.tick)
