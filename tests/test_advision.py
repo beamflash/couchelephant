@@ -636,25 +636,6 @@ def test_process_live_preserves_future_comskip_hints_past_win_end(monkeypatch):
     ]
 
 
-def test_stitch_pass1_skips_degenerate_first_item():
-    sheets = [
-        (
-            0.0,
-            720.0,
-            [{"start_s": 700.0, "end_s": 720.0, "continues_left": False, "continues_right": True}],
-        ),
-        (
-            720.0,
-            1440.0,
-            [
-                {"start_s": 730.0, "end_s": 730.0, "continues_left": False, "continues_right": False},
-                {"start_s": 720.0, "end_s": 810.0, "continues_left": True, "continues_right": False},
-            ],
-        ),
-    ]
-    assert advision._stitch_pass1(sheets, step_s=15) == [(700.0, 810.0)]
-
-
 def test_tick_skips_has_work_when_worker_alive_and_live_prefers_view_info(monkeypatch):
     _add_provider("gemini", api_key="key-123")
     db.set_setting("adskip_ai_enabled", "1")

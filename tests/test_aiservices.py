@@ -1138,7 +1138,7 @@ def test_gemini_wrong_key_reads_as_rejected(monkeypatch):
 
 def test_strict_schema_closes_every_object():
     from app import advision
-    for schema in (advision.PASS1_SCHEMA, advision.PASS2_SCHEMA, advision.EXPAND_SCHEMA):
+    for schema in (advision.TILES_SCHEMA,):
         strict = aiservices._strict_schema(schema)
 
         def walk(node):
@@ -1152,4 +1152,4 @@ def test_strict_schema_closes_every_object():
                 for v in node:
                     walk(v)
         walk(strict)
-    assert "additionalProperties" not in advision.PASS1_SCHEMA   # the original is untouched
+    assert "additionalProperties" not in advision.TILES_SCHEMA   # the original is untouched

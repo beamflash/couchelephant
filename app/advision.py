@@ -38,15 +38,8 @@ LONG_RECORDING_S = 5400
 
 PASS2_COLS = 5
 PASS2_STEP_S = 2
-PASS2_WINDOW_S = 20
 
-EXPAND_COLS = 6
-EXPAND_STEP_S = 5
-EXPAND_BACK_S = 120
-EXPAND_PAST_S = 15
-MAX_EXPAND_STEPS = 2
 
-MIN_BREAK_S = 15.0
 MAX_BREAK_S = 660.0
 MAX_AD_RATIO = 0.55
 MERGE_GAP_S = 15.0
@@ -79,46 +72,6 @@ DB_RETRY_PAUSE_S = 2.0
 FFPROBE_TIMEOUT_S = 30.0
 HTTP_WORKERS = 3
 
-PASS1_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "breaks": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "start_s": {"type": "number"},
-                    "end_s": {"type": "number"},
-                    "continues_left": {"type": "boolean"},
-                    "continues_right": {"type": "boolean"},
-                },
-                "required": ["start_s", "end_s", "continues_left", "continues_right"],
-            },
-        }
-    },
-    "required": ["breaks"],
-}
-
-PASS2_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "is_ad": {"type": "boolean"},
-        "start_s": {"type": "number"},
-        "end_s": {"type": "number"},
-        "needs_expand_left": {"type": "boolean"},
-        "needs_expand_right": {"type": "boolean"},
-    },
-    "required": ["is_ad", "start_s", "end_s", "needs_expand_left", "needs_expand_right"],
-}
-
-EXPAND_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "edge_s": {"type": "number"},
-        "still_in_ad": {"type": "boolean"},
-    },
-    "required": ["edge_s", "still_in_ad"],
-}
 
 _worker_lock = threading.Lock()
 # Two lanes (owner, 2026-12-16): live TV always has its own, so a backfill of
@@ -547,137 +500,13 @@ def _provider_for(is_live: bool) -> tuple[str, str]:
     return live_prov, live_model
 
 
-def _num(val: Any, name: str) -> float:
-    if isinstance(val, bool) or not isinstance(val, (int, float)):
-        raise ValueError(f"Expected numeric {name}")
-    f = float(val)
-    if not math.isfinite(f):
-        raise ValueError(f"Non-finite {name}")
-    return f
-
-
-def _validate_pass1(resp: Any) -> list[dict[str, Any]]:
-    if not isinstance(resp, dict) or not isinstance(resp.get("breaks"), list):
-        raise ValueError("Pass 1 response missing breaks list")
-    out: list[dict[str, Any]] = []
-    for item in resp["breaks"]:
-        if not isinstance(item, dict):
-            raise ValueError("Pass 1 break entry must be an object")
-        s = _num(item.get("start_s"), "start_s")
-        e = _num(item.get("end_s"), "end_s")
-        out.append({
-            "start_s": s,
-            "end_s": e,
-            "continues_left": bool(item.get("continues_left", False)),
-            "continues_right": bool(item.get("continues_right", False)),
-        })
-    out.sort(key=lambda b: (b["start_s"], b["end_s"]))
-    return out
-
-
-def _validate_pass2(resp: Any) -> tuple[bool, float, float, bool, bool]:
-    if not isinstance(resp, dict) or not isinstance(resp.get("is_ad"), bool):
-        raise ValueError("Pass 2 response missing boolean is_ad")
-    if not resp["is_ad"]:
-        return False, 0.0, 0.0, False, False
-    s = _num(resp.get("start_s"), "start_s")
-    e = _num(resp.get("end_s"), "end_s")
-    return (
-        True,
-        s,
-        e,
-        bool(resp.get("needs_expand_left", False)),
-        bool(resp.get("needs_expand_right", False)),
-    )
-
-
-def _validate_expand(resp: Any, side: str) -> tuple[float, bool]:
-    if not isinstance(resp, dict):
-        raise ValueError("Expand response must be an object")
-    raw = resp.get("edge_s")
-    if raw is None:
-        raw = resp.get("start_s" if side == "LEFT" else "end_s")
-    edge = _num(raw, "edge_s")
-    return edge, bool(resp.get("still_in_ad", False))
-
-
-def _stitch_pass1(
-    sheets: list[tuple[float, float, list[dict[str, Any]]]],
-    step_s: float,
-) -> list[tuple[float, float]]:
-    """Stitch breaks split across adjacent Pass 1 sheets."""
-    stitched: list[dict[str, Any]] = []
-    for sheet_idx, (t0, t1, items) in enumerate(sheets):
-        valid = [b for b in items if b["end_s"] > b["start_s"]]
-        for idx, brk in enumerate(valid):
-            if (
-                idx == 0
-                and stitched
-                and stitched[-1]["sheet_idx"] == sheet_idx - 1
-            ):
-                prev = stitched[-1]
-                prev_touches = prev["continues_right"] or prev["end_s"] >= prev["t1"] - step_s
-                cur_touches = brk["continues_left"] or brk["start_s"] <= t0 + step_s
-                if prev_touches and cur_touches:
-                    prev["end_s"] = max(prev["end_s"], brk["end_s"])
-                    prev["continues_right"] = brk["continues_right"]
-                    prev["t1"] = t1
-                    prev["sheet_idx"] = sheet_idx
-                    continue
-            stitched.append({
-                "start_s": brk["start_s"],
-                "end_s": brk["end_s"],
-                "continues_right": brk["continues_right"],
-                "t1": t1,
-                "sheet_idx": sheet_idx,
-            })
-    return [(b["start_s"], b["end_s"]) for b in stitched]
-
-
-def _pass1_prompt(title: str, section: str, t0: float, t1: float, hints: list[tuple[float, float]]) -> str:
-    hint_txt = ", ".join(f"{int(s)}..{int(e)}s" for s, e in hints) if hints else "none"
-    return (
-        f"PASS 1 coarse commercial sweep for '{title}' (section: {section}). "
-        f"This contact sheet covers {int(t0)}..{int(t1)}s ({_fmt_stamp(t0)} to {_fmt_stamp(t1)}). "
-        f"Existing comskip hints in this window: {hint_txt}. "
-        "Verify any hints and report EVERY commercial break block visible in this sheet, "
-        "including breaks comskip missed. Mark continues_left=true if a break starts at the "
-        "very first tile or continues_right=true if it is still in ads at the last tile. "
-        "Reply with JSON matching the schema."
-    )
-
-
-def _pass2_prompt(title: str, section: str, c_start: float, c_end: float) -> str:
-    return (
-        f"PASS 2 fine 2-second edge snap for '{title}' (section: {section}). "
-        f"Candidate break is {int(c_start)}..{int(c_end)}s. "
-        "Top half shows START EDGE frames at 2s steps; bottom half shows END EDGE frames at 2s steps. "
-        "Confirm is_ad=true only if this is a real commercial break (not show/game content or a brief fade). "
-        "Return exact start_s and end_s from tile timestamps. Set needs_expand_left=true if ads already "
-        "fill the start edge, or needs_expand_right=true if ads continue past the end edge. "
-        "Reply with JSON matching the schema."
-    )
-
-
-def _expand_prompt(title: str, side: str, t0: float, t1: float) -> str:
-    direction = "earlier start" if side == "LEFT" else "later end"
-    return (
-        f"EXPAND {side} boundary for '{title}'. "
-        f"Sheet covers {int(t0)}..{int(t1)}s at 5s steps. Find the {direction} edge timestamp (edge_s) "
-        "where commercials meet the program, and set still_in_ad=true only if the break extends past "
-        "the outer edge of this sheet. Reply with JSON matching the schema."
-    )
-
-
-# ---------- tile method: the AI says which frames are ads ----------
+# ---------- the AI says which frames are ads; the code finds the edges ----------
 #
-# The edge method asks the model for start and end times read off a sheet,
-# and small models get that wrong at the edges of a show (2026-12-16 tests:
-# Haiku missed 69 s and 140 s of ads on one Judge Judy). Here the model only
-# says which tiles show an ad; the code finds the edges. Pass 1 at 15 or 20 s
-# a tile finds the breaks, then one call per break looks at its two edges at
-# 2 s a tile.
-METHOD = os.environ.get("COUCHELEPHANT_AI_METHOD", "tiles")
+# Asking the model for start and end times read off a sheet went wrong at the
+# edges of a show (2026-12-16 tests: Haiku missed 69 s and 140 s of ads on one
+# Judge Judy and cut many football breaks short). Here the model only says
+# which tiles show an ad. Pass 1 at 15 or 20 s a tile finds the breaks, then
+# one call per break looks at its two edges at 2 s a tile.
 EDGE_MARGIN_S = 4.0
 
 TILES_SCHEMA: dict[str, Any] = {
@@ -691,7 +520,9 @@ _WHAT_IS_AN_AD = (
     "The program itself is never an ad: its opening titles, recaps, scenes, closing credits, "
     "and any other program that comes before or after it. A tile of the program with a banner, "
     "ticker, logo, score bar or sponsor name over it is the program. In sports, replays, "
-    "graphics, studio shows and sponsored segments are the program. "
+    "graphics, studio shows and sponsored segments are the program. Ads and promos often show "
+    "players and game footage too: during a game, footage without the broadcast's own score bar, "
+    "between ad tiles, is an ad or a promo. "
 )
 # The shortest break the AI may report. Real breaks run a minute or more;
 # shorter hits in the 2026-12-16 tests were all the program with a promo
@@ -926,44 +757,13 @@ def _map_ordered(pool: concurrent.futures.ThreadPoolExecutor | None, fn, items: 
     return [f.result() for f in futures]
 
 
-def _match_recon_candidate(
-    c_start: float,
-    c_end: float,
-    ad_hits: list[dict[str, Any]],
-    win_start: float,
-    win_end: float,
-) -> tuple[float, float] | None:
-    c_dur = max(1e-6, c_end - c_start)
-    best: tuple[float, float, float] | None = None
-    for h in ad_hits:
-        if h.get("kind") != "ad":
-            continue
-        conf = float(h.get("confidence", 0.0))
-        if conf < 0.85:
-            continue
-        hs = max(win_start, float(h["start_s"]))
-        he = min(win_end, float(h["end_s"]))
-        h_dur = he - hs
-        if h_dur <= 0:
-            continue
-        if abs(hs - c_start) > 10.0 or abs(he - c_end) > 10.0:
-            continue
-        overlap = max(0.0, min(c_end, he) - max(c_start, hs))
-        if overlap < 0.80 * max(c_dur, h_dur):
-            continue
-        if best is None or conf > best[0]:
-            best = (conf, round(hs, 2), round(he, 2))
-    if best is None:
-        return None
-    return (best[1], best[2])
-
-
 def scan_recording(
     rec,
     *,
     live_window: tuple[float, float] | None = None,
 ) -> list[tuple[float, float]]:
-    """Run Pass 1 coarse sweep + Pass 2 fine 2s edge snap and return validated breaks."""
+    """Find a recording's breaks (or a live window's) with the AI: Pass 1 says
+    which frames are ads, Pass 2 looks at each break's edges at 2 s a frame."""
     is_live = live_window is not None
     provider_id, chosen_model = _provider_for(is_live)
     if not provider_id or provider_id not in aiservices.PROVIDERS:
@@ -994,8 +794,6 @@ def scan_recording(
         return []
 
     win_dur = win_end - win_start
-    step_s = PASS1_STEP_LONG if win_dur > LONG_RECORDING_S else PASS1_STEP_SHORT
-    sheet_dur = PASS1_TILES * step_s
     title = rec["show_title"] or rec["title"] or "Recording"
     section = rec["section"] or "shows"
     rec_id = rec["id"]
@@ -1011,225 +809,8 @@ def scan_recording(
         if float(r["end_s"]) > win_start and float(r["start_s"]) < win_end
     ]
 
-    if METHOD == "tiles":
-        merged = _scan_tiles(rec, provider_id, chosen_model, src, win_start, win_end,
-                             comskip_breaks, title, section)
-        total_ad = sum(e - s for s, e in merged)
-        if live_window is None and win_dur > 0 and (total_ad / win_dur) > MAX_AD_RATIO:
-            raise ValueError(
-                f"AI commercial ratio {total_ad / win_dur:.0%} exceeds {int(MAX_AD_RATIO * 100)}% sanity limit"
-            )
-        return merged
-
-    # Steps that could not be checked. One is skipped; too many fail the check.
-    steps = {"total": 0, "failed": 0, "last": ""}
-    steps_lock = threading.Lock()
-
-    def _step_failed(what: str, exc: Exception) -> None:
-        with steps_lock:
-            steps["failed"] += 1
-            steps["last"] = str(exc)
-        log.info("AI ad check, recording %s: skipped %s: %s", rec_id, what, exc)
-
-    # Build Pass 1 sheet jobs first, keeping ffmpeg reads sequential and bounded.
-    sheet_jobs: list[tuple[float, float, bytes, str]] = []
-    t0 = win_start
-    while t0 < win_end - 1.0:
-        t1 = min(win_end, t0 + sheet_dur)
-        if t0 > win_start and t1 - t0 < step_s:
-            # A tail shorter than one sample holds no frame to read, and
-            # ffmpeg fails on it (recording 11, 2026-12-16: a 4 s tail).
-            break
-        steps["total"] += 1
-        try:
-            src = _resolve_current_src(rec, src)
-            frames = _extract_frames(rec_id, src, t0, t1 - t0, step_s, nokey=True)
-        except (RuntimeError, OSError) as exc:
-            _step_failed(f"{_fmt_stamp(t0)}-{_fmt_stamp(t1)}", exc)
-            t0 = t1
-            continue
-        if not frames:
-            if not sheet_jobs:
-                _step_failed(f"{_fmt_stamp(t0)}-{_fmt_stamp(t1)}",
-                             RuntimeError(f"ffmpeg returned no frames for recording {rec_id}"))
-                t0 = t1
-                continue
-            steps["total"] -= 1
-            break
-        sheet_bytes = build_sheet(
-            frames,
-            start_s=t0,
-            step_s=step_s,
-            cols=PASS1_COLS,
-            title=f"{title} ({_fmt_stamp(t0)} - {_fmt_stamp(t1)})",
-        )
-        hints = [
-            (max(t0, s), min(t1, e))
-            for s, e in comskip_breaks
-            if e > t0 and s < t1
-        ]
-        prompt = _pass1_prompt(title, section, t0, t1, hints)
-        sheet_jobs.append((t0, t1, sheet_bytes, prompt))
-        t0 = t1
-
-    if not sheet_jobs:
-        raise RuntimeError(steps["last"] or f"ffmpeg returned no frames for recording {rec_id}")
-
-    max_workers = 1 if provider_id in aiservices.CLI_PROVIDERS else HTTP_WORKERS
-
-    def _run_pass1_job(job: tuple[float, float, bytes, str]):
-        jt0, jt1, img, pr = job
-        try:
-            resp = aiservices.analyze_vision(
-                provider_id, chosen_model, img, pr, PASS1_SCHEMA, role="fast",
-            )
-            return (jt0, jt1, _validate_pass1(resp))
-        except (aiservices.BadReplyError, ValueError) as exc:
-            # The standard detector's breaks still cover this piece.
-            _step_failed(f"{_fmt_stamp(jt0)}-{_fmt_stamp(jt1)}", exc)
-            return None
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-        pass1_results = [r for r in _map_ordered(pool, _run_pass1_job, sheet_jobs) if r is not None]
-
-    def _check_steps() -> None:
-        if steps["total"] and steps["failed"] / steps["total"] > MAX_FAILED_STEP_SHARE:
-            raise RuntimeError(
-                f"{steps['failed']} of {steps['total']} steps could not be checked; last: {steps['last']}"
-            )
-
-    _check_steps()
-    coarse = _stitch_pass1(pass1_results, step_s)
-    candidates = adskip.merge_breaks(coarse + comskip_breaks, min_gap_s=MERGE_GAP_S)
-    if not candidates:
-        return []
-
-    recon_ad_hits: list[dict[str, Any]] = []
-    if live_window is None and adrecon.enabled() and adrecon.has_signatures():
-        try:
-            cur_src = _resolve_current_src(rec, src)
-            recon_hits = adrecon.match_recording(cur_src, rec_id=rec_id)
-            recon_ad_hits = [h for h in recon_hits if h.get("kind") == "ad"]
-        except Exception:  # noqa: BLE001
-            log.debug("adrecon.match_recording failed for rec_id=%s", rec_id, exc_info=True)
-            recon_ad_hits = []
-
-    def _snap_pair(c_start: float, c_end: float) -> tuple[bool, float, float, bool, bool]:
-        s_t0 = max(win_start, c_start - PASS2_WINDOW_S)
-        s_t1 = min(win_end, c_start + PASS2_WINDOW_S)
-        e_t0 = max(win_start, c_end - PASS2_WINDOW_S)
-        e_t1 = min(win_end, c_end + PASS2_WINDOW_S)
-        cur_src = _resolve_current_src(rec, src)
-        s_frames = _extract_frames(rec_id, cur_src, s_t0, max(1.0, s_t1 - s_t0), PASS2_STEP_S, nokey=False)
-        cur_src = _resolve_current_src(rec, cur_src)
-        e_frames = _extract_frames(rec_id, cur_src, e_t0, max(1.0, e_t1 - e_t0), PASS2_STEP_S, nokey=False)
-        img = build_pair_sheet(
-            s_frames,
-            s_t0,
-            e_frames,
-            e_t0,
-            step_s=PASS2_STEP_S,
-            cols=PASS2_COLS,
-            title=f"{title} ({int(c_start)}..{int(c_end)}s)",
-        )
-        pr = _pass2_prompt(title, section, c_start, c_end)
-        resp = aiservices.analyze_vision(
-            provider_id, chosen_model, img, pr, PASS2_SCHEMA, role="fast",
-        )
-        return _validate_pass2(resp)
-
-    def _expand_side(edge_s: float, side: str) -> float:
-        cur = edge_s
-        for _ in range(MAX_EXPAND_STEPS):
-            if side == "LEFT":
-                xt0 = max(win_start, cur - EXPAND_BACK_S)
-                xt1 = min(win_end, cur + EXPAND_PAST_S)
-            else:
-                xt0 = max(win_start, cur - EXPAND_PAST_S)
-                xt1 = min(win_end, cur + EXPAND_BACK_S)
-            if xt1 <= xt0:
-                break
-            cur_src = _resolve_current_src(rec, src)
-            frames = _extract_frames(rec_id, cur_src, xt0, xt1 - xt0, EXPAND_STEP_S, nokey=False)
-            img = build_sheet(
-                frames,
-                start_s=xt0,
-                step_s=EXPAND_STEP_S,
-                cols=EXPAND_COLS,
-                title=f"{title} EXPAND {side}",
-            )
-            resp = aiservices.analyze_vision(
-                provider_id,
-                chosen_model,
-                img,
-                _expand_prompt(title, side, xt0, xt1),
-                EXPAND_SCHEMA,
-                role="fast",
-            )
-            new_edge, still_in_ad = _validate_expand(resp, side)
-            cur = max(xt0, min(xt1, new_edge))
-            if not still_in_ad:
-                break
-            if side == "LEFT" and cur <= win_start:
-                break
-            if side == "RIGHT" and cur >= win_end:
-                break
-        return cur
-
-    def _run_pass2_candidate(cand: tuple[float, float]) -> tuple[float, float] | None:
-        try:
-            return _pass2_one(cand)
-        except aiservices.AIError as exc:
-            if not isinstance(exc, aiservices.BadReplyError):
-                raise
-            err: Exception = exc
-        except (RuntimeError, OSError, ValueError) as exc:
-            err = exc
-        _step_failed(f"edges of {_fmt_stamp(cand[0])}-{_fmt_stamp(cand[1])}", err)
-        # Unchecked: keep it only where the standard detector found it too.
-        if any(s < cand[1] and e > cand[0] for s, e in comskip_breaks):
-            return (round(cand[0], 2), round(cand[1], 2))
-        return None
-
-    def _pass2_one(cand: tuple[float, float]) -> tuple[float, float] | None:
-        c_start, c_end = cand
-        matched = _match_recon_candidate(c_start, c_end, recon_ad_hits, win_start, win_end)
-        if matched is not None:
-            return matched
-        is_ad, s, e, exp_l, exp_r = _snap_pair(c_start, c_end)
-        if not is_ad:
-            return None
-        if exp_l or exp_r:
-            if exp_l:
-                s = _expand_side(s, "LEFT")
-            if exp_r:
-                e = _expand_side(e, "RIGHT")
-            is_ad, s, e, _, _ = _snap_pair(s, e)
-            if not is_ad:
-                return None
-        s = max(win_start, min(win_end, s))
-        e = max(win_start, min(win_end, e))
-        if e <= s:
-            return None
-        return (round(s, 2), round(e, 2))
-
-    steps["total"] += len(candidates)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-        verified_raw = _map_ordered(pool, _run_pass2_candidate, candidates)
-    _check_steps()
-
-    verified = [
-        pair
-        for pair in verified_raw
-        if pair is not None and MIN_BREAK_S <= (pair[1] - pair[0]) <= MAX_BREAK_S
-    ]
-    merged = adskip.merge_breaks(verified, min_gap_s=MERGE_GAP_S)
-    merged = [
-        (s, e)
-        for s, e in merged
-        if MIN_BREAK_S <= (e - s) <= MAX_BREAK_S
-    ]
-
+    merged = _scan_tiles(rec, provider_id, chosen_model, src, win_start, win_end,
+                         comskip_breaks, title, section)
     total_ad = sum(e - s for s, e in merged)
     # A whole show is never mostly ads, but a 6-minute live piece can be
     # (a news break of 4 minutes was refused this way, 2026-12-16).

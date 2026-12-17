@@ -5,13 +5,11 @@ Runs the code in /app/app (bind-mount a working tree there) in a throwaway
 container, on a COPY of the server's database, so the real server is never
 touched. Results go to /data/eval/results.jsonl.
 
-  ai_eval.py run --ids 10,11 --model haiku --passes full --label haiku-full
+  ai_eval.py run --ids 10,11 --model haiku --label haiku
   ai_eval.py follow --model haiku --label live-haiku     # follow recordings as they grow
   ai_eval.py strip --id 10 --at 3605                      # frames around a time, to look at
   ai_eval.py report --truth sonnet-full
 
---passes full   Pass 1 sweep, Pass 2 edge snap, expand (what ships)
---passes pass1  Pass 1 sweep only; candidates are not checked again
 """
 import argparse
 import glob
@@ -85,16 +83,10 @@ class Meter:
 meter = Meter()
 _real_analyze = aiservices.analyze_vision
 _real_usage = aiservices._record_usage
-PASSES = "full"
 
 
 def _analyze(provider_id, chosen_model, image_bytes, prompt, schema, **kw):
     k = meter.kind(prompt)
-    if PASSES == "pass1" and k == "pass2":
-        # Take the candidate as it stands: no second look.
-        m = re.search(r"Candidate break is (\d+)\.\.(\d+)s", prompt)
-        return {"is_ad": True, "start_s": float(m.group(1)), "end_s": float(m.group(2)),
-                "needs_expand_left": False, "needs_expand_right": False}
     with meter.lock:
         meter.calls[k] += 1
     return _real_analyze(provider_id, chosen_model, image_bytes, prompt, schema, **kw)
@@ -150,8 +142,6 @@ def emit(row: dict) -> None:
 # ---------- run: whole finished recordings ----------
 
 def cmd_run(a):
-    global PASSES
-    PASSES = a.passes
     set_model(a.model)
     for rid in [int(x) for x in a.ids.split(",")]:
         rec = db.one("SELECT * FROM recordings WHERE id = ?", (rid,))
@@ -166,7 +156,7 @@ def cmd_run(a):
             breaks = advision.scan_recording(rec)
         except Exception as exc:  # noqa: BLE001
             err = str(exc)
-        emit({"label": a.label, "model": a.model, "passes": a.passes, "method": advision.METHOD, "rev": _rev(), "id": rid,
+        emit({"label": a.label, "model": a.model, "method": "tiles", "rev": _rev(), "id": rid,
               "title": rec["show_title"] or rec["title"], "dur": round(dur or 0),
               "secs": round(time.monotonic() - began), "tokens_in": meter.tin,
               "tokens_out": meter.tout, "calls": dict(meter.calls), "skipped": meter.skipped,
@@ -297,7 +287,6 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--ids", required=True)
     r.add_argument("--model", default="auto:fast")
-    r.add_argument("--passes", choices=["full", "pass1"], default="full")
     r.add_argument("--label", required=True)
     f = sub.add_parser("follow")
     f.add_argument("--model", default="auto:fast")
