@@ -126,15 +126,21 @@
       ', until ' + fmtTime(c.ends_at) + '</span></span></button>';
   }
 
+  function seeAll(href) {
+    return '<a class="tvcard tvall" href="' + href + '"><span>See all</span></a>';
+  }
+
   function draw(d) {
     note.hidden = !d.recorder_note;
     if (d.recorder_note) note.textContent = d.recorder_note;
     elLive.innerHTML = d.live_now.length ? d.live_now.map(card).join('')
       : '<div class="empty tiny">Nothing is being recorded right now.</div>';
-    elRecent.innerHTML = d.recent.length ? d.recent.map(card).join('')
+    elRecent.innerHTML = d.recent.length ? d.recent.map(card).join('') +
+        (d.recent_more ? seeAll('/recordings?view=airtime') : '')
       : '<div class="empty tiny">Nothing recorded by CouchElephant yet. Choose ' +
         '<b>Recorded by: CouchElephant</b> when you record something in the Guide.</div>';
-    elOn.innerHTML = d.on_now.length ? d.on_now.map(channelCard).join('')
+    elOn.innerHTML = d.on_now.length ? d.on_now.map(channelCard).join('') +
+        (d.on_now_more ? seeAll('/guide') : '')
       : '<div class="empty tiny">The guide has nothing for this moment.</div>';
   }
 

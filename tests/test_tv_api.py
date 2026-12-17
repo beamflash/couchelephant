@@ -1505,3 +1505,42 @@ def test_a_recording_still_recording_has_no_size_yet(client, tuner):
         c.execute("UPDATE recordings SET state = 'recording', bytes = 99 WHERE id = ?", (a["id"],))
     recs = client.get("/api/tv/recordings").json()["recorded"]
     assert [r["bytes"] for r in recs if r["id"] == a["id"]] == [None]
+
+
+# ---------- thousands of recordings ----------
+
+def _fill_recordings(n):
+    now = int(time.time())
+    with db.tx() as c:
+        for i in range(n):
+            c.execute(
+                "INSERT INTO recordings (uid, kind, state, title, show_title, section, ptype, "
+                "channel_vcn, channel_title, begins_at, ends_at, bytes) "
+                "VALUES (?, 'recording', 'finished', ?, ?, 'shows', 'episode', '7.1', 'Seven', ?, ?, 5)",
+                (f"bulk-{i}", f"Episode {i}", f"Show {i % 300}", now - 86400 - i * 60,
+                 now - 86400 - i * 60 + 1800))
+
+
+def test_home_rows_are_capped_at_10(client, tuner):
+    _fill_recordings(25)
+    d = client.get("/api/tv/home").json()
+    assert len(d["recent"]) == 10 and d["recent_more"] is True
+    assert len(d["on_now"]) <= 10 and isinstance(d["on_now_more"], bool)
+    for k in ("live_now", "recorder", "recorder_note", "can_delete", "now"):
+        assert k in d
+    # Exactly ten is not "more".
+    with db.tx() as c:
+        c.execute("DELETE FROM recordings WHERE id NOT IN "
+                  "(SELECT id FROM recordings ORDER BY begins_at DESC LIMIT 10)")
+    d = client.get("/api/tv/home").json()
+    assert len(d["recent"]) == 10 and d["recent_more"] is False
+
+
+@pytest.mark.serial   # a timing test: it needs the machine to itself
+def test_recordings_api_with_5000_is_under_2_s(client, tuner):
+    _fill_recordings(5000)
+    t = time.perf_counter()
+    d = client.get("/api/tv/recordings").json()
+    took = time.perf_counter() - t
+    assert len(d["recorded"]) == 5000
+    assert took < 2, f"{took:.2f} s"

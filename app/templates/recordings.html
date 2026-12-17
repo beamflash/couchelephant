@@ -206,12 +206,15 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
       if (!gs.length) return say();
       gs.slice(0, limit).forEach(function (g) {
         var n = g.name, items = g.items;
+        // Searching opens every group that has a match; clearing the search
+        // puts them back as they were.
+        var isOpen = open[n] || !!query;
         if (items.length === 1) { h.push(one(items[0], true)); return; }
-        h.push('<div class="recgroup' + (open[n] ? ' open' : '') + '" data-group="' + esc(n) + '">' +
-               '<span class="chev">' + (open[n] ? '&#9662;' : '&#9656;') + '</span><b>' +
+        h.push('<div class="recgroup' + (isOpen ? ' open' : '') + '" data-group="' + esc(n) + '">' +
+               '<span class="chev">' + (isOpen ? '&#9662;' : '&#9656;') + '</span><b>' +
                esc(n || 'Untitled recording') + '</b><span class="dim tiny">' + items.length +
                ' recordings</span></div>');
-        if (open[n]) items.forEach(function (r) { h.push('<div class="recin">' + one(r, false) + '</div>'); });
+        if (isOpen) items.forEach(function (r) { h.push('<div class="recin">' + one(r, false) + '</div>'); });
       });
       more = gs.length - limit;
     }
@@ -237,7 +240,9 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
   function setQuery(text) {
     clearBtn.hidden = !text;
     query = norm(text.trim());
+    var t0 = performance.now();
     changed();
+    window.recDrawMs = performance.now() - t0;   // read by the timing test
   }
   box.addEventListener('input', function () {
     clearBtn.hidden = !box.value;
@@ -315,7 +320,7 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
   wrap.addEventListener('click', function (e) {
     if (e.target.closest('[data-more]')) { limit += PAGE; draw(); return; }
     var grp = e.target.closest('.recgroup');
-    if (grp) { open[grp.dataset.group] = !open[grp.dataset.group]; draw(); return; }
+    if (grp) { if (query) return; open[grp.dataset.group] = !open[grp.dataset.group]; draw(); return; }
     var again = e.target.closest('[data-retry]');
     if (again) {
       // Whatever happens, the button comes back and the answer is shown: a

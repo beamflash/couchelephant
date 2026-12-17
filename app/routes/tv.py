@@ -23,6 +23,7 @@ from datetime import datetime
 import anyio
 import segno
 from fastapi import APIRouter, Form, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import (
     FileResponse,
     HTMLResponse,
@@ -456,7 +457,12 @@ def public_base_url(request: Request | None) -> str:
 
 
 def _base(request: Request | None) -> str:
-    return public_base_url(request)
+    # Worked out once per request: a list of thousands asks for it per row.
+    if request is None or not hasattr(request, "state"):
+        return public_base_url(request)
+    if not hasattr(request.state, "ce_base"):
+        request.state.ce_base = public_base_url(request)
+    return request.state.ce_base
 
 
 def _art(program_guid, base=""):
@@ -497,6 +503,19 @@ def _channel_name(vcn):
 
 
 def _channel(request, vcn, title):
+    # A list repeats the same few channels thousands of times: look each up once.
+    seen = getattr(getattr(request, "state", None), "ce_channels", None)
+    if seen is None:
+        seen = {}
+        if request is not None and hasattr(request, "state"):
+            request.state.ce_channels = seen
+    key = (vcn, title)
+    if key not in seen:
+        seen[key] = _channel_uncached(request, vcn, title)
+    return dict(seen[key])
+
+
+def _channel_uncached(request, vcn, title):
     has_logo = db.one("SELECT 1 FROM channels WHERE vcn = ? AND logo_path IS NOT NULL "
                       "AND logo_path != ''", (vcn,))
     return {"number": vcn, "name": title or _channel_name(vcn),
@@ -867,6 +886,9 @@ def _mine_unless_plex_shown() -> str:
     return "" if plexrec.on() else "AND recorded_by = 'couchelephant' "
 
 
+HOME_ROW = 10   # a home row shows this many, then a "See all" card
+
+
 @router.get("/api/tv/home")
 def home(request: Request):
     now = int(time.time())
@@ -877,15 +899,17 @@ def home(request: Request):
     recent = [recording_json(request, r) for r in db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
         "AND state IN ('finished', 'moving', 'in_plex', 'failed') "
-        + _mine_unless_plex_shown() + "ORDER BY begins_at DESC LIMIT 40")
+        + _mine_unless_plex_shown() + "ORDER BY begins_at DESC LIMIT ?", (HOME_ROW + 1,))
         if plexrec.shown(r)]
     note = recorder.why_unavailable()
+    on_now = _on_now(request, now) if note is None else []
     return {"ok": True, "now": now,
             "recorder": note is None, "recorder_note": note,
             "can_delete": _may_delete(request),
             "live_now": live + _plex_now(request, now),
-            "recent": recent,
-            "on_now": _on_now(request, now) if note is None else []}
+            # Ten a row; the extra one only tells us there is more to see.
+            "recent": recent[:HOME_ROW], "recent_more": len(recent) > HOME_ROW,
+            "on_now": on_now[:HOME_ROW], "on_now_more": len(on_now) > HOME_ROW}
 
 
 @router.get("/api/tv/recordings/{rec_id}")
@@ -1871,14 +1895,19 @@ def tv_recordings(request: Request):
         + _mine_unless_plex_shown().rstrip())
         if plexrec.shown(r)]
     recorded.sort(key=lambda r: (r["group"].lower(), r["begins_at"] or 0))
-    return {"ok": True, "now": now, "can_delete": _may_delete(request),
-            "upcoming": upcoming, "recorded": recorded,
+    # FastAPI's own encoder walks every field of every row, which with
+    # thousands of recordings took most of the time. These rows are plain
+    # numbers and text already, so they go straight to JSON.
+    body = jsonable_encoder({"ok": True, "now": now, "can_delete": _may_delete(request),
+            "upcoming": upcoming, "recorded": [],
             "passes": _passes(),
             "networks": [r["network"] for r in db.query(
                 "SELECT DISTINCT network FROM channels WHERE network IS NOT NULL "
                 "AND network != '' ORDER BY network COLLATE NOCASE")],
             "recorder_available": recorder.available(),
-            "recorder_note": recorder.why_unavailable()}
+            "recorder_note": recorder.why_unavailable()})
+    body["recorded"] = recorded
+    return JSONResponse(body)
 
 
 @router.get("/api/tv/schedule")

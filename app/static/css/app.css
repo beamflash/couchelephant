@@ -1321,6 +1321,9 @@ footer .divider{height:5px;width:auto;display:block;margin:0 auto 12px}
 .tvcard{background:var(--panel);border:1px solid var(--line);border-radius:10px;
   overflow:hidden;display:flex;flex-direction:column}
 .tvcard.locked{opacity:.78}
+.tvall{align-items:center;justify-content:center;min-height:120px;color:var(--text);
+  text-decoration:none;font-weight:600;font-size:15px}
+.tvall:hover{background:var(--hover);border-color:var(--hover-bd)}
 .tvart{aspect-ratio:16/9;background:var(--panel2) center/cover no-repeat;
   display:flex;align-items:center;justify-content:center}
 .tvart.none img{max-width:46%;max-height:46%;object-fit:contain}

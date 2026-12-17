@@ -351,6 +351,11 @@ def test_search_with_no_match_says_so_and_clear_restores(page):
     _open(page, "?view=airtime")
     _search(page, "zzzz")
     assert "No recordings match" in page.locator("#reclist").inner_text()
+    # The switch still works while nothing matches.
+    page.click('#recview [data-v="program"]')
+    assert page.locator('#recview [data-v="program"]').get_attribute("class") == "on"
+    assert "No recordings match" in page.locator("#reclist").inner_text()
+    page.click('#recview [data-v="airtime"]')
     page.click("#recclear")
     assert page.locator("#recsearch").input_value() == ""
     assert len(_names(page)) == 4
@@ -504,3 +509,29 @@ def test_odd_rows_do_not_break_the_list(page):
     assert page.locator("#reclist .recin .recrow").count() == 500
     page.fill("#recsearch", "")
     assert errors == []
+
+
+def test_search_opens_matching_groups(page):
+    _four()
+    _open(page, "?view=program")
+    assert page.locator("#reclist .recin .recrow").count() == 0
+    _search(page, "the one with")
+    assert page.locator("#reclist .recgroup.open").count() == 1
+    assert page.locator("#reclist .recin .recrow > .pmeta > b").all_inner_texts() == \
+        ["The One With the Pilot", "The One With the Cake"]
+    _search(page, "cake")   # one match: shown as a plain row, as before
+    assert _names(page) == ["Friends"]
+    _search(page, "")
+    assert page.locator("#reclist .recgroup.open").count() == 0
+    assert page.locator("#reclist .recin .recrow").count() == 0
+
+
+def test_search_keystroke_under_100ms_with_5000(page):
+    _many(5000)
+    _open(page, "?view=airtime")
+    for text in ("s", "sh", "show", "show 4", "show 49"):
+        page.fill("#recsearch", text)
+        page.wait_for_timeout(350)
+        took = page.evaluate("window.recDrawMs")
+        assert took < 100, f"{text!r} took {took:.1f} ms to redraw"
+    assert _names(page)[0].startswith("Show 49")
