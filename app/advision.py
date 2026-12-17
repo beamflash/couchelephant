@@ -520,9 +520,7 @@ _WHAT_IS_AN_AD = (
     "The program itself is never an ad: its opening titles, recaps, scenes, closing credits, "
     "and any other program that comes before or after it. A tile of the program with a banner, "
     "ticker, logo, score bar or sponsor name over it is the program. In sports, replays, "
-    "graphics, studio shows and sponsored segments are the program. Ads and promos often show "
-    "players and game footage too: during a game, footage without the broadcast's own score bar, "
-    "between ad tiles, is an ad or a promo. "
+    "graphics, studio shows and sponsored segments are the program. "
 )
 # The shortest break the AI may report. Real breaks run a minute or more;
 # shorter hits in the 2026-12-16 tests were all the program with a promo

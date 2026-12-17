@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.93 - 2026-12-16
+
+### Fixed
+
+- **AI checks finish on recordings of any length.** One bad step no longer
+  throws away a whole check, so a 4-hour game or an 8-hour block finishes
+  like a 20-minute show. A spot that cannot be read is skipped, and the
+  standard detector's breaks still cover it. An AI reply that is not JSON is
+  asked again once and no longer pauses the service. A check fails only
+  when more than half of its steps fail, or when the service is signed out
+  or out of quota.
+- **A short last piece no longer fails the check.** When a recording ended
+  a few seconds into its last piece, ffmpeg found no picture there and the
+  whole check failed.
+- **A busy database no longer fails a finished check.** The AI's results are
+  saved again after a short wait. The server log names any task that holds
+  the database longer than 5 seconds.
+
 ## 1.5.92 - 2026-12-16
 
 ### Changed
