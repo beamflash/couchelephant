@@ -535,3 +535,18 @@ def test_search_keystroke_under_100ms_with_5000(page):
         took = page.evaluate("window.recDrawMs")
         assert took < 100, f"{text!r} took {took:.1f} ms to redraw"
     assert _names(page)[0].startswith("Show 49")
+
+
+def test_program_view_search_draws_a_page_even_for_a_huge_show(page):
+    """One show with 5,000 episodes, searched: only 100 rows are drawn, the
+    redraw is quick, and Show more still reaches the rest."""
+    _many(5000, show="Long Runner")
+    _open(page, "?view=program")
+    page.fill("#recsearch", "episode")
+    page.wait_for_timeout(350)
+    assert page.evaluate("window.recDrawMs") < 100
+    assert page.locator("#reclist .recin .recrow").count() == 99
+    page.click("[data-more]")
+    assert page.locator("#reclist .recin .recrow").count() == 199
+    _search(page, "")
+    assert page.locator("#reclist .recin .recrow").count() == 0

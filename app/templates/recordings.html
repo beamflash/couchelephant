@@ -204,19 +204,29 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
         if (items.length) gs.push({name: g.name, items: items});
       });
       if (!gs.length) return say();
-      gs.slice(0, limit).forEach(function (g) {
+      // While searching, every open group's rows count toward the limit, so a
+      // 500-episode show cannot draw 500 rows at once. Without a search a group
+      // somebody opened by hand draws in full, as it always did.
+      var budget = limit, hidden = 0;
+      gs.forEach(function (g) {
         var n = g.name, items = g.items;
+        if (budget <= 0) { hidden += 1 + (query && items.length > 1 ? items.length : 0); return; }
         // Searching opens every group that has a match; clearing the search
         // puts them back as they were.
         var isOpen = open[n] || !!query;
-        if (items.length === 1) { h.push(one(items[0], true)); return; }
+        if (items.length === 1) { h.push(one(items[0], true)); budget--; return; }
         h.push('<div class="recgroup' + (isOpen ? ' open' : '') + '" data-group="' + esc(n) + '">' +
                '<span class="chev">' + (isOpen ? '&#9662;' : '&#9656;') + '</span><b>' +
                esc(n || 'Untitled recording') + '</b><span class="dim tiny">' + items.length +
                ' recordings</span></div>');
-        if (isOpen) items.forEach(function (r) { h.push('<div class="recin">' + one(r, false) + '</div>'); });
+        budget--;
+        if (!isOpen) return;
+        var take = query ? Math.max(0, Math.min(items.length, budget)) : items.length;
+        items.slice(0, take).forEach(function (r) { h.push('<div class="recin">' + one(r, false) + '</div>'); });
+        if (query) budget -= take;
+        hidden += items.length - take;
       });
-      more = gs.length - limit;
+      more = hidden;
     }
     if (more > 0) {
       h.push('<div class="recmore"><button type="button" data-more="1">Show more (' + more +

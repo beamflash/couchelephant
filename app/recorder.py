@@ -22,6 +22,7 @@ import subprocess
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from urllib.parse import urlsplit
 
 import httpx
@@ -122,9 +123,10 @@ def rec_roots() -> list[str]:
     return out
 
 
-def rec_dir(uid: str) -> str:
-    """A recording's folder: where it already is, else under the current root."""
-    roots = rec_roots()
+def rec_dir(uid: str, roots: list[str] | None = None) -> str:
+    """A recording's folder: where it already is, else under the current root.
+    A list of thousands passes the roots it worked out once."""
+    roots = roots or rec_roots()
     for r in roots:
         p = os.path.join(r, uid)
         if os.path.isdir(p):
@@ -144,11 +146,38 @@ def playlist_path(uid: str) -> str:
     return os.path.join(view_dir(uid), "index.m3u8")
 
 
-def view_info(uid: str) -> dict:
-    """What the viewing copy holds right now: seconds, and whether it is closed."""
+_view_cache: "OrderedDict[str, tuple[int, int, dict]]" = OrderedDict()
+_VIEW_CACHE_MAX = 20000
+_view_lock = threading.Lock()
+
+
+def view_info(uid: str, roots: list[str] | None = None) -> dict:
+    """What the viewing copy holds right now: seconds, and whether it is closed.
+
+    A playlist is read line by line, which for thousands of recordings is the
+    slow part of a list. It is remembered against the file's own size and
+    modified time, so an unchanged one costs a single stat.
+    """
+    # One stat per folder it may live in, the first that has the playlist.
+    st = path = None
+    for root in roots or rec_roots():
+        path = os.path.join(root, uid, "view", "index.m3u8")
+        try:
+            st = os.stat(path)
+            break
+        except OSError:
+            continue
+    if st is None:
+        return {"seconds": 0.0, "complete": False, "segments": 0}
+    stamp = (st.st_mtime_ns, st.st_size)
+    with _view_lock:
+        hit = _view_cache.get(path)
+        if hit and hit[:2] == stamp:
+            _view_cache.move_to_end(path)
+            return dict(hit[2])
     seconds, complete, segments = 0.0, False, 0
     try:
-        with open(playlist_path(uid), encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             for line in f:
                 if line.startswith("#EXTINF:"):
                     try:
@@ -159,8 +188,13 @@ def view_info(uid: str) -> dict:
                 elif line.startswith("#EXT-X-ENDLIST"):
                     complete = True
     except OSError:
-        pass
-    return {"seconds": seconds, "complete": complete, "segments": segments}
+        return {"seconds": 0.0, "complete": False, "segments": 0}
+    out = {"seconds": seconds, "complete": complete, "segments": segments}
+    with _view_lock:
+        _view_cache[path] = (*stamp, out)
+        while len(_view_cache) > _VIEW_CACHE_MAX:
+            _view_cache.popitem(last=False)
+    return dict(out)
 
 
 # A stall shorter than this between two segments is jitter, not a hole.

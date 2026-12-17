@@ -4,6 +4,7 @@ The guide is a cache: it is re-fetched whole and upserted, so any row can be
 rebuilt from Plex at any time. The tables that matter are `passes` and
 `pass_actions`, because those are ours and cannot be recovered from Plex.
 """
+import contextvars
 import json
 import logging
 import os
@@ -1512,9 +1513,31 @@ def _backfill_recording_stand_ins(conn):
                      (chosen["id"], r["id"]))
 
 
+_settings_snapshot: contextvars.ContextVar["dict[str, str] | None"] = \
+    contextvars.ContextVar("settings_snapshot", default=None)
+
+
+@contextmanager
+def settings_snapshot():
+    """Read every setting once for the work inside, for a request that asks
+    the same few settings for each of thousands of rows. It only reads: do not
+    change a setting inside it."""
+    token = _settings_snapshot.set(
+        {r["key"]: r["value"] for r in connect().execute("SELECT key, value FROM settings")})
+    try:
+        yield
+    finally:
+        _settings_snapshot.reset(token)
+
+
 def get_setting(key: str, default: str | None = None) -> str | None:
-    row = connect().execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
-    return row["value"] if row else (default if default is not None else DEFAULTS.get(key))
+    snap = _settings_snapshot.get()
+    if snap is not None:
+        found, value = key in snap, snap.get(key)
+    else:
+        row = connect().execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        found, value = bool(row), row["value"] if row else None
+    return value if found else (default if default is not None else DEFAULTS.get(key))
 
 
 def all_settings() -> dict[str, str]:

@@ -611,12 +611,19 @@ def _epoch_matches(row, e: str) -> bool:
 
 
 def recording_json(request: Request, rec) -> dict:
-    view = recorder.view_info(rec["uid"])
+    # The folders are worked out once per request, not once per recording.
+    roots = None
+    if request is not None and hasattr(request, "state"):
+        if not hasattr(request.state, "ce_roots"):
+            request.state.ce_roots = recorder.rec_roots()
+        roots = request.state.ce_roots
+    view = recorder.view_info(rec["uid"], roots)
     gone = _plex_file_gone(rec, view)
     on_demand = None if gone else _on_demand_seconds(rec, view)
     if on_demand:
         # Its stream lists every segment, so all of it can be reached at once.
         view = {**view, "seconds": on_demand, "complete": True}
+    gaps = _gaps(rec)
     big, small = _names(rec["show_title"], rec["title"], rec["section"] == "sports")
     big = big or "Recording"
     state = rec["state"]
@@ -691,9 +698,9 @@ def recording_json(request: Request, rec) -> dict:
         # How long a player may stay paused on live TV before it carries on.
         "pause_limit": recorder.pause_limit() if rec["kind"] == "live" else None,
         # Holes in the recording from a tuner that stopped answering.
-        "gaps": _gaps(rec),
+        "gaps": gaps,
         "gap_note": [f"{g['seconds']} seconds missing at {_clock(g['at'])}, "
-                     "the tuner stopped answering" for g in _gaps(rec)],
+                     "the tuner stopped answering" for g in gaps],
     }
 
 
@@ -701,12 +708,17 @@ def _guide_airing(rec):
     """The recording's broadcast in today's guide, if it is still there."""
     if not rec["channel_vcn"] or not rec["begins_at"]:
         return None
-    live = pass_routes._live_airing_id(rec["airing_id"], rec["channel_vcn"], rec["begins_at"])
-    if not live:
-        return None
-    shown = db.one("SELECT 1 FROM airings a JOIN programs p ON p.guid = a.program_guid "
-                   "WHERE a.id = ? AND " + SHOWN, (live,))
-    return live if shown else None
+    # One question instead of three, because a list asks it once per row. It
+    # is pass_routes._live_airing_id (the stored id if the guide still has it,
+    # else the broadcast at that time on that channel) and then "is it shown".
+    stored = rec["airing_id"]
+    row = db.one(
+        "SELECT a.id FROM airings a JOIN programs p ON p.guid = a.program_guid "
+        "WHERE a.id = COALESCE("
+        "(SELECT id FROM airings WHERE id = ?1), "
+        "(SELECT id FROM airings WHERE channel_vcn = ?2 AND begins_at = ?3 LIMIT 1), ?1) "
+        "AND " + SHOWN, (stored, rec["channel_vcn"], rec["begins_at"]))
+    return row["id"] if row else None
 
 
 def _gaps(rec) -> list[dict]:
@@ -1889,11 +1901,12 @@ def tv_recordings(request: Request):
                         and r["status"] == "scheduled"),
         })
     upcoming.sort(key=lambda u: u["begins_at"] or 0)
-    recorded = [recording_json(request, r) for r in db.query(
-        "SELECT * FROM recordings WHERE kind = 'recording' "
-        "AND state IN ('recording', 'finished', 'moving', 'in_plex') "
-        + _mine_unless_plex_shown().rstrip())
-        if plexrec.shown(r)]
+    with db.settings_snapshot():
+        recorded = [recording_json(request, r) for r in db.query(
+            "SELECT * FROM recordings WHERE kind = 'recording' "
+            "AND state IN ('recording', 'finished', 'moving', 'in_plex') "
+            + _mine_unless_plex_shown().rstrip())
+            if plexrec.shown(r)]
     recorded.sort(key=lambda r: (r["group"].lower(), r["begins_at"] or 0))
     # FastAPI's own encoder walks every field of every row, which with
     # thousands of recordings took most of the time. These rows are plain
