@@ -629,6 +629,10 @@ def recording_json(request: Request, rec) -> dict:
         "seconds": round(view["seconds"], 1),
         "complete": view["complete"],
         "position": round(rec["position"] or 0, 1),
+        # Watched through to the end, and how much disk it takes (not known
+        # while it is still being made).
+        "watched": bool(rec["watched_through_at"]),
+        "bytes": None if state == "recording" else int(rec["bytes"] or 0),
         "playable": (recorder.live_ready(rec, view) or state in ("in_plex",)) and not gone,
         # The master playlist, which tells a player the captions are there.
         "playlist": (f"{_base(request)}/hls/{rec['uid']}/master.m3u8"

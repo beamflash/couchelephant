@@ -1484,3 +1484,24 @@ def test_with_sign_in_on_a_signed_in_ordinary_user_may_not(client, tuner):
 def test_an_unpaired_caller_cannot_use_it(client, tuner):
     assert client.post("/api/tv/device/can-delete", data={"allow": "1"}).status_code == 401
     assert client.get("/api/tv/device/can-delete").status_code == 401
+
+
+def test_recording_json_has_watched_and_bytes(client, tuner):
+    a = _record("5.1", title="Seen", show="Seen")
+    b = _record("9.1", title="Unseen", show="Unseen")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET watched_through_at = 100, bytes = 5000 WHERE id = ?",
+                  (a["id"],))
+        c.execute("UPDATE recordings SET watched_through_at = NULL, bytes = 7 WHERE id = ?",
+                  (b["id"],))
+    recs = {r["id"]: r for r in client.get("/api/tv/recordings").json()["recorded"]}
+    assert recs[a["id"]]["watched"] is True and recs[a["id"]]["bytes"] == 5000
+    assert recs[b["id"]]["watched"] is False and recs[b["id"]]["bytes"] == 7
+
+
+def test_a_recording_still_recording_has_no_size_yet(client, tuner):
+    a = _record("5.1", title="Live now", show="Live now")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'recording', bytes = 99 WHERE id = ?", (a["id"],))
+    recs = client.get("/api/tv/recordings").json()["recorded"]
+    assert [r["bytes"] for r in recs if r["id"] == a["id"]] == [None]

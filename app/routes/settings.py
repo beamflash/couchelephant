@@ -44,6 +44,7 @@ from ..guides import index as guide_index
 from ..guides import linking, plex_set_up, sd, sd_client, xmltv
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
+from . import tv as tv_routes
 from .tv import app_address, device_for
 
 router = APIRouter()
@@ -133,7 +134,7 @@ NUMBERS = {
 KEYS = ("plex_url", "plex_token", "timezone", "preferred_language", "dry_run",
         "recorder_shows_folder", "recorder_movies_folder",
         "recorder_shows_section", "recorder_movies_section",
-        "sportsdb_key", "live_start_early", "adskip_live", "adskip_final", "adskip_auto", "sports_overtime", "recorder_paused", "announce",
+        "sportsdb_key", "live_start_early", "adskip_live", "adskip_final", "adskip_auto", "sports_overtime", "recorder_paused", "announce", "storage_bar",
         "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex", "plexrec_scan_finished",
         *CHOICES, *NUMBERS)
 
@@ -169,7 +170,7 @@ def apply(values: dict) -> list[str]:
                 refused.append(key)
                 continue
         elif key in ("dry_run", "adskip_live", "adskip_final", "adskip_auto", "sports_overtime",
-                     "recorder_paused", "announce", "live_start_early",
+                     "recorder_paused", "announce", "live_start_early", "storage_bar",
                      "plexrec_list", "plexrec_copy", "plexrec_delete_in_plex",
                      "plexrec_scan_finished"):
             value = "1" if value in ("1", "true", "on") else "0"
@@ -262,6 +263,7 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str | None = 
                       adskip_live: str | None = Form(None), adskip_final: str | None = Form(None),
                       adskip_auto: str | None = Form(None),
                       sports_overtime: str | None = Form(None),
+                      storage_bar: str | None = Form(None),
                       overtime_cap_minutes: str | None = Form(None),
                       oneoff_keep: str = Form(""), oneoff_keep_days: str = Form("")):
     """CouchElephant's own recorder: the tuner, the default, the handover.
@@ -289,6 +291,7 @@ def settings_recorder(tuner_url: str = Form(""), recorder_default: str | None = 
                live_copies_max=live_copies_max,
                adskip_live=adskip_live, adskip_final=adskip_final, adskip_auto=adskip_auto,
                sports_overtime=sports_overtime,
+               storage_bar=storage_bar,
                overtime_cap_minutes=overtime_cap_minutes,
                # Not sent means unchanged: an older client, or a house with no
                # Plex (no handover fields on the page), must not reset them.
@@ -2326,6 +2329,37 @@ def storage_info():
         "problem": recorder.why_unavailable(),
         "library": lib, "library_setting": db.get_setting("library_folder") or "",
         **_space(root)})
+
+
+@router.get("/api/tv/storage")
+def tv_storage():
+    """How full the recordings disk is, for the bar the apps can show. Open to
+    anyone signed in, so it names no folder."""
+    off = {"show": False, "used_percent": 0, "free": 0, "total": 0, "low": False}
+    root = recorder.rec_root()
+    if db.get_setting("storage_bar") != "1" or not os.path.isdir(root):
+        return off
+    sp = _space(root)
+    if not sp["total"]:
+        return off
+    used = round((sp["total"] - sp["free"]) * 100 / sp["total"])
+    return {"show": True, "used_percent": used, "free": sp["free"],
+            "total": sp["total"], "low": sp["low"]}
+
+
+@router.get("/api/storage/biggest")
+def storage_biggest():
+    """The 20 largest finished recordings, biggest first."""
+    rows = db.query(
+        "SELECT * FROM recordings WHERE kind = 'recording' "
+        "AND state IN ('finished', 'moving', 'in_plex') AND COALESCE(bytes, 0) > 0 "
+        "ORDER BY bytes DESC, id LIMIT 20")
+    items = []
+    for r in rows:
+        big, small = tv_routes._names(r["show_title"], r["title"], r["section"] == "sports")
+        items.append({"id": r["id"], "title": big or "Recording", "subtitle": small,
+                      "bytes": int(r["bytes"]), "begins_at": r["begins_at"]})
+    return {"items": items}
 
 
 @router.post("/api/storage/recordings")

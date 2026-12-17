@@ -125,3 +125,93 @@ def test_a_saved_address_goes_into_the_app_address(client):
     req = SimpleNamespace(url=SimpleNamespace(hostname="localhost", scheme="http", port=8710))
     assert tv_routes.lan_url(req) == "http://10.9.8.7:9000"
     assert not client.post("/settings/app-address", data={"address": "a b"}).json()["ok"]
+
+
+# ---------- the storage bar and the biggest recordings ----------
+
+import shutil
+from collections import namedtuple
+
+from app import auth
+
+_Usage = namedtuple("usage", "total used free")
+
+
+def _disk(monkeypatch, total, free):
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: _Usage(total, total - free, free))
+
+
+def test_tv_storage_hidden_by_default(client, monkeypatch, tmp_path):
+    _root(monkeypatch, tmp_path)
+    _disk(monkeypatch, 100, 25)
+    r = client.get("/api/tv/storage")
+    assert r.status_code == 200 and r.json()["show"] is False
+
+
+def test_tv_storage_shows_percent_when_on(client, monkeypatch, tmp_path):
+    _root(monkeypatch, tmp_path)
+    client.post("/settings/recorder", data={"storage_bar": "1"})
+    _disk(monkeypatch, 100, 25)
+    j = client.get("/api/tv/storage").json()
+    assert j == {"show": True, "used_percent": 75, "free": 25, "total": 100, "low": True}
+    _disk(monkeypatch, 1000 * 1024 ** 3, 333 * 1024 ** 3)
+    j = client.get("/api/tv/storage").json()
+    assert j["used_percent"] == 67 and j["low"] is False
+
+
+def test_tv_storage_zero_total_is_hidden(client, monkeypatch, tmp_path):
+    _root(monkeypatch, tmp_path)
+    client.post("/settings/recorder", data={"storage_bar": "1"})
+    _disk(monkeypatch, 0, 0)
+    r = client.get("/api/tv/storage")
+    assert r.status_code == 200 and r.json()["show"] is False
+
+
+def test_tv_storage_missing_folder_is_hidden(client, monkeypatch, tmp_path):
+    base = _root(monkeypatch, tmp_path)
+    client.post("/settings/recorder", data={"storage_bar": "1"})
+    base.rmdir()
+    r = client.get("/api/tv/storage")
+    assert r.status_code == 200 and r.json()["show"] is False
+
+
+def test_storage_bar_save_is_partial(client):
+    client.post("/settings/recorder", data={"storage_bar": "1"})
+    assert db.get_setting("storage_bar") == "1"
+    client.post("/settings/recorder", data={"recorder_keep_days": "3"})
+    assert db.get_setting("storage_bar") == "1"
+    client.post("/settings/recorder", data={"storage_bar": "0"})
+    assert db.get_setting("storage_bar") == "0"
+
+
+def _row(uid, state, size, title="T", kind="recording"):
+    with db.tx() as c:
+        c.execute("INSERT INTO recordings (uid, kind, state, title, show_title, begins_at, bytes) "
+                  "VALUES (?, ?, ?, ?, 'Show', 1000, ?)", (uid, kind, state, title, size))
+
+
+def test_biggest_orders_by_size_and_skips_recording(client):
+    _row("a", "finished", 100, "Small")
+    _row("b", "finished", 900, "Large")
+    _row("c", "recording", 5000, "Busy")
+    items = client.get("/api/storage/biggest").json()["items"]
+    assert [i["subtitle"] for i in items] == ["Large", "Small"]
+    assert items[0]["title"] == "Show"
+    assert [i["bytes"] for i in items] == [900, 100]
+    assert set(items[0]) == {"id", "title", "subtitle", "bytes", "begins_at"}
+
+
+def test_biggest_is_at_most_twenty(client):
+    for n in range(25):
+        _row(f"r{n}", "finished", n + 1)
+    items = client.get("/api/storage/biggest").json()["items"]
+    assert len(items) == 20 and items[0]["bytes"] == 25
+
+
+def test_biggest_is_admin_only(client):
+    db.set_setting("auth_mode", "local")
+    auth.create_user("owner", "a-good-password")
+    kid = auth.create_user("kid", "a-good-password", role="user")
+    client.cookies.set(auth.SESSION_COOKIE, auth.create_session(kid))
+    assert client.get("/api/storage/biggest").status_code == 403
+    assert client.get("/api/tv/storage").status_code == 200

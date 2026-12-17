@@ -761,6 +761,8 @@ DEFAULTS = {
     "adskip_live": "1",
     "adskip_final": "1",
     "adskip_auto": "0",
+    # A bar showing how full the recordings disk is, in the apps.
+    "storage_bar": "0",
     "show_advanced_settings": "0",
     "adskip_ai_enabled": "0",
     "adskip_ai_onboarded": "0",
