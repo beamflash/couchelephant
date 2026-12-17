@@ -140,6 +140,17 @@ iPad) and whether the server is involved; it may be all of them.
   and why an AI check failed. The Settings summary line covers "is it
   working" for now.
 
+## Open questions (owner, 2026-12-16)
+
+- **Where Skip ad lands.** On the first AI-confirmed live skip (1.5.91,
+  Robin Hood: Men in Tights) it landed 3 to 5 seconds before the end of the
+  last ad. The owner may like that small lead-in; undecided. Options: leave
+  it, land exactly on the show, or a setting.
+- **Faster Skip ad on live TV.** The button came about 8 minutes after the
+  break ended (it waits for the next 6-minute AI check to see the show). A
+  short 2-minute follow-up check would cut that to about 3. Owner: it
+  "worked really well"; not asked for yet.
+
 ## Future features (owner, 2026-12-16)
 
 Not for 1.5.90. Brainstorm with the owner before building.
