@@ -1093,6 +1093,11 @@ MIGRATIONS = [
     ("recordings", "view_complete", "INTEGER"),
     ("recordings", "view_segments", "INTEGER"),
     ("recordings", "view_stamp", "TEXT"),
+    # The on-demand length (od/duration) of a recording handed to Plex.
+    ("recordings", "od_seconds", "REAL"),
+    # Whether a recording in Plex still has a file to play from (ondemand
+    # check_sources), NULL until looked at.
+    ("recordings", "source_found", "INTEGER"),
 ]
 
 
@@ -1114,6 +1119,9 @@ def _migrate(conn):
             "UPDATE playlists SET live_buffer_seconds = 10 "
             "WHERE live_buffer_seconds IS NULL"
         )
+    if ("recordings", "od_seconds") in added:
+        # Summaries kept before the on-demand length was: read them again.
+        conn.execute("UPDATE recordings SET view_segments = NULL")
     if ("recordings", "ads_ai_state") in added:
         # Pre-existing finished recordings stay skipped until the user chooses backfill.
         conn.execute(

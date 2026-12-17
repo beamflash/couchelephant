@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from app import auth, db, paths, recorder
+from app import auth, db, ondemand, paths, recorder
 from app.routes import tv as tv_routes
 from tests import fake_plex
 from tests.test_recorder import _airing, _record, _until
@@ -1546,40 +1546,64 @@ def no_loops(monkeypatch):
 
 
 @pytest.mark.serial   # a timing test: it needs the machine to itself
-def test_recordings_api_with_5000_is_under_1_s(no_loops, client, tuner):
-    """5,000 recordings, each with a real 900-segment viewing playlist on disk,
-    as a server that has recorded for years has. The startup fill keeps each
-    one's summary on its row; after that a list opens no playlists, on the
-    first call of a fresh process or any later one."""
+@pytest.mark.parametrize("kind,limit", [("finished", 1.0), ("handed_over", 0.5)])
+def test_recordings_api_with_5000_is_quick(no_loops, client, tuner, monkeypatch,
+                                           tmp_path, kind, limit):
+    """5,000 recordings as a server that has recorded for years has them.
+    finished: each with a real 900-segment viewing playlist on disk.
+    handed_over: each handed to Plex, its copy tidied away, its on-demand
+    length on disk (the common case where Plex takes the recordings).
+    The startup fill keeps each one's summary on its row; after that a list
+    opens no playlist and no length file, on the first call of a fresh
+    process or any later one. The one file a handed-over row still checks
+    is whether Plex's file is there."""
     _fill_recordings(5000)
-    body = "#EXTM3U\n" + "#EXTINF:4.000,\nseg.ts\n" * 900 + "#EXT-X-ENDLIST\n"
     roots = recorder.rec_roots()
-    for r in db.query("SELECT uid FROM recordings WHERE uid LIKE 'bulk-%'"):
-        d = os.path.join(recorder.rec_dir(r["uid"], roots), "view")
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, "index.m3u8"), "w") as f:
-            f.write(body)
+    uids = [r["uid"] for r in db.query("SELECT uid FROM recordings WHERE uid LIKE 'bulk-%'")]
+    if kind == "finished":
+        body = "#EXTM3U\n" + "#EXTINF:4.000,\nseg.ts\n" * 900 + "#EXT-X-ENDLIST\n"
+        for uid in uids:
+            d = os.path.join(recorder.rec_dir(uid, roots), "view")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "index.m3u8"), "w") as f:
+                f.write(body)
+    else:
+        in_plex = tmp_path / "episode.ts"
+        in_plex.write_bytes(b"x")
+        with db.tx() as c:
+            c.execute("UPDATE recordings SET state = 'in_plex', plex_path = ?, moved_at = 1",
+                      (str(in_plex),))
+        for uid in uids:
+            d = os.path.join(recorder.rec_dir(uid, roots), "od")
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, "duration"), "w") as f:
+                f.write("3600.0")
     recorder._view_cache.clear()
     t = time.perf_counter()
     assert recorder.fill_views(pause=0) == 5000
+    ondemand.check_all_sources()
     fill = time.perf_counter() - t
-    # A fresh process: nothing remembered but the rows themselves.
-    recorder._view_cache.clear()
+
+    def no_file(*a, **k):
+        raise AssertionError("the list read a recording's file")
+    monkeypatch.setattr(recorder, "read_view", no_file)
+    monkeypatch.setattr(recorder, "od_seconds", no_file)
+    monkeypatch.setattr(ondemand, "_source", no_file)
     t = time.perf_counter()
     d = client.get("/api/tv/recordings").json()
     cold = time.perf_counter() - t
-    assert len(d["recorded"]) == 5000 and d["recorded"][0]["seconds"] == 3600
-    assert d["recorded"][0]["complete"] is True
-    assert not recorder._view_cache, "the list read a playlist"
+    assert len(d["recorded"]) == 5000
+    assert d["recorded"][0]["seconds"] == 3600 and d["recorded"][0]["complete"] is True
+    assert d["recorded"][0]["playable"] is True
     warm = 99.0
     for _ in range(3):   # the best of three, so a busy machine's one slow call is not the verdict
         t = time.perf_counter()
         client.get("/api/tv/recordings")
         warm = min(warm, time.perf_counter() - t)
-    print(f"5000 recordings: fill {fill:.2f} s (background, once), "
+    print(f"5000 {kind}: fill {fill:.2f} s (background, once), "
           f"cold {cold:.2f} s, warm {warm:.2f} s")
-    assert cold < 1, f"cold {cold:.2f} s (warm {warm:.2f} s)"
-    assert warm < 1, f"warm {warm:.2f} s (cold {cold:.2f} s)"
+    assert cold < limit, f"cold {cold:.2f} s (warm {warm:.2f} s)"
+    assert warm < limit, f"warm {warm:.2f} s (cold {cold:.2f} s)"
 
 
 # ---------- what a viewing copy holds, kept on the row ----------
@@ -1623,16 +1647,21 @@ def test_the_list_is_the_same_from_the_row_as_from_the_file(no_loops, client, tu
                   "VALUES ('rec-now', 'recording', 'recording', 'Now', 'Now', 'shows', "
                   "'episode', '7.1', 'Seven', ?, ?, ?, 9)", (now - 300, now + 3000, now - 300))
         # Handed over to Plex: one with its copy still here, one tidied away.
-        for uid in ("plex-kept", "plex-tidied"):
+        for uid in ("plex-kept", "plex-tidied", "plex-gone"):
             c.execute("INSERT INTO recordings (uid, kind, state, recorded_by, title, "
                       "show_title, section, ptype, channel_vcn, channel_title, begins_at, "
                       "ends_at, started_at, ended_at, bytes, plex_path, moved_at) "
                       "VALUES (?, 'recording', 'in_plex', 'couchelephant', ?, ?, 'shows', "
                       "'episode', '7.1', 'Seven', ?, ?, ?, ?, 5, ?, ?)",
                       (uid, uid, uid, now - 9000, now - 7200, now - 9000, now - 7200,
-                       recorder.broadcast_path(done["uid"]), now - 7000))
+                       "/nowhere/gone.ts" if uid == "plex-gone"
+                       else recorder.broadcast_path(done["uid"]), now - 7000))
     _playlist("rec-now", 40, closed=False)
     _playlist("plex-kept", 900)
+    od = os.path.join(recorder.rec_dir("plex-tidied"), "od")
+    os.makedirs(od)
+    with open(os.path.join(od, "duration"), "w") as f:
+        f.write("1234.5")       # the length its on-demand stream lists
     with db.tx() as c:
         c.execute("UPDATE recordings SET view_seconds = NULL, view_complete = NULL, "
                   "view_segments = NULL, view_stamp = NULL")
@@ -1642,6 +1671,7 @@ def test_the_list_is_the_same_from_the_row_as_from_the_file(no_loops, client, tu
     with monkeypatch.context() as m:
         m.setattr(recorder, "stored_view", lambda rec: None)
         m.setattr(tv_routes, "_guide_airings", lambda where: {})
+        m.setattr(ondemand, "source_found", lambda rec: bool(ondemand._source(rec)))
         old = client.get("/api/tv/recordings").json()["recorded"]
     assert [r["guide_airing_id"] for r in old if r["title"] == "Done"] == ["a-5.1"]
     assert {r["title"]: r["gaps"] for r in old}["Holes"] == [{"at": 600, "seconds": 12}]
@@ -1651,6 +1681,7 @@ def test_the_list_is_the_same_from_the_row_as_from_the_file(no_loops, client, tu
     kept = {r["uid"]: r["view_segments"] for r in db.query(
         "SELECT uid, view_segments FROM recordings")}
     assert kept["plex-kept"] == 900 and kept["plex-tidied"] == 0
+    assert db.one("SELECT od_seconds FROM recordings WHERE uid = 'plex-tidied'")[0] == 1234.5
     assert kept["rec-now"] is None, "a recording still being made is not kept"
     real = recorder.read_view
 
@@ -1658,9 +1689,22 @@ def test_the_list_is_the_same_from_the_row_as_from_the_file(no_loops, client, tu
         assert uid == "rec-now", f"{uid}'s playlist was read"
         return real(uid, roots)
     monkeypatch.setattr(recorder, "read_view", only_recording)
+    ondemand.check_all_sources()
+    assert {r["uid"]: r["source_found"] for r in db.query(
+        "SELECT uid, source_found FROM recordings WHERE state = 'in_plex'")} \
+        == {"plex-kept": 1, "plex-tidied": 1, "plex-gone": 0}
+
+    def no_disk(*a):
+        raise AssertionError("a handed-over row asked the disk")
+    monkeypatch.setattr(ondemand, "_source", no_disk)
+    monkeypatch.setattr(recorder, "od_seconds", lambda uid, roots=None: no_disk())
     new = client.get("/api/tv/recordings").json()["recorded"]
     assert json.dumps(old) == json.dumps(first) == json.dumps(new)
-    assert {r["title"]: r["seconds"] for r in new}["Now"] == 160.2
+    by_title = {r["title"]: r for r in new}
+    assert by_title["Now"]["seconds"] == 160.2
+    assert by_title["plex-tidied"]["seconds"] == 1234.5 and by_title["plex-tidied"]["playable"]
+    assert by_title["plex-gone"]["playable"] is False
+    assert "not in Plex's folder" in by_title["plex-gone"]["note"]
 
 
 def test_a_rebuilt_copy_shows_its_new_length(no_loops, client, tuner):
@@ -1694,7 +1738,7 @@ def test_a_save_read_before_a_rebuild_is_not_kept(no_loops, client, tuner):
     gen = recorder.view_gen(uid)
     stale, stamp = recorder.read_view(uid)
     recorder.forget_view(uid)      # the copy changes after it was read
-    assert recorder.save_views([(rec["id"], uid, gen, stale, stamp)]) == 0
+    assert recorder.save_views([(rec["id"], uid, gen, stale, stamp, None)]) == 0
     assert _kept(rec["id"])["view_segments"] is None
 
 
@@ -1717,3 +1761,34 @@ def test_the_startup_fill_puts_right_a_copy_changed_behind_its_back(no_loops, cl
     _playlist(one["uid"], 20)
     assert recorder.fill_views(pause=0) == 1
     assert _kept(one["id"])["view_segments"] == 20
+
+
+def test_a_file_deleted_in_plex_shows_once_the_loop_looks(no_loops, client, tuner, tmp_path):
+    _fill_recordings(1)
+    f = tmp_path / "in-plex.ts"
+    f.write_bytes(b"x")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'in_plex', plex_path = ?", (str(f),))
+    ondemand.check_all_sources()
+
+    def listed():
+        return client.get("/api/tv/recordings").json()["recorded"][0]
+    assert listed()["playable"] is True
+    f.unlink()
+    assert ondemand.check_sources() == 1
+    assert listed()["playable"] is False
+
+
+def test_the_on_demand_length_is_kept_when_it_is_worked_out(no_loops, client, tuner,
+                                                             tmp_path, monkeypatch):
+    probe = tmp_path / "ffprobe"
+    probe.write_text("#!/bin/sh\necho 99.5\n")
+    probe.chmod(0o755)
+    monkeypatch.setattr(recorder, "FFPROBE", str(probe))
+    rec = _record()
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'in_plex', plex_path = ? WHERE id = ?",
+                  (recorder.broadcast_path(rec["uid"]), rec["id"]))
+    d = ondemand.duration(recorder.get(rec["id"]))     # probes the file, once
+    assert d == 99.5
+    assert db.one("SELECT od_seconds FROM recordings WHERE id = ?", (rec["id"],))[0] == d

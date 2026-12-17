@@ -458,11 +458,14 @@ def public_base_url(request: Request | None) -> str:
 
 def _base(request: Request | None) -> str:
     # Worked out once per request: a list of thousands asks for it per row.
-    if request is None or not hasattr(request, "state"):
+    state = getattr(request, "state", None)
+    if state is None:
         return public_base_url(request)
-    if not hasattr(request.state, "ce_base"):
-        request.state.ce_base = public_base_url(request)
-    return request.state.ce_base
+    try:
+        return state.ce_base
+    except AttributeError:
+        state.ce_base = public_base_url(request)
+        return state.ce_base
 
 
 def _art(program_guid, base=""):
@@ -549,18 +552,19 @@ def _plex_file_gone(rec, view) -> bool:
     is_plex_in_plex = rec["recorded_by"] == "plex" and rec["state"] == "in_plex"
     return (rec["state"] == "in_plex"
             and (is_plex_in_plex or not view["complete"])
-            and not ondemand._source(rec))
+            and not ondemand.source_found(rec))
 
 
-def _on_demand_seconds(rec, view, roots=None) -> float | None:
+def _on_demand_seconds(rec, view, od) -> float | None:
     """How long a recording in Plex with no whole viewing copy plays for, when
     its stream is made on demand (ondemand.py): the length the stream lists
     when that is known, else the length it was recorded for. Nothing is probed
-    here, a list of recordings must stay quick."""
+    here, a list of recordings must stay quick. `od` is the length the
+    stream lists (recorder.od_seconds), or None."""
     is_plex_in_plex = rec["recorded_by"] == "plex" and rec["state"] == "in_plex"
     if rec["state"] != "in_plex" or (view["complete"] and not is_plex_in_plex):
         return None
-    d = ondemand.cached_duration(rec["uid"], roots)
+    d = od
     if d is None and rec["plex_map"]:
         try:
             segs = json.loads(rec["plex_map"]).get("segments") or []
@@ -613,21 +617,27 @@ def _epoch_matches(row, e: str) -> bool:
 def recording_json(request: Request, rec) -> dict:
     # The folders are worked out once per request, not once per recording.
     roots = None
-    if request is not None and hasattr(request, "state"):
-        if not hasattr(request.state, "ce_roots"):
-            request.state.ce_roots = recorder.rec_roots()
-        roots = request.state.ce_roots
+    req_state = getattr(request, "state", None)
+    if req_state is not None:
+        try:
+            roots = req_state.ce_roots
+        except AttributeError:
+            roots = req_state.ce_roots = recorder.rec_roots()
     # A settled recording's copy does not change, and what it holds is kept
     # on the row. Only one still being made (or never summed up) is read.
     view = recorder.stored_view(rec)
-    if view is None:
-        gen = recorder.view_gen(rec["uid"])
-        view, stamp = recorder.read_view(rec["uid"], roots)
-        unsaved = getattr(getattr(request, "state", None), "ce_unsaved", None)
-        if unsaved is not None and rec["state"] in recorder.SETTLED_STATES:
-            unsaved.append((rec["id"], rec["uid"], gen, view, stamp))
+    if view is not None:
+        od = rec["od_seconds"]
+    elif rec["state"] in recorder.SETTLED_STATES:
+        gen, view, stamp, od = recorder.read_summary(rec["uid"], roots)
+        unsaved = getattr(req_state, "ce_unsaved", None)
+        if unsaved is not None:
+            unsaved.append((rec["id"], rec["uid"], gen, view, stamp, od))
+    else:
+        # Still being made: only the playlist matters (no on-demand stream).
+        view, od = recorder.view_info(rec["uid"], roots), None
     gone = _plex_file_gone(rec, view)
-    on_demand = None if gone else _on_demand_seconds(rec, view, roots)
+    on_demand = None if gone else _on_demand_seconds(rec, view, od)
     if on_demand:
         # Its stream lists every segment, so all of it can be reached at once.
         view = {**view, "seconds": on_demand, "complete": True}
@@ -670,7 +680,7 @@ def recording_json(request: Request, rec) -> dict:
         "playable": (recorder.live_ready(rec, view) or state in ("in_plex",)) and not gone,
         # The master playlist, which tells a player the captions are there.
         "playlist": (f"{_base(request)}/hls/{rec['uid']}/master.m3u8"
-                     + (f"?e={_epoch_str(rec)}" if _epoch_str(rec) else "")),
+                     + (f"?e={epoch}" if (epoch := _epoch_str(rec)) else "")),
         "cut_playlist": (f"{_base(request)}/hls/{rec['plex_cut_uid']}/master.m3u8?start=0"
                          if rec["plex_switch_state"] == "held" and rec["plex_cut_uid"] else None),
         "epoch": rec["source_epoch"] or 0,
@@ -749,6 +759,8 @@ def _guide_airings(where: str) -> dict:
 
 
 def _gaps(rec) -> list[dict]:
+    if not rec["gaps"] or rec["gaps"] == "[]":
+        return []
     try:
         return json.loads(rec["gaps"] or "[]")
     except ValueError:
@@ -1893,6 +1905,20 @@ async def tv_record_cancel(airing_id: str = Form(...)):
 
 # ---------- everything recorded, and everything set to record ----------
 
+# What recording_json reads, and no more: the row has some 90 columns, and
+# fetching them all for thousands of rows was a fifth of the list's time.
+# A new field in recording_json that reads another column adds it here (the
+# list's tests fail with "No item with that key" until it does).
+LIST_COLUMNS = ", ".join("r." + c for c in (
+    "id", "uid", "kind", "state", "recorded_by", "title", "show_title", "section", "ptype",
+    "season", "episode", "program_guid", "airing_id", "channel_vcn", "channel_title",
+    "begins_at", "ends_at", "started_at", "ended_at", "created_at", "position",
+    "watched_through_at", "bytes", "error", "tried_at", "gaps", "live_height", "tuner_box",
+    "source_epoch", "plex_gone", "plex_path", "plex_map", "plex_copy_state",
+    "plex_switch_state", "plex_cut_uid", "library_path", "ot_state", "ot_note",
+    "view_seconds", "view_complete", "view_segments", "od_seconds", "source_found"))
+
+
 @router.get("/api/tv/recordings")
 def tv_recordings(request: Request):
     """Two lists: what is set to record, and what has been recorded."""
@@ -1935,10 +1961,10 @@ def tv_recordings(request: Request):
     request.state.ce_guide = _guide_airings(where.rstrip())
     with db.settings_snapshot():
         recorded = [recording_json(request, r) for r in db.query(
-            "SELECT r.* FROM recordings r WHERE " + where.rstrip())
+            "SELECT " + LIST_COLUMNS + " FROM recordings r WHERE " + where.rstrip())
             if plexrec.shown(r)]
     if request.state.ce_unsaved:
-        recorder.save_views(request.state.ce_unsaved, wait=False)
+        recorder.save_views(request.state.ce_unsaved)
     recorded.sort(key=lambda r: (r["group"].lower(), r["begins_at"] or 0))
     # FastAPI's own encoder walks every field of every row, which with
     # thousands of recordings took most of the time. These rows are plain

@@ -567,9 +567,7 @@ def tidy(now: int | None = None) -> None:
                     or ondemand.running(rec["uid"])):
                 continue
             if rec["plex_path"] and os.path.exists(rec["plex_path"]):
-                shutil.rmtree(recorder.view_dir(rec["uid"]), ignore_errors=True)
-                shutil.rmtree(ondemand.od_dir(rec["uid"]), ignore_errors=True)
-                recorder.view_changed(rec["uid"])
+                _remove_copy(rec["uid"])
             elif _library_present(rec):
                 # Deleted in Plex. The library is there and the file is not in
                 # it, so there is nothing left to list or to play.
@@ -587,9 +585,20 @@ def tidy(now: int | None = None) -> None:
                     or ondemand.running(rec["uid"])
                     or not os.path.exists(rec["library_path"])):
                 continue
-            shutil.rmtree(recorder.view_dir(rec["uid"]), ignore_errors=True)
-            shutil.rmtree(ondemand.od_dir(rec["uid"]), ignore_errors=True)
-            recorder.view_changed(rec["uid"])
+            _remove_copy(rec["uid"])
+    # Whether each recording in Plex still has its file, a slice per pass.
+    ondemand.check_sources()
+
+
+def _remove_copy(uid: str) -> None:
+    """The viewing copy and on-demand segments go. This runs every pass for
+    every recording past its keep, so only a real removal is told."""
+    dirs = (recorder.view_dir(uid), ondemand.od_dir(uid))
+    if not any(os.path.isdir(d) for d in dirs):
+        return
+    for d in dirs:
+        shutil.rmtree(d, ignore_errors=True)
+    recorder.view_changed(uid)
 
 
 def _library_present(rec) -> bool:

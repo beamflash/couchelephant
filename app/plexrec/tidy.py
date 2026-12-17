@@ -57,13 +57,15 @@ def _remove_copy_files(uid: str) -> None:
         os.remove(recorder.broadcast_path(uid))
     except OSError:
         pass
+    had = any(os.path.isdir(p) for p in (recorder.view_dir(uid), ondemand.od_dir(uid)))
     for path in (
         recorder.view_dir(uid),
         os.path.join(recorder.rec_dir(uid), "ads"),
         ondemand.od_dir(uid),
     ):
         shutil.rmtree(path, ignore_errors=True)
-    recorder.view_changed(uid)
+    if had:
+        recorder.view_changed(uid)
 
 
 def _forget_cut(cut_uid: str | None) -> None:

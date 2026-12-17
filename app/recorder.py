@@ -209,7 +209,8 @@ def read_view(uid: str, roots: list[str] | None = None) -> tuple[dict, str]:
 # A list of thousands must not open thousands of playlists. Once nothing of
 # ours is writing a recording's viewing copy, it does not change, so what
 # view_info says about it is kept on the row (view_seconds, view_complete,
-# view_segments, and view_stamp to check it against the file later).
+# view_segments, and view_stamp to check it against the file later), with
+# the on-demand length (od_seconds) a recording handed to Plex plays for.
 #
 # Whatever rebuilds or removes a viewing copy calls view_changed (or
 # forget_view while a converter is writing it). A summary read before such a
@@ -219,60 +220,83 @@ def read_view(uid: str, roots: list[str] | None = None) -> tuple[dict, str]:
 # States where nothing of ours writes the viewing copy (unless a job is busy).
 SETTLED_STATES = ("finished", "moving", "in_plex")
 _view_gen: dict[str, int] = {}
+# Its own lock, held only for a quick write: tick holds _lock through slow
+# work (a capture's drain, a tuner's answer), and a list must not wait on it.
+_summary_lock = threading.Lock()
 
 
 def view_gen(uid: str) -> int:
-    # No lock: a list asks per row, and tick holds _lock through slow work.
     return _view_gen.get(uid, 0)
+
+
+def od_seconds(uid: str, roots: list[str] | None = None) -> float | None:
+    """The on-demand length ondemand.duration wrote, or None."""
+    try:
+        with open(os.path.join(rec_dir(uid, roots), "od", "duration")) as f:
+            return float(f.read())
+    except (OSError, ValueError):
+        return None
 
 
 def stored_view(rec) -> dict | None:
     """The kept summary of a settled recording's viewing copy, or None when
     it must be read from the file (none kept, still recording, or busy)."""
-    keys = rec.keys()
-    if ("view_segments" not in keys or rec["view_segments"] is None
-            or rec["state"] not in SETTLED_STATES or rec["id"] in _jobs):
+    try:
+        segments = rec["view_segments"]
+    except (IndexError, KeyError):      # a row read without the column
+        return None
+    if segments is None or rec["state"] not in SETTLED_STATES or rec["id"] in _jobs:
         return None
     return {"seconds": float(rec["view_seconds"] or 0.0),
-            "complete": bool(rec["view_complete"]),
-            "segments": int(rec["view_segments"])}
+            "complete": bool(rec["view_complete"]), "segments": segments}
 
 
 def forget_view(uid: str) -> None:
     """The viewing copy is about to change: drop its kept summary, and refuse
     any save of one read before now."""
-    with _lock:
+    with _summary_lock:
         _view_gen[uid] = _view_gen.get(uid, 0) + 1
         with db.tx() as c:
             c.execute("UPDATE recordings SET view_seconds = NULL, view_complete = NULL, "
-                      "view_segments = NULL, view_stamp = NULL WHERE uid = ?", (uid,))
+                      "view_segments = NULL, view_stamp = NULL, od_seconds = NULL "
+                      "WHERE uid = ?", (uid,))
 
 
-def save_views(items, wait: bool = True) -> int:
-    """Keep summaries read earlier. `items` is (rec_id, uid, gen, info, stamp)
-    with gen from view_gen() taken before the read. One that changed since,
-    or whose recording is busy or not settled, is skipped. Returns how many
-    were kept. A request passes wait=False: when tick has the lock it skips
-    the save, and the next list makes it."""
+def od_seconds_changed(uid: str, seconds: float) -> None:
+    """ondemand.duration just wrote the on-demand length: keep it too."""
+    with _summary_lock:
+        _view_gen[uid] = _view_gen.get(uid, 0) + 1
+        with db.tx() as c:
+            c.execute("UPDATE recordings SET od_seconds = ? WHERE uid = ?", (seconds, uid))
+
+
+def read_summary(uid: str, roots: list[str] | None = None) -> tuple:
+    """(gen, view_info, stamp, od_seconds), read now, for save_views."""
+    gen = view_gen(uid)
+    info, stamp = read_view(uid, roots)
+    return gen, info, stamp, od_seconds(uid, roots)
+
+
+def save_views(items) -> int:
+    """Keep summaries read earlier. `items` is (rec_id, uid, gen, info, stamp,
+    od_seconds) with gen from view_gen() taken before the read. One that
+    changed since, or whose recording is busy or not settled, is skipped.
+    Returns how many were kept."""
     kept = 0
-    if not _lock.acquire(blocking=wait):
-        return 0
-    try:
+    with _summary_lock:
         rows = []
-        for rec_id, uid, gen, info, stamp in items:
+        for rec_id, uid, gen, info, stamp, od in items:
             if _view_gen.get(uid, 0) != gen or rec_id in _jobs:
                 continue
             rows.append((info["seconds"], 1 if info["complete"] else 0,
-                         int(info["segments"]), stamp, rec_id))
+                         int(info["segments"]), stamp, od, rec_id))
         if rows:
             with db.tx() as c:
                 for r in rows:
                     kept += c.execute(
                         "UPDATE recordings SET view_seconds = ?, view_complete = ?, "
-                        "view_segments = ?, view_stamp = ? WHERE id = ? AND state IN "
-                        "('finished', 'moving', 'in_plex')", r).rowcount
-    finally:
-        _lock.release()
+                        "view_segments = ?, view_stamp = ?, od_seconds = ? WHERE id = ? "
+                        "AND state IN ('finished', 'moving', 'in_plex')", r).rowcount
     return kept
 
 
@@ -281,9 +305,7 @@ def view_changed(uid: str) -> None:
     forget_view(uid)
     row = db.one("SELECT id FROM recordings WHERE uid = ?", (uid,))
     if row:
-        gen = view_gen(uid)
-        info, stamp = read_view(uid)
-        save_views([(row["id"], uid, gen, info, stamp)])
+        save_views([(row["id"], uid, *read_summary(uid))])
 
 
 def fill_views(batch: int = 200, pause: float = 0.02) -> int:
@@ -305,11 +327,9 @@ def fill_views(batch: int = 200, pause: float = 0.02) -> int:
         for r in rows:
             if not r["uid"]:
                 continue
-            gen = view_gen(r["uid"])
             if r["view_segments"] is not None and r["view_stamp"] == _view_stamp(r["uid"], roots):
                 continue
-            info, stamp = read_view(r["uid"], roots)
-            items.append((r["id"], r["uid"], gen, info, stamp))
+            items.append((r["id"], r["uid"], *read_summary(r["uid"], roots)))
         if items:
             done += save_views(items)
         if pause:
@@ -341,6 +361,8 @@ def start_view_fill() -> None:
             n = fill_views()
             if n:
                 log.info("kept the viewing copy summary of %d recordings", n)
+            from . import ondemand
+            ondemand.check_all_sources()
         except Exception:
             log.exception("could not keep the viewing copy summaries")
 

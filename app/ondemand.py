@@ -95,6 +95,47 @@ def _source(rec) -> str | None:
     return p if os.path.exists(p) else None
 
 
+# Where the next check_sources slice starts.
+_checked_after = 0
+SOURCE_BATCH = 250
+
+
+def check_sources(batch: int = SOURCE_BATCH) -> int:
+    """Keep on each recording in Plex whether its file is there to play from
+    (source_found), so a list of thousands asks no disk. A slice of rows per
+    call, round and round, from the recorder's loop. Returns rows looked at."""
+    global _checked_after
+    rows = db.query("SELECT * FROM recordings WHERE state = 'in_plex' AND id > ? "
+                    "ORDER BY id LIMIT ?", (_checked_after, batch))
+    _checked_after = rows[-1]["id"] if len(rows) == batch else 0
+    changed = []
+    for r in rows:
+        found = 1 if _source(r) else 0
+        if r["source_found"] != found:
+            changed.append((found, r["id"]))
+    if changed:
+        with db.tx() as c:
+            c.executemany("UPDATE recordings SET source_found = ? WHERE id = ?", changed)
+    return len(rows)
+
+
+def check_all_sources() -> None:
+    """check_sources over every row once, for startup."""
+    global _checked_after
+    _checked_after = 0
+    while check_sources() == SOURCE_BATCH:
+        pass
+
+
+def source_found(rec) -> bool:
+    """_source, from the row when the loop has looked."""
+    try:
+        kept = rec["source_found"]
+    except (IndexError, KeyError):
+        kept = None
+    return bool(_source(rec)) if kept is None else bool(kept)
+
+
 def use(uid: str):
     """The recording row when its stream is made on demand: in Plex, nothing of
     ours converting it, no whole viewing copy, and a file to read from.
@@ -122,13 +163,8 @@ def use(uid: str):
     return rec
 
 
-def cached_duration(uid: str, roots: list[str] | None = None) -> float | None:
-    # A list of thousands passes the folders it worked out once.
-    try:
-        with open(os.path.join(recorder.rec_dir(uid, roots), "od", "duration")) as f:
-            return float(f.read())
-    except (OSError, ValueError):
-        return None
+def cached_duration(uid: str) -> float | None:
+    return recorder.od_seconds(uid)
 
 
 def duration(rec) -> float | None:
@@ -146,6 +182,8 @@ def duration(rec) -> float | None:
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         return None
     _write(rec["uid"], "duration", str(d))
+    # Kept on the row too, so a list never opens this file.
+    recorder.od_seconds_changed(rec["uid"], float(str(d)))
     return d
 
 
