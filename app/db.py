@@ -1087,6 +1087,12 @@ MIGRATIONS = [
     ("ai_providers", "cli_version", "TEXT NOT NULL DEFAULT ''"),
     ("ai_providers", "extra_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("ad_recon_feedback", "learned", "INTEGER NOT NULL DEFAULT 0"),
+    # What a settled recording's viewing copy holds (recorder.view_info), kept
+    # so a list of thousands opens no playlists. NULL until it is read.
+    ("recordings", "view_seconds", "REAL"),
+    ("recordings", "view_complete", "INTEGER"),
+    ("recordings", "view_segments", "INTEGER"),
+    ("recordings", "view_stamp", "TEXT"),
 ]
 
 

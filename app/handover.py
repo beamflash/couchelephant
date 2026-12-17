@@ -569,6 +569,7 @@ def tidy(now: int | None = None) -> None:
             if rec["plex_path"] and os.path.exists(rec["plex_path"]):
                 shutil.rmtree(recorder.view_dir(rec["uid"]), ignore_errors=True)
                 shutil.rmtree(ondemand.od_dir(rec["uid"]), ignore_errors=True)
+                recorder.view_changed(rec["uid"])
             elif _library_present(rec):
                 # Deleted in Plex. The library is there and the file is not in
                 # it, so there is nothing left to list or to play.
@@ -588,6 +589,7 @@ def tidy(now: int | None = None) -> None:
                 continue
             shutil.rmtree(recorder.view_dir(rec["uid"]), ignore_errors=True)
             shutil.rmtree(ondemand.od_dir(rec["uid"]), ignore_errors=True)
+            recorder.view_changed(rec["uid"])
 
 
 def _library_present(rec) -> bool:

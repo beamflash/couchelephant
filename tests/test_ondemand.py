@@ -25,6 +25,7 @@ def od(tuner, tmp_path, monkeypatch):
                   (str(src), rec["id"]))
     import shutil
     shutil.rmtree(recorder.view_dir(rec["uid"]), ignore_errors=True)
+    recorder.view_changed(rec["uid"])   # as the tidy that removes it does
     wrapper = tmp_path / "ffmpeg"
     wrapper.write_text(f"#!/bin/sh\nexec {sys.executable} {FAKE} \"$@\"\n")
     wrapper.chmod(0o755)

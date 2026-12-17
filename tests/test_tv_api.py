@@ -1,6 +1,7 @@
 """The choice of recorder in the web app's own API, and what a television
 client reads: the lists, the video, and how it is let in."""
 import hmac
+import json
 import os
 import time
 
@@ -1536,11 +1537,20 @@ def test_home_rows_are_capped_at_10(client, tuner):
     assert len(d["recent"]) == 10 and d["recent_more"] is False
 
 
+@pytest.fixture
+def no_loops(monkeypatch):
+    """The app without its background loops. Their first pass over 5,000
+    recordings that were never handed to Plex (a house that has none of those)
+    would run beside the list and time it too."""
+    monkeypatch.setenv("COUCHELEPHANT_NO_SYNC_LOOP", "1")
+
+
 @pytest.mark.serial   # a timing test: it needs the machine to itself
-def test_recordings_api_with_5000_is_under_2_s(client, tuner):
+def test_recordings_api_with_5000_is_under_1_s(no_loops, client, tuner):
     """5,000 recordings, each with a real 900-segment viewing playlist on disk,
-    as a server that has recorded for years has. The first call reads every
-    playlist; later calls only check that each one is unchanged."""
+    as a server that has recorded for years has. The startup fill keeps each
+    one's summary on its row; after that a list opens no playlists, on the
+    first call of a fresh process or any later one."""
     _fill_recordings(5000)
     body = "#EXTM3U\n" + "#EXTINF:4.000,\nseg.ts\n" * 900 + "#EXT-X-ENDLIST\n"
     roots = recorder.rec_roots()
@@ -1551,13 +1561,159 @@ def test_recordings_api_with_5000_is_under_2_s(client, tuner):
             f.write(body)
     recorder._view_cache.clear()
     t = time.perf_counter()
+    assert recorder.fill_views(pause=0) == 5000
+    fill = time.perf_counter() - t
+    # A fresh process: nothing remembered but the rows themselves.
+    recorder._view_cache.clear()
+    t = time.perf_counter()
     d = client.get("/api/tv/recordings").json()
     cold = time.perf_counter() - t
     assert len(d["recorded"]) == 5000 and d["recorded"][0]["seconds"] == 3600
+    assert d["recorded"][0]["complete"] is True
+    assert not recorder._view_cache, "the list read a playlist"
     warm = 99.0
     for _ in range(3):   # the best of three, so a busy machine's one slow call is not the verdict
         t = time.perf_counter()
         client.get("/api/tv/recordings")
         warm = min(warm, time.perf_counter() - t)
-    print(f"5000 recordings: cold {cold:.2f} s, warm {warm:.2f} s")
-    assert warm < 2, f"warm {warm:.2f} s (cold {cold:.2f} s)"
+    print(f"5000 recordings: fill {fill:.2f} s (background, once), "
+          f"cold {cold:.2f} s, warm {warm:.2f} s")
+    assert cold < 1, f"cold {cold:.2f} s (warm {warm:.2f} s)"
+    assert warm < 1, f"warm {warm:.2f} s (cold {cold:.2f} s)"
+
+
+# ---------- what a viewing copy holds, kept on the row ----------
+
+def _playlist(uid, segments, closed=True):
+    d = os.path.join(recorder.rec_dir(uid), "view")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "index.m3u8"), "w") as f:
+        f.write("#EXTM3U\n" + "#EXTINF:4.004,\nseg.ts\n" * segments
+                + ("#EXT-X-ENDLIST\n" if closed else ""))
+
+
+def _kept(rec_id):
+    return db.one("SELECT view_seconds, view_complete, view_segments, view_stamp "
+                  "FROM recordings WHERE id = ?", (rec_id,))
+
+
+def test_a_finished_recording_keeps_what_its_copy_holds(no_loops, client, tuner):
+    rec = _record()
+    view = recorder.view_info(rec["uid"])
+    kept = _kept(rec["id"])
+    assert view["complete"] and view["segments"] > 0
+    assert (kept["view_seconds"], bool(kept["view_complete"]), kept["view_segments"]) \
+        == (view["seconds"], True, view["segments"])
+
+
+def test_the_list_is_the_same_from_the_row_as_from_the_file(no_loops, client, tuner,
+                                                              monkeypatch):
+    """Every kind of row the list shows, built the old way (each playlist read,
+    each guide broadcast asked for alone) and the new way (kept on the row,
+    asked once), gives the very same JSON."""
+    done = _record("5.1", title="Done", show="Done")          # finished, in the guide
+    holes = _record("9.1", title="Holes", show="Holes")      # finished, with gaps
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET gaps = ? WHERE id = ?",
+                  ('[{"at": 600, "seconds": 12}]', holes["id"]))
+        now = int(time.time())
+        # Still recording: its playlist is open and growing.
+        c.execute("INSERT INTO recordings (uid, kind, state, title, show_title, section, "
+                  "ptype, channel_vcn, channel_title, begins_at, ends_at, started_at, bytes) "
+                  "VALUES ('rec-now', 'recording', 'recording', 'Now', 'Now', 'shows', "
+                  "'episode', '7.1', 'Seven', ?, ?, ?, 9)", (now - 300, now + 3000, now - 300))
+        # Handed over to Plex: one with its copy still here, one tidied away.
+        for uid in ("plex-kept", "plex-tidied"):
+            c.execute("INSERT INTO recordings (uid, kind, state, recorded_by, title, "
+                      "show_title, section, ptype, channel_vcn, channel_title, begins_at, "
+                      "ends_at, started_at, ended_at, bytes, plex_path, moved_at) "
+                      "VALUES (?, 'recording', 'in_plex', 'couchelephant', ?, ?, 'shows', "
+                      "'episode', '7.1', 'Seven', ?, ?, ?, ?, 5, ?, ?)",
+                      (uid, uid, uid, now - 9000, now - 7200, now - 9000, now - 7200,
+                       recorder.broadcast_path(done["uid"]), now - 7000))
+    _playlist("rec-now", 40, closed=False)
+    _playlist("plex-kept", 900)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET view_seconds = NULL, view_complete = NULL, "
+                  "view_segments = NULL, view_stamp = NULL")
+    recorder._view_cache.clear()
+
+    # The old way.
+    with monkeypatch.context() as m:
+        m.setattr(recorder, "stored_view", lambda rec: None)
+        m.setattr(tv_routes, "_guide_airings", lambda where: {})
+        old = client.get("/api/tv/recordings").json()["recorded"]
+    assert [r["guide_airing_id"] for r in old if r["title"] == "Done"] == ["a-5.1"]
+    assert {r["title"]: r["gaps"] for r in old}["Holes"] == [{"at": 600, "seconds": 12}]
+
+    # Read once from the files, so kept now; then the files are not read again.
+    first = client.get("/api/tv/recordings").json()["recorded"]
+    kept = {r["uid"]: r["view_segments"] for r in db.query(
+        "SELECT uid, view_segments FROM recordings")}
+    assert kept["plex-kept"] == 900 and kept["plex-tidied"] == 0
+    assert kept["rec-now"] is None, "a recording still being made is not kept"
+    real = recorder.read_view
+
+    def only_recording(uid, roots=None):
+        assert uid == "rec-now", f"{uid}'s playlist was read"
+        return real(uid, roots)
+    monkeypatch.setattr(recorder, "read_view", only_recording)
+    new = client.get("/api/tv/recordings").json()["recorded"]
+    assert json.dumps(old) == json.dumps(first) == json.dumps(new)
+    assert {r["title"]: r["seconds"] for r in new}["Now"] == 160.2
+
+
+def test_a_rebuilt_copy_shows_its_new_length(no_loops, client, tuner):
+    rec = _record()
+    uid = rec["uid"]
+
+    def listed():
+        return [r for r in client.get("/api/tv/recordings").json()["recorded"]
+                if r["id"] == rec["id"]][0]
+    before = listed()
+    assert before["seconds"] == round(recorder.view_info(uid)["seconds"], 1) > 0
+    # The copy is made over from a shorter broadcast (an ad cut, a new conversion).
+    _playlist(uid, 3)
+    with recorder._lock:
+        job = recorder.Job(recorder.get(rec["id"]))
+        recorder._jobs[rec["id"]] = job
+    recorder.forget_view(uid)
+    assert _kept(rec["id"])["view_segments"] is None
+    assert listed()["seconds"] == 12.0, "while it is made, the file is read"
+    _playlist(uid, 5)
+    with recorder._lock:
+        recorder._jobs.pop(rec["id"])
+    recorder.view_changed(uid)
+    assert _kept(rec["id"])["view_segments"] == 5
+    assert listed()["seconds"] == 20.0
+
+
+def test_a_save_read_before_a_rebuild_is_not_kept(no_loops, client, tuner):
+    rec = _record()
+    uid = rec["uid"]
+    gen = recorder.view_gen(uid)
+    stale, stamp = recorder.read_view(uid)
+    recorder.forget_view(uid)      # the copy changes after it was read
+    assert recorder.save_views([(rec["id"], uid, gen, stale, stamp)]) == 0
+    assert _kept(rec["id"])["view_segments"] is None
+
+
+def test_a_removed_copy_is_kept_as_empty(no_loops, client, tuner):
+    import shutil
+    rec = _record()
+    shutil.rmtree(recorder.view_dir(rec["uid"]))
+    recorder.view_changed(rec["uid"])
+    kept = _kept(rec["id"])
+    assert (kept["view_segments"], kept["view_complete"], kept["view_stamp"]) == (0, 0, "")
+
+
+def test_the_startup_fill_puts_right_a_copy_changed_behind_its_back(no_loops, client, tuner):
+    _fill_recordings(3)
+    for r in db.query("SELECT uid FROM recordings"):
+        _playlist(r["uid"], 10)
+    assert recorder.fill_views(pause=0) == 3
+    assert recorder.fill_views(pause=0) == 0, "an unchanged copy is not read again"
+    one = db.one("SELECT id, uid FROM recordings ORDER BY id LIMIT 1")
+    _playlist(one["uid"], 20)
+    assert recorder.fill_views(pause=0) == 1
+    assert _kept(one["id"])["view_segments"] == 20

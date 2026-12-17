@@ -87,10 +87,12 @@ def _source(rec) -> str | None:
     if rec["recorded_by"] == "plex" and rec["state"] == "in_plex":
         p = rec["plex_path"]
         return p if p and os.path.exists(p) else None
-    for p in (rec["plex_path"], rec["library_path"], recorder.broadcast_path(rec["uid"])):
+    for p in (rec["plex_path"], rec["library_path"]):
         if p and os.path.exists(p):
             return p
-    return None
+    # Only worked out when needed: a list asks this for thousands of rows.
+    p = recorder.broadcast_path(rec["uid"])
+    return p if os.path.exists(p) else None
 
 
 def use(uid: str):
@@ -120,9 +122,10 @@ def use(uid: str):
     return rec
 
 
-def cached_duration(uid: str) -> float | None:
+def cached_duration(uid: str, roots: list[str] | None = None) -> float | None:
+    # A list of thousands passes the folders it worked out once.
     try:
-        with open(os.path.join(od_dir(uid), "duration")) as f:
+        with open(os.path.join(recorder.rec_dir(uid, roots), "od", "duration")) as f:
             return float(f.read())
     except (OSError, ValueError):
         return None

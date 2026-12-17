@@ -63,6 +63,7 @@ def _remove_copy_files(uid: str) -> None:
         ondemand.od_dir(uid),
     ):
         shutil.rmtree(path, ignore_errors=True)
+    recorder.view_changed(uid)
 
 
 def _forget_cut(cut_uid: str | None) -> None:

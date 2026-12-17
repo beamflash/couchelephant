@@ -552,7 +552,7 @@ def _plex_file_gone(rec, view) -> bool:
             and not ondemand._source(rec))
 
 
-def _on_demand_seconds(rec, view) -> float | None:
+def _on_demand_seconds(rec, view, roots=None) -> float | None:
     """How long a recording in Plex with no whole viewing copy plays for, when
     its stream is made on demand (ondemand.py): the length the stream lists
     when that is known, else the length it was recorded for. Nothing is probed
@@ -560,7 +560,7 @@ def _on_demand_seconds(rec, view) -> float | None:
     is_plex_in_plex = rec["recorded_by"] == "plex" and rec["state"] == "in_plex"
     if rec["state"] != "in_plex" or (view["complete"] and not is_plex_in_plex):
         return None
-    d = ondemand.cached_duration(rec["uid"])
+    d = ondemand.cached_duration(rec["uid"], roots)
     if d is None and rec["plex_map"]:
         try:
             segs = json.loads(rec["plex_map"]).get("segments") or []
@@ -617,9 +617,17 @@ def recording_json(request: Request, rec) -> dict:
         if not hasattr(request.state, "ce_roots"):
             request.state.ce_roots = recorder.rec_roots()
         roots = request.state.ce_roots
-    view = recorder.view_info(rec["uid"], roots)
+    # A settled recording's copy does not change, and what it holds is kept
+    # on the row. Only one still being made (or never summed up) is read.
+    view = recorder.stored_view(rec)
+    if view is None:
+        gen = recorder.view_gen(rec["uid"])
+        view, stamp = recorder.read_view(rec["uid"], roots)
+        unsaved = getattr(getattr(request, "state", None), "ce_unsaved", None)
+        if unsaved is not None and rec["state"] in recorder.SETTLED_STATES:
+            unsaved.append((rec["id"], rec["uid"], gen, view, stamp))
     gone = _plex_file_gone(rec, view)
-    on_demand = None if gone else _on_demand_seconds(rec, view)
+    on_demand = None if gone else _on_demand_seconds(rec, view, roots)
     if on_demand:
         # Its stream lists every segment, so all of it can be reached at once.
         view = {**view, "seconds": on_demand, "complete": True}
@@ -694,7 +702,7 @@ def recording_json(request: Request, rec) -> dict:
         "airing_id": rec["airing_id"],
         # The broadcast as the guide holds it now, or None once it has aged
         # out, so the apps offer Program details only when it would open.
-        "guide_airing_id": _guide_airing(rec),
+        "guide_airing_id": _guide_airing(rec, request),
         # How long a player may stay paused on live TV before it carries on.
         "pause_limit": recorder.pause_limit() if rec["kind"] == "live" else None,
         # Holes in the recording from a tuner that stopped answering.
@@ -704,10 +712,14 @@ def recording_json(request: Request, rec) -> dict:
     }
 
 
-def _guide_airing(rec):
+def _guide_airing(rec, request=None):
     """The recording's broadcast in today's guide, if it is still there."""
     if not rec["channel_vcn"] or not rec["begins_at"]:
         return None
+    # A list asked for all of its rows at once (_guide_airings).
+    known = getattr(getattr(request, "state", None), "ce_guide", None)
+    if known is not None and rec["id"] in known:
+        return known[rec["id"]]
     # One question instead of three, because a list asks it once per row. It
     # is pass_routes._live_airing_id (the stored id if the guide still has it,
     # else the broadcast at that time on that channel) and then "is it shown".
@@ -719,6 +731,21 @@ def _guide_airing(rec):
         "(SELECT id FROM airings WHERE channel_vcn = ?2 AND begins_at = ?3 LIMIT 1), ?1) "
         "AND " + SHOWN, (stored, rec["channel_vcn"], rec["begins_at"]))
     return row["id"] if row else None
+
+
+def _guide_airings(where: str) -> dict:
+    """_guide_airing for every recording `where` picks, in one question:
+    {recording id: guide airing id or None}."""
+    found = {r["rid"]: r["aid"] for r in db.query(
+        "SELECT r.id AS rid, a.id AS aid FROM recordings r "
+        "JOIN airings a ON a.id = COALESCE("
+        "(SELECT id FROM airings WHERE id = r.airing_id), "
+        "(SELECT id FROM airings WHERE channel_vcn = r.channel_vcn "
+        "AND begins_at = r.begins_at LIMIT 1), r.airing_id) "
+        "JOIN programs p ON p.guid = a.program_guid "
+        "WHERE " + where + " AND " + SHOWN)}
+    return {r["id"]: found.get(r["id"]) for r in db.query(
+        "SELECT r.id FROM recordings r WHERE " + where)}
 
 
 def _gaps(rec) -> list[dict]:
@@ -1901,12 +1928,17 @@ def tv_recordings(request: Request):
                         and r["status"] == "scheduled"),
         })
     upcoming.sort(key=lambda u: u["begins_at"] or 0)
+    # A row read from its file has its summary kept for next time.
+    request.state.ce_unsaved = []
+    where = ("r.kind = 'recording' AND r.state IN ('recording', 'finished', 'moving', "
+             "'in_plex') " + _mine_unless_plex_shown().replace("recorded_by", "r.recorded_by"))
+    request.state.ce_guide = _guide_airings(where.rstrip())
     with db.settings_snapshot():
         recorded = [recording_json(request, r) for r in db.query(
-            "SELECT * FROM recordings WHERE kind = 'recording' "
-            "AND state IN ('recording', 'finished', 'moving', 'in_plex') "
-            + _mine_unless_plex_shown().rstrip())
+            "SELECT r.* FROM recordings r WHERE " + where.rstrip())
             if plexrec.shown(r)]
+    if request.state.ce_unsaved:
+        recorder.save_views(request.state.ce_unsaved, wait=False)
     recorded.sort(key=lambda r: (r["group"].lower(), r["begins_at"] or 0))
     # FastAPI's own encoder walks every field of every row, which with
     # thousands of recordings took most of the time. These rows are plain

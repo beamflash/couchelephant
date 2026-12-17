@@ -158,6 +158,12 @@ def view_info(uid: str, roots: list[str] | None = None) -> dict:
     slow part of a list. It is remembered against the file's own size and
     modified time, so an unchanged one costs a single stat.
     """
+    return read_view(uid, roots)[0]
+
+
+def read_view(uid: str, roots: list[str] | None = None) -> tuple[dict, str]:
+    """view_info, and the playlist's stamp (modified time and size, or ""
+    when there is none) so a stored copy can be checked later."""
     # One stat per folder it may live in, the first that has the playlist.
     st = path = None
     for root in roots or rec_roots():
@@ -168,13 +174,14 @@ def view_info(uid: str, roots: list[str] | None = None) -> dict:
         except OSError:
             continue
     if st is None:
-        return {"seconds": 0.0, "complete": False, "segments": 0}
+        return {"seconds": 0.0, "complete": False, "segments": 0}, ""
     stamp = (st.st_mtime_ns, st.st_size)
+    mark = f"{stamp[0]}:{stamp[1]}"
     with _view_lock:
         hit = _view_cache.get(path)
         if hit and hit[:2] == stamp:
             _view_cache.move_to_end(path)
-            return dict(hit[2])
+            return dict(hit[2]), mark
     seconds, complete, segments = 0.0, False, 0
     try:
         with open(path, encoding="utf-8") as f:
@@ -188,13 +195,157 @@ def view_info(uid: str, roots: list[str] | None = None) -> dict:
                 elif line.startswith("#EXT-X-ENDLIST"):
                     complete = True
     except OSError:
-        return {"seconds": 0.0, "complete": False, "segments": 0}
+        return {"seconds": 0.0, "complete": False, "segments": 0}, ""
     out = {"seconds": seconds, "complete": complete, "segments": segments}
     with _view_lock:
         _view_cache[path] = (*stamp, out)
         while len(_view_cache) > _VIEW_CACHE_MAX:
             _view_cache.popitem(last=False)
-    return dict(out)
+    return dict(out), mark
+
+
+# ---------- the viewing copy's summary, kept on the row ----------
+#
+# A list of thousands must not open thousands of playlists. Once nothing of
+# ours is writing a recording's viewing copy, it does not change, so what
+# view_info says about it is kept on the row (view_seconds, view_complete,
+# view_segments, and view_stamp to check it against the file later).
+#
+# Whatever rebuilds or removes a viewing copy calls view_changed (or
+# forget_view while a converter is writing it). A summary read before such a
+# change is never written over it: each change bumps the recording's number
+# in _view_gen, and a save checks the number it started with.
+
+# States where nothing of ours writes the viewing copy (unless a job is busy).
+SETTLED_STATES = ("finished", "moving", "in_plex")
+_view_gen: dict[str, int] = {}
+
+
+def view_gen(uid: str) -> int:
+    # No lock: a list asks per row, and tick holds _lock through slow work.
+    return _view_gen.get(uid, 0)
+
+
+def stored_view(rec) -> dict | None:
+    """The kept summary of a settled recording's viewing copy, or None when
+    it must be read from the file (none kept, still recording, or busy)."""
+    keys = rec.keys()
+    if ("view_segments" not in keys or rec["view_segments"] is None
+            or rec["state"] not in SETTLED_STATES or rec["id"] in _jobs):
+        return None
+    return {"seconds": float(rec["view_seconds"] or 0.0),
+            "complete": bool(rec["view_complete"]),
+            "segments": int(rec["view_segments"])}
+
+
+def forget_view(uid: str) -> None:
+    """The viewing copy is about to change: drop its kept summary, and refuse
+    any save of one read before now."""
+    with _lock:
+        _view_gen[uid] = _view_gen.get(uid, 0) + 1
+        with db.tx() as c:
+            c.execute("UPDATE recordings SET view_seconds = NULL, view_complete = NULL, "
+                      "view_segments = NULL, view_stamp = NULL WHERE uid = ?", (uid,))
+
+
+def save_views(items, wait: bool = True) -> int:
+    """Keep summaries read earlier. `items` is (rec_id, uid, gen, info, stamp)
+    with gen from view_gen() taken before the read. One that changed since,
+    or whose recording is busy or not settled, is skipped. Returns how many
+    were kept. A request passes wait=False: when tick has the lock it skips
+    the save, and the next list makes it."""
+    kept = 0
+    if not _lock.acquire(blocking=wait):
+        return 0
+    try:
+        rows = []
+        for rec_id, uid, gen, info, stamp in items:
+            if _view_gen.get(uid, 0) != gen or rec_id in _jobs:
+                continue
+            rows.append((info["seconds"], 1 if info["complete"] else 0,
+                         int(info["segments"]), stamp, rec_id))
+        if rows:
+            with db.tx() as c:
+                for r in rows:
+                    kept += c.execute(
+                        "UPDATE recordings SET view_seconds = ?, view_complete = ?, "
+                        "view_segments = ?, view_stamp = ? WHERE id = ? AND state IN "
+                        "('finished', 'moving', 'in_plex')", r).rowcount
+    finally:
+        _lock.release()
+    return kept
+
+
+def view_changed(uid: str) -> None:
+    """A viewing copy was just rebuilt or removed: keep what it holds now."""
+    forget_view(uid)
+    row = db.one("SELECT id FROM recordings WHERE uid = ?", (uid,))
+    if row:
+        gen = view_gen(uid)
+        info, stamp = read_view(uid)
+        save_views([(row["id"], uid, gen, info, stamp)])
+
+
+def fill_views(batch: int = 200, pause: float = 0.02) -> int:
+    """Keep a summary for every settled recording that has none, and check
+    the kept ones against their files (one stat each), so a copy changed by
+    something that did not say so is put right. Runs once in the background
+    at startup. Returns how many were (re)read."""
+    roots = rec_roots()
+    last_id, done = 0, 0
+    while True:
+        rows = db.query(
+            "SELECT id, uid, view_segments, view_stamp FROM recordings "
+            "WHERE kind = 'recording' AND state IN ('finished', 'moving', 'in_plex') "
+            "AND id > ? ORDER BY id LIMIT ?", (last_id, batch))
+        if not rows:
+            break
+        last_id = rows[-1]["id"]
+        items = []
+        for r in rows:
+            if not r["uid"]:
+                continue
+            gen = view_gen(r["uid"])
+            if r["view_segments"] is not None and r["view_stamp"] == _view_stamp(r["uid"], roots):
+                continue
+            info, stamp = read_view(r["uid"], roots)
+            items.append((r["id"], r["uid"], gen, info, stamp))
+        if items:
+            done += save_views(items)
+        if pause:
+            time.sleep(pause)
+    return done
+
+
+def _view_stamp(uid: str, roots: list[str]) -> str:
+    for root in roots:
+        try:
+            st = os.stat(os.path.join(root, uid, "view", "index.m3u8"))
+        except OSError:
+            continue
+        return f"{st.st_mtime_ns}:{st.st_size}"
+    return ""
+
+
+_filler: threading.Thread | None = None
+
+
+def start_view_fill() -> None:
+    """fill_views in its own thread, so startup and requests never wait."""
+    global _filler
+    if _filler and _filler.is_alive():
+        return
+
+    def run():
+        try:
+            n = fill_views()
+            if n:
+                log.info("kept the viewing copy summary of %d recordings", n)
+        except Exception:
+            log.exception("could not keep the viewing copy summaries")
+
+    _filler = threading.Thread(target=run, daemon=True, name="ce-view-fill")
+    _filler.start()
 
 
 # A stall shorter than this between two segments is jitter, not a hole.
@@ -1707,6 +1858,8 @@ class Job:
                                        from_end=from_end, remux=self.remux,
                                        hops=self.hops, hop_lock=self.hop_lock)
         self.converter.start()
+        # The copy is being made over: its kept summary no longer holds.
+        forget_view(self.uid)
 
     def stop_capture(self, drain: bool = True):
         if self.capture:
@@ -2439,6 +2592,7 @@ def _watch_running(now):
         if not job.is_growing() and conv and not conv.alive():
             # Capture ended earlier and the copy has now caught up and closed.
             _jobs.pop(rec_id, None)
+            view_changed(job.uid)
 
 
 def _stop_due(now):
@@ -2491,6 +2645,7 @@ def _fail_silent_live(now):
         job.stop()
         _jobs.pop(rec_id, None)
         shutil.rmtree(view_dir(rec["uid"]), ignore_errors=True)
+        forget_view(rec["uid"])
 
 
 def pause_limit() -> int:
@@ -2674,6 +2829,7 @@ def _end_live(rec, why: str | None = None, force: bool = False):
             job.converter.stop()
             job.converter = None
         shutil.rmtree(view_dir(rec["uid"]), ignore_errors=True)
+        forget_view(rec["uid"])
         _live_paused.pop(rec["id"], None)
         _live_seen.pop(rec["id"], None)
         _kept.add(rec["id"])

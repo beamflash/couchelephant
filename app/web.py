@@ -370,6 +370,8 @@ async def startup():
     asyncio.create_task(recorder_loop())
     asyncio.create_task(outside_loop())
     recart.start()
+    # Recordings made before their summaries were kept get theirs, once.
+    recorder.start_view_fill()
     # Reports still waiting from last time get their retry thread back.
     await asyncio.to_thread(reportsend.start_flusher)
 
