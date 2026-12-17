@@ -220,6 +220,9 @@ def read_view(uid: str, roots: list[str] | None = None) -> tuple[dict, str]:
 # States where nothing of ours writes the viewing copy (unless a job is busy).
 SETTLED_STATES = ("finished", "moving", "in_plex")
 _view_gen: dict[str, int] = {}
+# Recordings whose kept summary could not be cleared (a locked database): it
+# is not believed until a fresh one is saved, so the list reads the file.
+_view_stale: set[str] = set()
 # Its own lock, held only for a quick write: tick holds _lock through slow
 # work (a capture's drain, a tuner's answer), and a list must not wait on it.
 _summary_lock = threading.Lock()
@@ -245,7 +248,8 @@ def stored_view(rec) -> dict | None:
         segments = rec["view_segments"]
     except (IndexError, KeyError):      # a row read without the column
         return None
-    if segments is None or rec["state"] not in SETTLED_STATES or rec["id"] in _jobs:
+    if (segments is None or rec["state"] not in SETTLED_STATES or rec["id"] in _jobs
+            or rec["uid"] in _view_stale):
         return None
     return {"seconds": float(rec["view_seconds"] or 0.0),
             "complete": bool(rec["view_complete"]), "segments": segments}
@@ -256,10 +260,13 @@ def forget_view(uid: str) -> None:
     any save of one read before now."""
     with _summary_lock:
         _view_gen[uid] = _view_gen.get(uid, 0) + 1
+        # Not believed until the clear is written: if it fails, it stays so.
+        _view_stale.add(uid)
         with db.tx() as c:
             c.execute("UPDATE recordings SET view_seconds = NULL, view_complete = NULL, "
                       "view_segments = NULL, view_stamp = NULL, od_seconds = NULL "
                       "WHERE uid = ?", (uid,))
+        _view_stale.discard(uid)
 
 
 def od_seconds_changed(uid: str, seconds: float) -> None:
@@ -289,14 +296,17 @@ def save_views(items) -> int:
             if _view_gen.get(uid, 0) != gen or rec_id in _jobs:
                 continue
             rows.append((info["seconds"], 1 if info["complete"] else 0,
-                         int(info["segments"]), stamp, od, rec_id))
+                         int(info["segments"]), stamp, od, rec_id, uid))
         if rows:
             with db.tx() as c:
-                for r in rows:
-                    kept += c.execute(
+                for *r, uid in rows:
+                    n = c.execute(
                         "UPDATE recordings SET view_seconds = ?, view_complete = ?, "
                         "view_segments = ?, view_stamp = ?, od_seconds = ? WHERE id = ? "
                         "AND state IN ('finished', 'moving', 'in_plex')", r).rowcount
+                    kept += n
+                    if n:
+                        _view_stale.discard(uid)   # a fresh one is on the row now
     return kept
 
 

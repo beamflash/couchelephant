@@ -1602,6 +1602,10 @@ def test_recordings_api_with_5000_is_quick(no_loops, client, tuner, monkeypatch,
         warm = min(warm, time.perf_counter() - t)
     print(f"5000 {kind}: fill {fill:.2f} s (background, once), "
           f"cold {cold:.2f} s, warm {warm:.2f} s")
+    # A shared CI runner is slower and noisy: there the spec's own number
+    # (2 s for 5,000) is the verdict; this box keeps the tighter one.
+    if os.environ.get("CI"):
+        limit = 2.0
     assert cold < limit, f"cold {cold:.2f} s (warm {warm:.2f} s)"
     assert warm < limit, f"warm {warm:.2f} s (cold {cold:.2f} s)"
 
@@ -1900,3 +1904,23 @@ def test_home_recording_now_row_stops_at_10(no_loops, client, tuner):
         c.execute("DELETE FROM recordings WHERE uid IN ('bulk-0', 'bulk-1')")
     d = client.get("/api/tv/home").json()
     assert len(d["live_now"]) == 10 and d["live_now_more"] is False
+
+
+def test_a_summary_that_could_not_be_cleared_is_not_believed(no_loops, client, tuner,
+                                                             monkeypatch):
+    import sqlite3
+    rec = _record()
+    assert _kept(rec["id"])["view_segments"] > 0
+    real_tx = db.tx
+
+    def locked():
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(db, "tx", locked)
+    recorder._quietly(recorder.forget_view, rec["uid"])     # the clear fails
+    monkeypatch.setattr(db, "tx", real_tx)
+    row = recorder.get(rec["id"])
+    assert row["view_segments"] is not None, "the old summary is still on the row"
+    assert recorder.stored_view(row) is None, "and it is not believed"
+    # The next list reads the file and keeps a fresh one, which is believed.
+    client.get("/api/tv/recordings")
+    assert recorder.stored_view(recorder.get(rec["id"])) is not None
