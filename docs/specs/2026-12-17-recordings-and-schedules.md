@@ -104,11 +104,18 @@ still recording are left out of the list (mine). The server adds `bytes` to each
   last "See all" card. Recent recordings "See all" opens the Recordings tab
   in Air time view; On now "See all" opens the Guide. The server sends at
   most 10 per row in `/api/tv/home` (today it sends 40 recent).
-- **Recordings tab** must stay quick with 3,000 recordings: the list draws
+- **Recordings tab** must stay quick with 5,000 recordings: the list draws
   the first 100 rows (Air time) or groups (Program), then a "Show more"
   button adds 100 more. Search, filter and Unwatched still work over all of
-  them. `/api/tv/recordings` must answer in under 2 seconds with 3,000
+  them. `/api/tv/recordings` must answer in under 2 seconds with 5,000
   recordings (test with a seeded database).
+- Rock solid (owner): with 5,000 recordings, each search keystroke updates
+  the web list in under 100 ms (debounced 150 ms), the Apple apps decode and
+  show the list in under 2 seconds on the simulator, and search, views,
+  filter, Unwatched, Show more, open and delete all work. Odd data must not
+  break it: missing title, missing channel, zero length, a recording still
+  recording, the same show with 500 episodes, emoji and accents in titles
+  (search ignores case and accents).
 
 ## Non-goals
 

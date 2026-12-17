@@ -146,10 +146,12 @@
 - Modify: `app/templates/recordings.html` (accept `?view=airtime`; draw 100 at a time with a "Show more" button)
 - Modify: `clients/apple/Phone/HomeView.swift`, `clients/apple/TV/HomeView.swift` ("See all" card switches to the Recordings tab with Air time, or the Guide tab)
 - Modify: `clients/apple/Phone/RecordingsView.swift`, `clients/apple/TV/RecordingsView.swift` (100 at a time with "Show more", or a `LazyVStack` that only builds visible rows; pick the one that keeps focus working on tvOS)
-- Test: `tests/test_tv_api.py` (`test_home_rows_are_capped_at_10`, `test_recordings_api_with_3000_is_under_2_s` seeding 3,000 rows), `tests/ui/test_home.py` (`test_see_all_opens_recordings_in_air_time`), `tests/ui/test_recordings.py` (`test_show_more_adds_100`, `test_search_finds_a_row_beyond_the_first_100`), Apple UITests `testHomeRowStopsAtTenWithSeeAll` (Phone and TV)
+- Test: `tests/test_tv_api.py` (`test_home_rows_are_capped_at_10`, `test_recordings_api_with_5000_is_under_2_s` seeding 5,000 rows), `tests/ui/test_home.py` (`test_see_all_opens_recordings_in_air_time`), `tests/ui/test_recordings.py` (`test_show_more_adds_100`, `test_search_finds_a_row_beyond_the_first_100`), Apple UITests `testHomeRowStopsAtTenWithSeeAll` (Phone and TV)
+
+- Also test (owner "rock solid"): `test_search_keystroke_under_100ms_with_5000` (Playwright timing), `test_odd_rows_do_not_break_the_list` (no title, no channel, zero length, still recording, 500 episodes of one show, accented and emoji titles; search "cafe" finds "Café"), Apple UITests seeded with 5,000 (`CE_SEED_RECORDINGS=5000` on the test server) for list, search and Show more on iPhone and Apple TV.
 
 - [ ] Step 1: Write the tests, run, expect FAIL.
-- [ ] Step 2: Implement. If the 3,000 API test is over 2 s, profile `recording_json` (likely `recorder.view_info` per row) and batch it.
+- [ ] Step 2: Implement. If the 5,000 API test is over 2 s, profile `recording_json` (likely `recorder.view_info` per row) and batch it.
 - [ ] Step 3: Run the touched suites, expect PASS.
 - [ ] Step 4: Commit "Home rows stop at 10 with See all; Recordings stays quick with thousands".
 
