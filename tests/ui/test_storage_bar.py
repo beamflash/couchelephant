@@ -85,3 +85,30 @@ def test_delete_from_biggest_removes_the_row_in_place(page):
     assert page.locator("#bigrecs .bigname b").all_inner_texts() == ["Small One"]
     assert page.inner_text("#bigmsg") == "Deleted."
     assert db.query("SELECT 1 FROM recordings WHERE title = 'Huge One'") == []
+
+
+def test_biggest_confirm_says_what_goes(page):
+    _seed([("Huge One", 30 * GB)])
+    _storage_tab(page)
+    page.click("#bigrecs [data-bigdel]")
+    assert page.inner_text("#bigrecs .bigsay") == "Deletes Huge One for good."
+
+
+def test_biggest_says_when_it_cannot_load(page):
+    page.route("**/api/storage/biggest", lambda route: route.abort())
+    page.goto("/settings#recording/storage")
+    page.wait_for_selector("#bigmsg.bad")
+    assert "Could not load the biggest recordings" in page.inner_text("#bigmsg")
+
+
+def test_a_second_press_while_deleting_sends_one_delete(page):
+    _seed([("Huge One", 30 * GB), ("Small One", 2 * GB)])
+    _storage_tab(page)
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if r.url.endswith("/delete") else None)
+    row = page.locator('#bigrecs .bigrow', has_text="Huge One")
+    row.locator("[data-bigdel]").click()
+    page.evaluate("""() => { const b = document.querySelector('#bigrecs .sure[data-bigdel]');
+                             b.click(); b.click(); }""")
+    page.wait_for_function("document.querySelectorAll('#bigrecs .bigrow').length === 1")
+    assert len(sent) == 1

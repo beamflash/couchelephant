@@ -856,3 +856,17 @@ def test_a_copy_made_again_gets_new_segment_addresses(tuner):
         f.write("#EXTM3U\n#EXTINF:6.0,\nseg00000.ts\n")
     assert recorder.copy_token(uid) != tok
     assert f"?c={recorder.copy_token(uid)}" in c.get(f"/hls/{uid}/index.m3u8").text
+
+
+def test_a_busy_database_never_stops_a_recording(tuner, monkeypatch):
+    """The kept summary is written as a copy starts and ends. When that write
+    fails (a locked database), the recording still starts and finishes."""
+    import sqlite3
+
+    def locked(uid):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(recorder, "forget_view", locked)
+    monkeypatch.setattr(recorder, "view_changed", locked)
+    rec = _record()
+    assert rec["state"] == "finished" and rec["bytes"] > 0
+    assert recorder.view_info(rec["uid"])["segments"] > 0

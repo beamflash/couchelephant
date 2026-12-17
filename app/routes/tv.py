@@ -947,18 +947,20 @@ def home(request: Request):
         "SELECT * FROM recordings WHERE kind = 'recording' AND state = 'recording' "
         + _mine_unless_plex_shown() + "ORDER BY begins_at")
         if plexrec.shown(r)]
+    # What "See all" opens lists no failed recording, so neither does this.
     recent = [recording_json(request, r) for r in db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
-        "AND state IN ('finished', 'moving', 'in_plex', 'failed') "
+        "AND state IN ('finished', 'moving', 'in_plex') "
         + _mine_unless_plex_shown() + "ORDER BY begins_at DESC LIMIT ?", (HOME_ROW + 1,))
         if plexrec.shown(r)]
     note = recorder.why_unavailable()
     on_now = _on_now(request, now) if note is None else []
+    live_now = live + _plex_now(request, now)
     return {"ok": True, "now": now,
             "recorder": note is None, "recorder_note": note,
             "can_delete": _may_delete(request),
-            "live_now": live + _plex_now(request, now),
             # Ten a row; the extra one only tells us there is more to see.
+            "live_now": live_now[:HOME_ROW], "live_now_more": len(live_now) > HOME_ROW,
             "recent": recent[:HOME_ROW], "recent_more": len(recent) > HOME_ROW,
             "on_now": on_now[:HOME_ROW], "on_now_more": len(on_now) > HOME_ROW}
 

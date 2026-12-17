@@ -198,7 +198,7 @@ def test_biggest_orders_by_size_and_skips_recording(client):
     assert [i["subtitle"] for i in items] == ["Large", "Small"]
     assert items[0]["title"] == "Show"
     assert [i["bytes"] for i in items] == [900, 100]
-    assert set(items[0]) == {"id", "title", "subtitle", "bytes", "begins_at"}
+    assert set(items[0]) == {"id", "title", "subtitle", "bytes", "begins_at", "delete_confirm"}
 
 
 def test_biggest_is_at_most_twenty(client):
@@ -215,3 +215,24 @@ def test_biggest_is_admin_only(client):
     client.cookies.set(auth.SESSION_COOKIE, auth.create_session(kid))
     assert client.get("/api/storage/biggest").status_code == 403
     assert client.get("/api/tv/storage").status_code == 200
+
+
+def test_biggest_lists_only_files_on_our_own_disk(client):
+    """One handed to Plex has its file in Plex's library, and one Plex
+    recorded is Plex's: deleting either frees nothing the bar measures."""
+    _row("ours", "finished", 100, "Ours")
+    _row("moving", "moving", 200, "Moving")
+    _row("handed", "in_plex", 9000, "Handed over")
+    _row("plexs", "finished", 8000, "Plex made it")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET recorded_by = 'plex' WHERE uid = 'plexs'")
+    items = client.get("/api/storage/biggest").json()["items"]
+    assert [i["subtitle"] for i in items] == ["Moving", "Ours"]
+
+
+def test_biggest_asks_with_the_recordings_tabs_words(client):
+    _row("a", "finished", 100, "The Pilot")
+    item = client.get("/api/storage/biggest").json()["items"][0]
+    listed = [r for r in client.get("/api/tv/recordings").json()["recorded"]
+              if r["id"] == item["id"]][0]
+    assert item["delete_confirm"] == listed["delete_confirm"] == "Deletes The Pilot for good."

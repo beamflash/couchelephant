@@ -1880,3 +1880,23 @@ def test_a_stuck_plex_share_never_holds_the_loop(no_loops, client, tuner, tmp_pa
     stuck.set()
     first.join(5)
     assert not first.is_alive()
+
+
+def test_home_recent_leaves_out_failed_ones(no_loops, client, tuner):
+    _fill_recordings(3)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'failed' WHERE uid = 'bulk-0'")
+    d = client.get("/api/tv/home").json()
+    assert sorted(r["subtitle"] or r["title"] for r in d["recent"]) == ["Episode 1", "Episode 2"]
+
+
+def test_home_recording_now_row_stops_at_10(no_loops, client, tuner):
+    _fill_recordings(12)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'recording'")
+    d = client.get("/api/tv/home").json()
+    assert len(d["live_now"]) == 10 and d["live_now_more"] is True
+    with db.tx() as c:
+        c.execute("DELETE FROM recordings WHERE uid IN ('bulk-0', 'bulk-1')")
+    d = client.get("/api/tv/home").json()
+    assert len(d["live_now"]) == 10 and d["live_now_more"] is False

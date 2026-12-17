@@ -920,7 +920,7 @@ window.wireSettings = function (root) {
     });
 
     // The biggest recordings, with a two-step delete that stays on this list.
-    var bigList = q$('bigrecs'), bigSure = null, bigItems = [];
+    var bigList = q$('bigrecs'), bigSure = null, bigItems = [], bigBusy = false;
     var drawBig = function () {
       if (!bigItems.length) { bigList.innerHTML = '<li class="help">No finished recordings yet.</li>'; return; }
       bigList.innerHTML = bigItems.map(function (it) {
@@ -930,14 +930,18 @@ window.wireSettings = function (root) {
           (it.subtitle ? ' <span class="dim">' + CE.esc(it.subtitle) + '</span>' : '') + '</span>' +
           (sure
             ? '<button type="button" class="tiny danger sure" data-bigdel="1">Yes, delete the recording and its file</button>' +
-              '<button type="button" class="tiny" data-bigkeep="1">Keep it</button>'
+              '<button type="button" class="tiny" data-bigkeep="1">Keep it</button>' +
+              // The server's words, the same the Recordings tab's delete says.
+              '<span class="dim tiny bigsay" role="alert">' + CE.esc(it.delete_confirm || '') + '</span>'
             : '<button type="button" class="tiny danger" data-bigdel="1">Delete</button>') + '</li>';
       }).join('');
     };
     var loadBig = function () {
       fetch('/api/storage/biggest').then(CE.readJson).then(function (d) {
-        if (!d.items) return;
+        if (!d.items) throw new Error('no list');
         bigItems = d.items; bigSure = null; drawBig();
+      }).catch(function () {
+        say(q$('bigmsg'), false, 'Could not load the biggest recordings. Try again in a moment.');
       });
     };
     bigList.addEventListener('click', function (e) {
@@ -951,6 +955,9 @@ window.wireSettings = function (root) {
         if (yes) yes.focus();
         return;
       }
+      // One delete at a time: a second press while it runs does nothing.
+      if (bigBusy) return;
+      bigBusy = true;
       bigSure = null;
       fetch('/api/tv/recordings/' + id + '/delete', {method: 'POST',
         headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: ''})
@@ -966,7 +973,8 @@ window.wireSettings = function (root) {
             say(msg, false, j.error || 'Could not delete it.');
             drawBig();
           }
-        }).catch(function () { say(q$('bigmsg'), false, 'That did not work.'); drawBig(); });
+        }).catch(function () { say(q$('bigmsg'), false, 'That did not work.'); drawBig(); })
+        .then(function () { bigBusy = false; });
     });
     loadBig();
     load();

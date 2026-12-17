@@ -526,6 +526,19 @@ def test_search_opens_matching_groups(page):
     assert page.locator("#reclist .recin .recrow").count() == 0
 
 
+def test_a_group_folds_while_searching_and_comes_back_after(page):
+    _four()
+    _open(page, "?view=program")
+    _search(page, "the one with")
+    page.click("#reclist .recgroup.open")
+    assert page.locator("#reclist .recgroup.open").count() == 0
+    assert page.locator("#reclist .recin .recrow").count() == 0
+    _search(page, "the one")            # a new search opens it again
+    assert page.locator("#reclist .recgroup.open").count() == 1
+    _search(page, "")
+    assert page.locator("#reclist .recgroup.open").count() == 0
+
+
 def test_search_keystroke_under_100ms_with_5000(page):
     _many(5000)
     _open(page, "?view=airtime")

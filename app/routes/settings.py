@@ -44,7 +44,7 @@ from ..guides import index as guide_index
 from ..guides import linking, plex_set_up, sd, sd_client, xmltv
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
-from .tv import _names, app_address, device_for
+from .tv import _delete_words, _names, app_address, device_for
 
 router = APIRouter()
 log = logging.getLogger("couchelephant.settings")
@@ -2348,16 +2348,23 @@ def tv_storage():
 
 @router.get("/api/storage/biggest")
 def storage_biggest():
-    """The 20 largest finished recordings, biggest first."""
+    """The 20 largest recordings whose files are on CouchElephant's own
+    recordings disk, biggest first: deleting one frees room on the disk the
+    bar measures. One handed to Plex (its file is in Plex's library) or
+    recorded by Plex is not here."""
     rows = db.query(
         "SELECT * FROM recordings WHERE kind = 'recording' "
-        "AND state IN ('finished', 'moving', 'in_plex') AND COALESCE(bytes, 0) > 0 "
-        "ORDER BY bytes DESC, id LIMIT 20")
+        "AND recorded_by = 'couchelephant' AND state IN ('finished', 'moving') "
+        "AND COALESCE(bytes, 0) > 0 ORDER BY bytes DESC, id LIMIT 20")
     items = []
     for r in rows:
+        if not plexrec.shown(r):
+            continue
         big, small = _names(r["show_title"], r["title"], r["section"] == "sports")
         items.append({"id": r["id"], "title": big or "Recording", "subtitle": small,
-                      "bytes": int(r["bytes"]), "begins_at": r["begins_at"]})
+                      "bytes": int(r["bytes"]), "begins_at": r["begins_at"],
+                      # The very words the Recordings tab's delete says.
+                      "delete_confirm": _delete_words(r, "couchelephant")["delete_confirm"]})
     return {"items": items}
 
 

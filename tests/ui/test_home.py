@@ -11,3 +11,14 @@ def test_see_all_opens_recordings_in_air_time(page, tuner):
     page.wait_for_selector("#recsearch")
     assert "view=airtime" in page.url
     assert page.locator('#recview [data-v="airtime"]').get_attribute("class") == "on"
+
+
+def test_recording_now_has_see_all_past_10(page, tuner):
+    from app import db
+    _fill_recordings(12)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'recording'")
+    page.goto("/home")
+    page.wait_for_selector("#tvlive .tvall", timeout=15000)
+    assert page.locator("#tvlive .tvcard:not(.tvall)").count() == 10
+    assert page.get_attribute("#tvlive .tvall", "href") == "/recordings?view=airtime"

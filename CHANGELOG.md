@@ -30,6 +30,8 @@
   every visit. With 5,000 recordings the list loads in under half a second
   (it took up to 8 seconds before), and the page draws 100 at a time with a
   Show more button.
+- **Top Shelf shows 10.** The Apple TV Top Shelf shows up to 10 recent
+  recordings.
 
 ### Fixed
 

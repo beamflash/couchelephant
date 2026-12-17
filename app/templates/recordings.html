@@ -58,7 +58,8 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
       clearBtn = document.getElementById('recclear'), unw = document.getElementById('recunwatched');
   var PAGE = 100;
   var cat = 'all', view = 'program', unwatched = false, query = '', limit = PAGE;
-  var rows = [], byAir = [], programs = [], open = Object.create(null),
+  // shut: groups folded by hand during this search (a search opens them all).
+  var rows = [], byAir = [], programs = [], open = Object.create(null), shut = Object.create(null),
       canDelete = false, sure = null, pendingHit = null;
 
   // The remembered choices. A browser that refuses storage just forgets them.
@@ -210,13 +211,13 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
       var budget = limit, hidden = 0;
       gs.forEach(function (g) {
         var n = g.name, items = g.items;
-        if (budget <= 0) { hidden += 1 + (query && items.length > 1 ? items.length : 0); return; }
+        if (budget <= 0) { hidden += 1 + (query && !shut[n] && items.length > 1 ? items.length : 0); return; }
         // Searching opens every group that has a match; clearing the search
         // puts them back as they were.
-        var isOpen = open[n] || !!query;
+        var isOpen = query ? !shut[n] : open[n];
         if (items.length === 1) { h.push(one(items[0], true)); budget--; return; }
         // No room for a single row under an open group: it starts on the next page.
-        if (query && budget < 2) { hidden += 1 + items.length; budget = 0; return; }
+        if (isOpen && query && budget < 2) { hidden += 1 + items.length; budget = 0; return; }
         h.push('<div class="recgroup' + (isOpen ? ' open' : '') + '" data-group="' + esc(n) + '">' +
                '<span class="chev">' + (isOpen ? '&#9662;' : '&#9656;') + '</span><b>' +
                esc(n || 'Untitled recording') + '</b><span class="dim tiny">' + items.length +
@@ -252,6 +253,7 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
   function setQuery(text) {
     clearBtn.hidden = !text;
     query = norm(text.trim());
+    shut = Object.create(null);
     var t0 = performance.now();
     changed();
     window.recDrawMs = performance.now() - t0;   // read by the timing test
@@ -332,7 +334,13 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
   wrap.addEventListener('click', function (e) {
     if (e.target.closest('[data-more]')) { limit += PAGE; draw(); return; }
     var grp = e.target.closest('.recgroup');
-    if (grp) { if (query) return; open[grp.dataset.group] = !open[grp.dataset.group]; draw(); return; }
+    if (grp) {
+      // While searching it folds for this search only; clearing it puts
+      // every group back as it was.
+      var g = grp.dataset.group;
+      if (query) shut[g] = !shut[g]; else open[g] = !open[g];
+      draw(); return;
+    }
     var again = e.target.closest('[data-retry]');
     if (again) {
       // Whatever happens, the button comes back and the answer is shown: a

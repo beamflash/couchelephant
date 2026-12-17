@@ -300,6 +300,24 @@ def save_views(items) -> int:
     return kept
 
 
+def _quietly(write, uid: str) -> None:
+    """A summary write from the recorder's own path (a converter starting, a
+    job ending). It runs under _lock, so it waits on a busy database at most
+    2 s, and a failure is logged, never raised: the list then reads the file,
+    and a recording is never held up or failed for it."""
+    conn = db.connect()
+    try:
+        conn.execute("PRAGMA busy_timeout = 2000")
+        write(uid)
+    except Exception:  # noqa: BLE001
+        log.exception("could not keep the viewing copy summary of %s", uid)
+    finally:
+        try:
+            conn.execute("PRAGMA busy_timeout = 30000")
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def view_changed(uid: str) -> None:
     """A viewing copy was just rebuilt or removed: keep what it holds now."""
     forget_view(uid)
@@ -1881,7 +1899,7 @@ class Job:
                                        hops=self.hops, hop_lock=self.hop_lock)
         self.converter.start()
         # The copy is being made over: its kept summary no longer holds.
-        forget_view(self.uid)
+        _quietly(forget_view, self.uid)
 
     def stop_capture(self, drain: bool = True):
         if self.capture:
@@ -2614,7 +2632,7 @@ def _watch_running(now):
         if not job.is_growing() and conv and not conv.alive():
             # Capture ended earlier and the copy has now caught up and closed.
             _jobs.pop(rec_id, None)
-            view_changed(job.uid)
+            _quietly(view_changed, job.uid)
 
 
 def _stop_due(now):
