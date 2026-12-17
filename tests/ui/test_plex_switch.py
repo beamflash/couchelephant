@@ -154,7 +154,6 @@ def test_switch_while_playing_keeps_the_scene(page, tmp_path, monkeypatch, plex_
     rec, now = _start_full_copy(dvr, "sw-keep", "9.1", "Scene Keep Show", src, 100)
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow").first
     row.wait_for()
     with page.expect_response(lambda r: "/seg0" in r.url and "e=0" in r.url, timeout=40000):
@@ -217,7 +216,6 @@ def test_switch_inside_a_removed_break_lands_after_it_and_says_so(
     rec, now = _start_full_copy(dvr, "sw-rem", "9.1", "Removed Break Show", src, 100)
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow").first
     row.wait_for()
     with page.expect_response(lambda r: "/seg0" in r.url and "e=0" in r.url, timeout=40000):
@@ -254,7 +252,6 @@ def test_a_paused_player_resumes_on_the_final_file(page, tmp_path, monkeypatch, 
     rec, now = _start_full_copy(dvr, "sw-pause", "9.1", "Paused Resume Show", src, 40)
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow").first
     row.wait_for()
     with page.expect_response(lambda r: "/seg0" in r.url and "e=0" in r.url, timeout=40000):
@@ -355,7 +352,6 @@ def test_untrusted_map_shows_one_notice_and_keeps_playing(
     rec, now = _start_full_copy(dvr, "sw-hold", "9.1", "Untrusted Map Show", src, 20)
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow").first
     row.wait_for()
     with page.expect_response(lambda r: "/seg0" in r.url and "e=0" in r.url, timeout=40000):
@@ -424,7 +420,6 @@ def test_skip_ad_after_the_switch_uses_the_mapped_breaks(
                seconds=15)
 
         page.goto("/recordings")
-        page.click('.subtab[data-sub="recorded"]')
         row = page.locator("#reclist .recrow").first
         row.wait_for()
         with page.expect_response(lambda r: f"/recordings/{rec['id']}/breaks" in r.url) as brk0, \

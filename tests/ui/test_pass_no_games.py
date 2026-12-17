@@ -7,7 +7,7 @@ TEAM = "Kansas City Royals"
 def test_a_team_with_no_games_is_added_with_a_plain_confirmation(page):
     with db.tx() as c:
         c.execute("INSERT OR REPLACE INTO teams (id, name) VALUES (9001, ?)", (TEAM,))
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".subtab")
     page.click("#addrule")
     page.wait_for_selector("#rlist > *", timeout=15000)

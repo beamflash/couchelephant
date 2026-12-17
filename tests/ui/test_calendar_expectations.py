@@ -55,7 +55,7 @@ def calendar_waiting(page):
                   "expected_at, precision, updated_at) "
                   "VALUES (?, 'tvmaze', 'cal-month', 'Monthonly Match', ?, 'month', ?)",
                   (pid, _mid_month(18), int(time.time())))
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".subtab")
     page.click('[data-view="calendar"]')
     page.wait_for_selector("#calgrid .calday", timeout=15000)
@@ -132,7 +132,7 @@ def test_an_expectation_is_not_clickable_as_a_programme(calendar_waiting):
 
 def test_the_band_stays_hidden_when_nothing_is_loosely_dated(page):
     """An empty band would be a permanent strip of nothing under every month."""
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".subtab")
     page.click('[data-view="calendar"]')
     page.wait_for_selector("#calgrid .calday", timeout=15000)

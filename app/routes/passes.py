@@ -52,15 +52,25 @@ def _can_redetect_ads(request: Request) -> bool:
 
 
 @router.get("/recordings", response_class=HTMLResponse)
-def recordings(request: Request):
-    """The shell. Everything on it is fetched from /api/schedule and /api/rules.
+def recordings(request: Request, sub: str = ""):
+    """What is already recorded. The set-to-record lists moved to /schedules.
+
+    The shell. Everything on it is fetched from /api/schedule and /api/rules.
 
     This route used to build the rules, the grabs, the upcoming picks, the
     teams and the decision log on every page load, for a template that stopped
     reading any of them. The upcoming picks alone ran a full pass evaluation
     and threw it away.
     """
+    if sub in ("schedule", "sports", "season"):
+        return RedirectResponse("/schedules?sub=" + sub, status_code=301)
     return page(request, "recordings.html", can_redetect_ads=_can_redetect_ads(request))
+
+
+@router.get("/schedules", response_class=HTMLResponse)
+def schedules(request: Request):
+    """What is set to record: Scheduled, Sports pass and Season pass."""
+    return page(request, "schedules.html", can_redetect_ads=_can_redetect_ads(request))
 
 
 # ---------- passes ----------
@@ -68,7 +78,7 @@ def recordings(request: Request):
 @router.get("/passes")
 def passes_redirect():
     """Sports passes are no longer a page of their own."""
-    return RedirectResponse("/recordings", status_code=301)
+    return RedirectResponse("/schedules", status_code=301)
 
 
 def _live_airing_id(stored, vcn, begins_at):
@@ -1527,6 +1537,6 @@ def pass_delete(pass_id: int, cancel_upcoming: str = Form("0")):
 def pass_toggle(pass_id: int):
     with db.tx() as c:
         c.execute("UPDATE passes SET enabled = 1 - enabled WHERE id = ?", (pass_id,))
-    return RedirectResponse("/recordings", status_code=303)
+    return RedirectResponse("/schedules", status_code=303)
 
 

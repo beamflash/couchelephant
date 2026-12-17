@@ -109,7 +109,7 @@ def test_the_channel_language_list_can_be_searched(settings):
 @pytest.fixture
 def add_team(page):
     _bills_game()
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click("#addrule")
     page.wait_for_selector("input[name=rmode]")
     page.check('input[name=rmode][value="smart"]')
@@ -168,7 +168,7 @@ def test_the_choice_made_is_the_choice_saved(add_team):
 
 
 def test_a_series_pass_has_no_channels_per_game(page):
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click("#addrule")
     page.wait_for_selector("input[name=rmode]")
     page.check('input[name=rmode][value="series"]')
@@ -180,7 +180,7 @@ def test_editing_a_pass_shows_and_changes_its_choice(page):
     from tests.test_passes import _mode_pass
     _bills_game()
     pid = _mode_pass("any")
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="sports"]')
     page.click(f'.passrow[data-id="{pid}"] [data-act="edit"]')
     page.wait_for_selector("#cpg", timeout=15000)
@@ -210,7 +210,7 @@ def test_opening_a_pass_does_not_offer_a_second_channel_while_the_first_records(
     from tests.test_passes import _mode_pass
     _under_way(nbc_ago=130, tele_in=170)
     _mode_pass("one")
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="sports"]')
     page.wait_for_selector(".passrow", timeout=15000)
     page.click(".passrow .pmeta")

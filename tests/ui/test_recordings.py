@@ -1,4 +1,4 @@
-"""The Recordings page: sub-tabs, the two views, passes, and adding one."""
+"""The Schedules page (what is set to record): sub-tabs, the two views, passes, and adding one."""
 import pytest
 
 from tests.ui.helpers import open_plex_settings
@@ -6,7 +6,7 @@ from tests.ui.helpers import open_plex_settings
 
 @pytest.fixture
 def recordings(page):
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".subtab")
     return page
 
@@ -37,7 +37,7 @@ def test_the_sub_tabs_are_the_same_lists_as_the_apps(recordings):
     labels = [recordings.locator(".subtab").nth(i).inner_text().strip()
               for i in range(recordings.locator(".subtab").count())]
     assert [x.split("(")[0].strip() for x in labels] == \
-        ["Scheduled", "Sports pass", "Season pass", "Recorded"]
+        ["Scheduled", "Sports pass", "Season pass"]
     assert "Next games" not in recordings.content()
 
 
@@ -47,10 +47,6 @@ def test_the_sub_tabs_switch_panes(recordings):
         recordings.click(f'.subtab[data-sub="{sub_tab}"]')
         assert recordings.locator('[data-pane="passes"]').is_visible()
         assert not recordings.locator('[data-pane="schedule"]').is_visible()
-    recordings.click('.subtab[data-sub="recorded"]')
-    assert recordings.locator('[data-pane="recorded"]').is_visible()
-    assert not recordings.locator('[data-pane="passes"]').is_visible()
-    recordings.wait_for_selector("#reclist .empty")
 
 
 def test_the_schedule_starts_empty_and_says_so(recordings):
@@ -60,7 +56,7 @@ def test_the_schedule_starts_empty_and_says_so(recordings):
 
 def test_a_booked_recording_appears_with_who_and_why(page):
     _follow_the_chiefs(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".agrow", timeout=15000)
     row = page.locator(".agrow").first
     assert "Chiefs" in row.inner_text()
@@ -70,7 +66,7 @@ def test_a_booked_recording_appears_with_who_and_why(page):
 
 def test_the_calendar_is_the_same_data_seen_differently(page):
     _follow_the_chiefs(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".agrow", timeout=15000)
     page.click('[data-view="calendar"]')
     page.wait_for_selector("#calgrid .calday", timeout=15000)
@@ -80,7 +76,7 @@ def test_the_calendar_is_the_same_data_seen_differently(page):
 
 
 def test_the_calendar_moves_month_by_month_and_comes_back(page):
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('[data-view="calendar"]')
     page.wait_for_selector("#calgrid .calday")
     first = page.locator("#calmonth").inner_text()
@@ -92,7 +88,7 @@ def test_the_calendar_moves_month_by_month_and_comes_back(page):
 
 def test_a_pass_is_listed_with_its_controls(page):
     _follow_the_chiefs(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="sports"]')
     page.wait_for_selector(".passrow", timeout=15000)
     row = page.locator(".passrow").first
@@ -106,7 +102,7 @@ def test_a_pass_is_listed_with_its_controls(page):
 
 def test_opening_a_pass_shows_what_it_will_record_and_why(page):
     _follow_the_chiefs(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="sports"]')
     page.wait_for_selector(".passrow", timeout=15000)
     page.click(".passrow .pmeta")
@@ -119,7 +115,7 @@ def test_opening_a_pass_shows_what_it_will_record_and_why(page):
 
 def test_pausing_a_pass_marks_it_paused(page):
     _follow_the_chiefs(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="sports"]')
     page.wait_for_selector(".passrow", timeout=15000)
     page.click('.passrow [data-act="toggle"]')
@@ -132,7 +128,7 @@ def test_pausing_a_pass_marks_it_paused(page):
 
 def test_removing_a_pass_empties_the_list(page):
     _follow_the_chiefs(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="sports"]')
     page.wait_for_selector(".passrow", timeout=15000)
     page.click('.passrow [data-act="remove"]')
@@ -233,7 +229,7 @@ def test_the_calendar_week_starts_where_the_viewer_says(browser, base_url, synce
     ctx, page = _page(browser, base_url, viewport={"width": 1440, "height": 900},
                       locale=locale)
     try:
-        page.goto("/recordings")
+        page.goto("/schedules")
         page.click('[data-view="calendar"]')
         page.wait_for_selector("#calgrid .caldow", timeout=20000)
         names = page.locator("#calgrid .caldow").all_inner_texts()
@@ -278,7 +274,7 @@ def test_the_panel_shows_the_settings_in_force_on_a_recording(recordings):
 
 def test_a_team_pass_is_a_sports_pass_and_not_a_season_pass(page):
     _follow_the_chiefs(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="season"]')
     page.wait_for_selector("#passlist .empty", timeout=15000)
     assert "No season pass yet" in page.locator("#passlist").inner_text()

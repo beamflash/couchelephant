@@ -517,7 +517,7 @@ def test_the_web_pages_draw_what_the_api_gives_after_an_empty_guide(client, sync
     home = client.get("/home")
     assert home.status_code == 200
     assert "/api/tv/home" in home.text and "r.art" in home.text and "esc(r.title)" in home.text
-    page = client.get("/recordings")
+    page = client.get("/schedules")
     assert page.status_code == 200 and "/api/schedule" in page.text
     cards = client.get("/api/tv/home").json()["recent"]
     assert len(cards) == 2 and all(c["title"] and c["art"] for c in cards)

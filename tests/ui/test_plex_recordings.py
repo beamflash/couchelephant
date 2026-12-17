@@ -46,7 +46,6 @@ def plex_recording(tmp_path, monkeypatch):
 
 def test_a_finished_plex_recording_is_listed_and_plays(page, plex_recording):
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow")
     row.first.wait_for()
     assert "Chiefs Game" in row.first.inner_text()
@@ -74,7 +73,6 @@ def test_delete_asks_the_red_question_and_leaves_the_file_with_the_setting_off(
     db.set_setting("plexrec_delete_in_plex", "0")
     path = db.one("SELECT plex_path FROM recordings WHERE recorded_by = 'plex'")["plex_path"]
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow")
     row.first.wait_for()
     row.first.locator("[data-del]").click()
@@ -96,7 +94,6 @@ def test_delete_asks_the_red_question_and_leaves_the_file_with_the_setting_off(
         assert rows.scan_finished(p, int(time.time())) == 1
     db.set_setting("plexrec_delete_in_plex", "1")
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row.first.wait_for()
     row.first.locator("[data-del]").click()
     assert (row.first.locator('[role="alert"]').inner_text()
@@ -177,7 +174,6 @@ def test_plex_recordings_settings(page, plex_recording):
 
     # Recordings now has no Plex card.
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     page.wait_for_selector("#reclist .empty")
     assert page.locator("#reclist .recrow").count() == 0
 
@@ -193,7 +189,6 @@ def test_plex_recordings_settings(page, plex_recording):
     sec.locator(".saved.on").wait_for()
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     page.wait_for_selector("#reclist .recrow")
     assert "Chiefs Game" in page.locator("#reclist .recrow").first.inner_text()
 
@@ -305,7 +300,6 @@ def test_plex_recording_plays_while_plex_records(page, tmp_path, monkeypatch, pl
     page.click("#tvpclose")
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow").first
     row.wait_for()
     assert "Sunday Game" in row.inner_text()
@@ -429,7 +423,6 @@ def test_copy_off_shows_the_note_and_no_play(page, tmp_path, monkeypatch, plex_c
     assert card.locator("[data-play]").count() == 0
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow").first
     row.wait_for()
     assert "No Copy Show" in row.inner_text()
@@ -474,7 +467,6 @@ def test_held_row_offers_plex_cut_version(page, tmp_path, monkeypatch, plex_clea
             if f"/recordings/{rec['id']}/position" in req.url else None)
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow").first
     row.wait_for()
     cut_btn = row.locator('[data-at="cut"]')
@@ -525,7 +517,6 @@ def test_a_canceled_recording_says_so_at_the_end(page, tmp_path, monkeypatch, pl
     assert card.locator('[data-at="start"]').is_visible()
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     row = page.locator("#reclist .recrow").first
     row.wait_for()
     assert "Canceled Show" in row.inner_text()

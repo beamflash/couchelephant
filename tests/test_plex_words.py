@@ -5,7 +5,7 @@ import pytest
 
 from tests.test_no_plex_start import _guide_source
 
-PAGES = ["/", "/guide", "/recordings", "/passes", "/settings", "/welcome"]
+PAGES = ["/", "/guide", "/recordings", "/schedules", "/passes", "/settings", "/welcome"]
 
 # The Plex words a no-Plex house may see: the optional ways to add it later,
 # and the option to also send recordings to one (off until you turn it on).

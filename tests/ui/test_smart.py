@@ -6,7 +6,7 @@ from tests.ui.helpers import open_plex_settings
 
 @pytest.fixture
 def add(page):
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click("#addrule")
     page.wait_for_selector("input[name=rmode]")
     return page
@@ -214,7 +214,7 @@ def test_a_smart_pass_appears_in_the_list_with_its_own_icon(page):
     record_routes._make_pass("smart", smart={"field": "genre", "cmp": "is", "value": "Football"},
                    name="Chiefs football")
     passes.run_passes()
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="season"]')
     page.wait_for_selector(".passrow", timeout=15000)
     row = page.locator(".passrow").first
@@ -229,7 +229,7 @@ def test_opening_a_smart_pass_shows_what_it_records_and_why(page):
     record_routes._make_pass("smart", smart={"field": "genre", "cmp": "is", "value": "Football"},
                    name="Chiefs football")
     passes.run_passes()
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="season"]')
     page.wait_for_selector(".passrow", timeout=15000)
     page.click(".passrow .pmeta")
@@ -243,7 +243,7 @@ def test_editing_a_smart_pass_opens_its_conditions(page):
     from app.routes import record as record_routes
     record_routes._make_pass("smart", smart={"field": "genre", "cmp": "is", "value": "Football"},
                    name="Chiefs football")
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="season"]')
     page.wait_for_selector(".passrow", timeout=15000)
     page.click('.passrow [data-act="edit"]')
@@ -321,7 +321,7 @@ def test_editing_a_smart_pass_shows_the_padding_it_saved(page):
     from app.routes import record as record_routes
     record_routes._make_pass("smart", smart={"field": "genre", "cmp": "is", "value": "Football"},
                    name="Football", prefs={"endOffsetMinutes": "90"})
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="season"]')
     page.wait_for_selector(".passrow", timeout=15000)
     page.click('.passrow [data-act="edit"]')
@@ -527,7 +527,7 @@ def test_a_sports_pass_shows_thirty_minutes_before_a_team_is_picked(add):
 
 
 def test_a_saved_channel_that_is_no_longer_listed_stays_chosen(page):
-    page.goto("/recordings")
+    page.goto("/schedules")
     got = page.evaluate("""async () => {
         const sf = new CE.SmartFilter({tree: {op: 'all', nodes:
             [{field: 'channel', cmp: 'is', value: '9999'}]}});

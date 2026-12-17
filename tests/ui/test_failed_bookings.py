@@ -42,7 +42,7 @@ def _a_failed_chiefs_booking(page):
 @pytest.fixture
 def failed(page):
     a = _a_failed_chiefs_booking(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".agrow", timeout=15000)
     return a
 

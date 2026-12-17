@@ -14,7 +14,6 @@ def _one(n="del"):
 
 def _open(page):
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     page.wait_for_selector("[data-del]")
 
 

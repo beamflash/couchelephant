@@ -35,7 +35,7 @@ def _asset_version():
             except OSError:
                 pass
     # Some pages still carry their own script and style, so they count too.
-    for f in ("templates/base.html", "templates/recordings.html",
+    for f in ("templates/base.html", "templates/recordings.html", "templates/schedules.html",
               "templates/guide.html", "templates/_settings.html"):
         try:
             newest = max(newest, int(os.path.getmtime(os.path.join(BASE, f))))

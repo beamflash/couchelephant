@@ -8,12 +8,12 @@ def test_the_guide_is_the_landing_page(page):
 
 
 def test_the_tabs_are_the_expected_ones_and_they_fill_the_bar(page):
-    """The same three as the apps. Home is there only where CouchElephant's
+    """The same tabs as the apps. Home is there only where CouchElephant's
     own recorder can run, which the suite's scratch install is set up for."""
     page.goto("/guide")
     tabs = page.locator(".pt-tab")
     labels = [tabs.nth(i).inner_text().strip() for i in range(tabs.count())]
-    assert labels == ["Home", "Guide", "Recordings"]
+    assert labels == ["Home", "Guide", "Recordings", "Schedules"]
     nav = page.locator("#ptnav").bounding_box()
     total = sum(tabs.nth(i).bounding_box()["width"] for i in range(tabs.count()))
     # Centred and full width, the way Ludodex does it.
@@ -25,6 +25,9 @@ def test_the_tabs_navigate(page):
     page.click('.pt-tab[data-t="recordings"]')
     page.wait_for_url("**/recordings")
     assert page.locator(".pt-tab.active").inner_text().strip() == "Recordings"
+    page.click('.pt-tab[data-t="schedules"]')
+    page.wait_for_url("**/schedules")
+    assert page.locator(".pt-tab.active").inner_text().strip() == "Schedules"
 
 
 def test_a_divider_separates_the_header_from_the_tabs(page):
@@ -118,7 +121,7 @@ def test_an_install_without_the_recorder_has_no_home_tab(page, monkeypatch):
     monkeypatch.setattr(recorder, "REC_DIR", "/nonexistent-ce-test")
     page.goto("/guide")
     labels = page.eval_on_selector_all(".pt-tab", "els => els.map(e => e.textContent.trim())")
-    assert labels == ["Guide", "Recordings"]
+    assert labels == ["Guide", "Recordings", "Schedules"]
     assert page.evaluate("window.CE_RECORDER.available") is False
 
 

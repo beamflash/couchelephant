@@ -23,7 +23,7 @@ def waiting(page):
                   "expected_at, precision, updated_at) "
                   "VALUES (?, 'tvmaze', 'ui-1', 'Gobiligook', ?, 'month', 1)",
                   (cur.lastrowid, WHEN))
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector("header")
     return page
 
@@ -60,7 +60,7 @@ def _seed_a_season(page):
                       "VALUES (?, 'tvmaze', ?, 'Longrun', ?, ?, 'day', 1)",
                       (cur.lastrowid, f"ep-{n}", f"S01E{n:02d}",
                        WHEN + n * 86400))
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector("#planmore", timeout=10000)
     return page
 
@@ -107,7 +107,7 @@ def test_no_fold_control_when_everything_already_fits(waiting):
 
 
 def test_the_card_stays_hidden_when_nothing_is_waiting(page):
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector("header")
     page.wait_for_timeout(500)
     assert not page.locator("#plancard").is_visible()

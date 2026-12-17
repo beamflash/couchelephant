@@ -44,7 +44,7 @@ def _plex_hits(page):
 
 def test_recordings_has_no_plex_word(page, tuner):
     _no_plex_house()
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector("#addrule")
     page.wait_for_timeout(800)
     assert not _plex_hits(page)

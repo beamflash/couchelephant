@@ -23,7 +23,7 @@ def season(page):
         with db.tx() as c:
             c.execute("UPDATE programs SET section = 'tv' WHERE guid = ?", (f"gs{i}",))
         recorder.book(row, "pass", pass_id=pid, pass_uid="u-msw")
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.click('.subtab[data-sub="season"]')
     page.wait_for_selector(".passrow", timeout=15000)
     return page

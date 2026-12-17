@@ -46,7 +46,7 @@ def test_a_programme_panel_fits_the_screen(phone):
 def test_the_source_picker_does_not_steal_focus_on_a_touch_screen(phone):
     """An autofocused search box throws the on-screen keyboard over the list
     the moment it opens, which is the whole control."""
-    phone.goto("/recordings")
+    phone.goto("/schedules")
     phone.tap("#addrule")
     phone.wait_for_selector("#sec-nets")
     phone.tap("#sec-nets > summary")
@@ -55,7 +55,7 @@ def test_the_source_picker_does_not_steal_focus_on_a_touch_screen(phone):
 
 
 def test_the_agenda_row_stacks_rather_than_squeezing(phone):
-    phone.goto("/recordings")
+    phone.goto("/schedules")
     phone.wait_for_selector(".subtab")
     assert phone.locator('[data-pane="schedule"]').is_visible()
     over = phone.evaluate(

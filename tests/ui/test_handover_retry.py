@@ -13,7 +13,6 @@ def test_a_stuck_handover_says_why_and_retry_now_asks_again(page):
     recorder._set(rec_id, state="finished", ended_at=now - 3600, error=WHY,
                   tried_at=now)
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     page.wait_for_selector("[data-retry]")
     text = page.locator("#reclist").inner_text()
     assert WHY in text and "tries again by itself" in text
@@ -33,7 +32,6 @@ def test_a_failed_retry_request_never_leaves_the_button_stuck(page):
     recorder._set(rec_id, state="finished", ended_at=now - 3600, error=WHY,
                   tried_at=now)
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     page.wait_for_selector("[data-retry]")
     page.route("**/retry", lambda route: route.abort())
     page.click("[data-retry]")
@@ -53,7 +51,6 @@ def test_a_held_handover_is_shown_as_a_problem_not_a_success(page):
     rec_id = recorder.book(_airing("ui-retry3", "g-ui-retry3", "5.1", now - 7200))
     recorder._set(rec_id, state="finished", ended_at=now - 3600, error=WHY, tried_at=now)
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     page.wait_for_selector("[data-retry]")
     page.route("**/retry", lambda route: route.fulfill(
         status=200, content_type="application/json",

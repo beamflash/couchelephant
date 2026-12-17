@@ -134,7 +134,7 @@ def test_email_field_starts_empty_when_the_server_says_no(page, fs):
 
 def test_failed_booking_row_has_report_button_that_attaches_the_error(page, fs):
     _a_failed_chiefs_booking(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".agrow.fail", timeout=15000)
     page.locator(".agrow.fail .reportbtn").first.click()
     page.wait_for_selector("#reportdlg.show")
@@ -150,7 +150,7 @@ def test_failed_booking_row_has_report_button_that_attaches_the_error(page, fs):
 
 def test_the_open_failure_panel_has_the_button_too(page, fs):
     _a_failed_chiefs_booking(page)
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".agrow.fail", timeout=15000)
     page.click(".agrow.fail .agtitle")
     page.wait_for_selector("#failretry")
@@ -250,7 +250,7 @@ def test_a_failed_booking_error_with_markup_round_trips_and_runs_nothing(page, f
     _a_failed_chiefs_booking(page)
     with db.tx() as c:
         c.execute("UPDATE pass_actions SET reason = ? WHERE action = 'failed'", (NASTY,))
-    page.goto("/recordings")
+    page.goto("/schedules")
     page.wait_for_selector(".agrow.fail", timeout=15000)
     page.locator(".agrow.fail .reportbtn").first.click()
     page.wait_for_selector("#reportdlg.show")

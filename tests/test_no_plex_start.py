@@ -34,7 +34,7 @@ def test_configured_is_true_with_plex(plex_url):
     assert account._configured() is True
 
 
-@pytest.mark.parametrize("path", ["/", "/guide", "/recordings", "/passes", "/settings",
+@pytest.mark.parametrize("path", ["/", "/guide", "/recordings", "/schedules", "/passes", "/settings",
                                   "/tv", "/api/tv/tuners"])
 def test_every_page_loads_with_no_plex(no_plex, tuner, client, path):
     r = client.get(path, follow_redirects=True)

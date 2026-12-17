@@ -650,7 +650,7 @@ def test_what_stays_open_shows_nothing(on):
     assert c.get("/healthz").json() == {"ok": True}
     assert "recent" not in c.get("/api/tv/hello").json()
     assert "airings" not in c.get("/healthz").text
-    for path in ("/", "/guide", "/recordings", "/passes", "/live", "/home", "/search"):
+    for path in ("/", "/guide", "/recordings", "/schedules", "/passes", "/live", "/home", "/search"):
         assert c.get(path).status_code == 303, path
     # Static files for the sign-in page are the one open directory.
     assert c.get("/static/nope-not-there").status_code in (404, 200)

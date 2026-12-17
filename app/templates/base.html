@@ -236,7 +236,7 @@ Click to sync the guide now." aria-label="Sync the guide now">
    burst on arrival. See THIRD_PARTY.md for the attribution. #}
 <nav class="pt-nav" id="ptnav" data-tab="{{ nav or '' }}">
   <span class="pt-line" id="ptline" aria-hidden="true"></span>
-  {# The same three tabs as the Apple TV and iPhone apps, in the same order.
+  {# The same tabs as the Apple TV and iPhone apps, in the same order.
      Home is what CouchElephant DVR has to show, so an install without it has
      no Home and opens on the Guide, as it always did. #}
   {% set dvr = recorder_info is defined and recorder_info.available %}
@@ -244,10 +244,10 @@ Click to sync the guide now." aria-label="Sync the guide now">
   <a class="pt-tab {{ 'active' if nav=='home' }}" data-t="home" href="/home">Home</a>
   {% endif %}
   <a class="pt-tab {{ 'active' if nav=='guide' }}" data-t="guide" href="/guide">Guide</a>
-  {# The route, the nav key and the data-t have been 'recordings' all along,
-     so links and bookmarks from when this tab was called Schedule still work. #}
   <a class="pt-tab {{ 'active' if nav=='recordings' }}" data-t="recordings"
      href="/recordings">Recordings</a>
+  <a class="pt-tab {{ 'active' if nav=='schedules' }}" data-t="schedules"
+     href="/schedules">Schedules</a>
 </nav>
 </div>
 

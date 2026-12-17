@@ -1,0 +1,1399 @@
+{% extends "base.html" %}{% set nav='schedules' %}
+{% block title %}Schedules - CouchElephant{% endblock %}
+
+{% block body %}
+<div class="pagehead">
+  <div>
+    <h1>Schedules</h1>
+    <div class="sub" style="margin:0">What {{ "your Plex server" if plex else "CouchElephant" }} will actually record{% if recorder_info is defined and recorder_info.available %}, and what CouchElephant records itself{% endif %}.</div>
+  </div>
+  <button type="button" class="addbtn" id="addrule"
+          title="Add a recording schedule" aria-label="Add a recording schedule">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+         stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+</div>
+
+{# The lists of what is set to record. What is already recorded is on the Recordings tab. #}
+<div class="subtabs">
+  <button type="button" class="subtab on" data-sub="schedule">Scheduled</button>
+  <button type="button" class="subtab" data-sub="sports">Sports pass<span class="n" id="pcount-sports"></span></button>
+  <button type="button" class="subtab" data-sub="season">Season pass<span class="n" id="pcount-season"></span></button>
+</div>
+
+{# Filled from /api/expectations. Hidden until there is something in it, so a
+   server with no waiting passes looks exactly as it did before. #}
+<div class="card" id="plancard" hidden>
+  <h2 style="margin:0 0 4px;font-size:15px">Waiting for the guide data</h2>
+  <div class="sub" style="margin-bottom:10px">
+    Announced, but not in the guide yet. Nothing here is booked. Each one
+    becomes a real recording the moment guide data carries an airing for it.
+  </div>
+  <div id="planlist"></div>
+</div>
+
+{# ---------------- Scheduled (data-sub stays 'schedule') ---------------- #}
+<div data-pane="schedule">
+  <div class="row" style="justify-content:space-between;margin-bottom:14px">
+    <div class="legend" style="margin:0">
+      <span><i class="ce"></i> CouchElephant booked it</span>
+      {% if plex %}<span><i class="plex"></i> Scheduled in Plex</span>{% endif %}
+      <span><i class="wait"></i> Waiting for the guide data</span>
+    </div>
+    <div class="viewsw">
+      <button type="button" class="on" data-view="agenda">Agenda</button>
+      <button type="button" data-view="calendar">Calendar</button>
+    </div>
+  </div>
+
+  <div data-view-pane="agenda">
+    <div class="agenda" id="agenda"></div>
+    <div class="agend" id="agmore" hidden>Loading more...</div>
+    <div class="agend" id="agdone" hidden>That is the whole schedule.</div>
+  </div>
+
+  <div data-view-pane="calendar" hidden>
+    <div class="calhead">
+      <button type="button" id="calprev" aria-label="Previous month">&lsaquo;</button>
+      <div class="m" id="calmonth"></div>
+      <button type="button" id="calnext" aria-label="Next month">&rsaquo;</button>
+      <button type="button" id="caltoday">Today</button>
+    </div>
+    <div class="calgrid" id="calgrid"></div>
+    {# Expectations that name a month or a year but no day. A calendar cell IS a
+       day, so putting them in one would state a broadcast date nobody published
+       — the thing `precision` exists to stop. They belong to the month, so they
+       sit under it. Hidden whenever the month has none. #}
+    <div class="calwait" id="calwait" hidden>
+      <h3>Waiting for the guide data</h3>
+      <div class="sub">Announced for this month, but no date yet. Nothing here is
+        booked. Each one becomes a real recording the moment guide data
+        carries an airing for it.</div>
+      <div id="calwaitlist"></div>
+    </div>
+  </div>
+</div>
+
+{# ---------------- Sports pass and Season pass: one list, two views ---------------- #}
+<div data-pane="passes" hidden>
+  <div class="sub">A pass keeps matching new airings on its own. Open one to see what
+    it will record next, and why it picked that broadcast.</div>
+  <div id="passlist"></div>
+</div>
+
+<script>
+// Helpers and the kind icons are shared. See static/js/ce.js.
+var esc = CE.esc, fmtTime = CE.fmtTime, fmtDay = CE.fmtDay, KIND_ICON = CE.KIND_ICON;
+window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
+
+// ---- sub-tabs: Scheduled, Sports pass, Season pass ----
+// Sports pass and Season pass are one list seen two ways, so they share a pane.
+window.passTab = 'sports';
+(function () {
+  var tabs = document.querySelectorAll('.subtab');
+  if (!tabs.length) return;
+  function show(t) {
+    var sub = t.dataset.sub, isPass = sub === 'sports' || sub === 'season';
+    tabs.forEach(function (x) { x.classList.toggle('on', x === t); });
+    document.querySelectorAll('[data-pane]').forEach(function (p) {
+      p.hidden = p.dataset.pane !== (isPass ? 'passes' : sub);
+    });
+    if (isPass) { window.passTab = sub; window.loadPasses(); }
+  }
+  tabs.forEach(function (t) { t.addEventListener('click', function () { show(t); }); });
+  // A link such as /schedules?sub=season opens on that list.
+  var want = new URLSearchParams(location.search).get('sub');
+  var first = want && document.querySelector('.subtab[data-sub="' + want + '"]');
+  if (first && want !== 'schedule') window.addEventListener('DOMContentLoaded', function () { show(first); });
+})();
+
+// ---- Schedule: agenda and calendar over the same data ----
+(function () {
+  var list = document.getElementById('agenda');
+  if (!list) return;
+  var more = document.getElementById('agmore'), done = document.getElementById('agdone');
+  var offset = 0, PAGE = 40, busy = false, ended = false, lastDay = '';
+
+  function row(r) {
+    // A booking Plex refused sits where the recording should have been, rather
+    // than leaving a gap that reads as "nothing was on".
+    if (r.status === 'failed') return failRow(r);
+    var h = '<div class="agrow" data-aid="' + esc(r.airing_id || '') + '">';
+    // The legend above promises a color per side. It has to appear on the
+    // rows too, or it is a key to nothing.
+    h += '<i class="own ' + (r.who === 'ce' ? 'ce' : 'plex') + '" title="' +
+         (r.who === 'ce' ? 'CouchElephant booked it' : CE.plex() ? 'Scheduled in Plex' : 'Booked elsewhere') + '"></i>';
+    h += '<div class="agwhen">' + (r.b ? fmtTime(r.b) : '') + '</div>';
+    h += r.logo ? '<img src="/logo/' + esc(r.vcn) + '" alt="">'
+                : '<span style="width:44px;flex:0 0 44px"></span>';
+    h += '<div class="agtitle">';
+    if (r.parent) h += '<span class="dim tiny">' + esc(r.parent) + '</span>';
+    h += '<b>' + esc(r.title) + '</b>';
+    // A stand-in: the slot the guide still lists under a generic name. The
+    // name Plex shows stays on the row, so "NFL Football" in Plex's own
+    // recordings list can be told apart from any other game.
+    if (r.stand_in_note) {
+      h += '<span class="agalias dim tiny">In the guide as &ldquo;' +
+           esc(r.listed_as) + '&rdquo;' + infoTip(r.stand_in_note) + '</span>';
+    }
+    h += '</div>';
+    h += '<div class="agwhy">' + (KIND_ICON[r.kind] || '') +
+         '<span>' + esc(r.reason) + '</span>' +
+         '<span class="pill ' + (r.status === 'complete' ? 'ok'
+           : r.status === 'inprogress' ? 'live' : '') + '">' +
+         esc(r.status === 'inprogress' ? 'recording' : r.status) + '</span></div>';
+    return h + '</div>';
+  }
+
+  // The note behind a small "i". Hover shows it, and so does focus, which is
+  // what a tap gives it on a phone, where there is no hover at all.
+  function infoTip(text) {
+    return '<span class="infotip" tabindex="0" role="button" aria-label="' +
+           esc(text) + '"><i aria-hidden="true">i</i>' +
+           '<span class="tipbody" role="tooltip">' + esc(text) + '</span></span>';
+  }
+
+  function failRow(r) {
+    var n = r.attempts || 1;
+    var h = '<div class="agrow fail" data-aid="' + esc(r.airing_id || '') +
+            '" data-fail="1">';
+    h += '<i class="own ce" title="CouchElephant tried to book this"></i>';
+    h += '<div class="agwhen">' + (r.b ? fmtTime(r.b) : '') + '</div>';
+    h += r.logo ? '<img src="/logo/' + esc(r.vcn) + '" alt="">'
+                : '<span style="width:44px;flex:0 0 44px"></span>';
+    h += '<div class="agtitle">';
+    if (r.parent) h += '<span class="dim tiny">' + esc(r.parent) + '</span>';
+    h += '<b>' + esc(r.title) + '</b>';
+    // The error itself, not a summary of it. Plex's own words are usually the
+    // only thing that says what to change.
+    h += '<span class="agerr">' + esc(r.error || (CE.plex() ? 'Plex refused the recording' : 'It did not record')) +
+         '</span>' + CEReport.button({
+           error: (r.title || '') + ': ' + (r.error || (CE.plex() ? 'Plex refused the recording' : 'It did not record')),
+           screen: 'recordings'}) + '</div>';
+    h += '<div class="agwhy">' + (KIND_ICON[r.kind] || '') +
+         '<span>' + esc(r.reason) + '</span>' +
+         '<span class="pill bad">NOT RECORDING' +
+         (n > 1 ? ' &middot; ' + n + ' tries' : '') + '</span></div>';
+    return h + '</div>';
+  }
+
+  function load() {
+    if (busy || ended) return;
+    busy = true; more.hidden = false;
+    fetch('/api/schedule?offset=' + offset + '&limit=' + PAGE)
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var h = '';
+        (d.rows || []).forEach(function (r) {
+          var day = r.b ? fmtDay(r.b) : 'No time set';
+          if (day !== lastDay) { h += '<div class="agday">' + esc(day) + '</div>'; lastDay = day; }
+          h += row(r);
+        });
+        list.insertAdjacentHTML('beforeend', h);
+        offset += (d.rows || []).length;
+        ended = !d.more;
+        more.hidden = true;
+        done.hidden = !ended;
+        if (!offset) {
+          list.innerHTML = '<div class="agend">Nothing is scheduled yet. Press ' +
+            '<b>+</b> above, or record something from the guide.</div>';
+        }
+        busy = false;
+        // The first page may not fill the window, so keep going until it does
+        // or the data runs out; otherwise nothing ever triggers a scroll.
+        if (!ended && document.body.scrollHeight <= window.innerHeight + 40) load();
+      })
+      .catch(function () { busy = false; more.hidden = true; });
+  }
+
+  window.addEventListener('scroll', function () {
+    if (window.innerHeight + window.scrollY > document.body.scrollHeight - 400) load();
+  });
+  load();
+
+  // Clicking a scheduled program opens the same panel the guide opens, which
+  // is where the reason and the airings live.
+  list.addEventListener('click', function (e) {
+    // The info icon explains the row. Opening the panel under it would hide
+    // the very note it was tapped for.
+    if (e.target.closest('.infotip')) return;
+    var r = e.target.closest('.agrow');
+    if (!r || !r.dataset.aid) return;
+    // A failed booking opens its own panel. The program panel cannot answer
+    // the only question worth asking here, which is why it did not record.
+    if (r.dataset.fail && window.openFailure) return window.openFailure(r.dataset.aid);
+    if (window.openProgram) window.openProgram(r.dataset.aid);
+  });
+
+  // ---- calendar over the same schedule ----
+  var grid = document.getElementById('calgrid'), label = document.getElementById('calmonth');
+  var cur = new Date(); cur.setDate(1); cur.setHours(0, 0, 0, 0);
+
+  var waitBox = document.getElementById('calwait');
+  var waitList = document.getElementById('calwaitlist');
+
+  function drawLoose(rows) {
+    // `e.when` comes from the server, which formatted it against `precision`.
+    // Formatting it here would mean re-deciding how much of the date is real,
+    // in the one place that has no way to know.
+    if (!waitBox || !waitList) return;
+    if (!rows.length) { waitBox.hidden = true; waitList.innerHTML = ''; return; }
+    waitList.innerHTML = rows.map(function (e) {
+      return '<div class="calwaitrow" data-cal-loose="' +
+             esc(e.source_id || '') + '"><b>' + esc(e.title || '') + '</b>' +
+             (e.network ? '<span class="cwwhen">' + esc(e.network) + '</span>' : '') +
+             '<span class="cwwhen">' + esc(e.when || '') + '</span></div>';
+    }).join('');
+    waitBox.hidden = false;
+  }
+
+  function drawMonth() {
+    var first = new Date(cur.getFullYear(), cur.getMonth(), 1);
+    // Back up to the start of the viewer's week, which is not always Sunday.
+    var ws = CE.weekStart();
+    var start = new Date(first);
+    start.setDate(1 - ((first.getDay() - ws + 7) % 7));
+    var end = new Date(start); end.setDate(start.getDate() + 42);
+    label.textContent = first.toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
+    grid.innerHTML = '<div class="agend" style="grid-column:1/-1">Loading...</div>';
+    // Bookings AND the things we are still waiting for. A month holding three
+    // announced games and no bookings used to draw as an empty month, which is
+    // the opposite of what the plan card was telling you two panes up.
+    Promise.all([
+      fetch('/api/schedule?limit=1000&start=' + Math.floor(start.getTime() / 1000) +
+            '&end=' + Math.floor(end.getTime() / 1000))
+        .then(function (r) { return r.json(); }),
+      // Not range-filtered: `waiting()` is the short list of what every enabled
+      // pass still owes, and it has to be re-bucketed per month anyway.
+      fetch('/api/expectations').then(function (r) { return r.json(); })
+        .catch(function () { return {rows: []}; })
+    ])
+      .then(function (both) {
+        var d = both[0], exp = both[1];
+        var byDay = {};
+        (d.rows || []).forEach(function (r) {
+          if (!r.b) return;
+          var k = new Date(r.b * 1000).toDateString();
+          (byDay[k] = byDay[k] || []).push(r);
+        });
+        // PRECISION DECIDES WHERE IT GOES, and this is the whole honesty of the
+        // feature. A kickoff (time) or an announced date (day) names a day, so
+        // it can sit in that day. A month or a year does not name one, and a
+        // cell would invent it. Anything undated is on the plan card already.
+        var loose = [];
+        (exp.rows || []).forEach(function (e) {
+          if (!e.expected_at) return;
+          var when = new Date(e.expected_at * 1000);
+          if (e.precision === 'time' || e.precision === 'day') {
+            var k = when.toDateString();
+            (byDay[k] = byDay[k] || []).push({exp: e, b: e.expected_at,
+                                              title: e.title});
+          } else if (when.getFullYear() === cur.getFullYear() &&
+                     (e.precision === 'year' || when.getMonth() === cur.getMonth())) {
+            loose.push(e);
+          }
+        });
+        drawLoose(loose);
+        var h = '';
+        CE.dayNames('short').forEach(function (n) {
+          h += '<div class="caldow">' + n + '</div>';
+        });
+        var today = new Date().toDateString();
+        for (var i = 0; i < 42; i++) {
+          var day = new Date(start); day.setDate(start.getDate() + i);
+          var items = byDay[day.toDateString()] || [];
+          var cls = 'calday' + (day.getMonth() !== cur.getMonth() ? ' out' : '') +
+                    (day.toDateString() === today ? ' today' : '');
+          h += '<div class="' + cls + '"><div class="cald">' + day.getDate() + '</div>';
+          items.slice(0, 3).forEach(function (r) {
+            if (r.exp) {
+              // No data-aid: there is no airing to open yet, and the grid's
+              // click handler keys off that attribute. Its own `when` string is
+              // the tooltip, because the server rendered it at the right
+              // precision and the browser must not re-guess one.
+              h += '<div class="calitem wait" data-cal-expectation="' +
+                   esc(r.exp.source_id || '') + '" title="' +
+                   esc(r.title + '  (waiting for the ' + (CE.plex() ? 'Plex ' : '') + 'guide data: ' +
+                       (r.exp.when || '') + ')') + '">' +
+                   '<span>' + esc(r.title) + '</span></div>';
+              return;
+            }
+            if (r.status === 'failed') {
+              h += '<div class="calitem fail" data-aid="' + esc(r.airing_id || '') +
+                   '" data-fail="1" title="' +
+                   esc(fmtTime(r.b) + '  ' + r.title +
+                       '  (NOT RECORDING: ' + (r.error || (CE.plex() ? 'Plex refused it' : 'it was refused')) + ')') +
+                   '">' + '<span>' + esc(r.title) + '</span></div>';
+              return;
+            }
+            h += '<div class="calitem' + (r.who === 'ce' ? ' ce' : '') +
+                 '" data-aid="' + esc(r.airing_id || '') + '" title="' +
+                 esc(fmtTime(r.b) + '  ' + r.title + '  (' + r.reason + ')' +
+                     (r.stand_in_note ? '\n\n' + r.stand_in_note : '')) + '">' +
+                 '<span>' + esc(r.title) + '</span></div>';
+          });
+          if (items.length > 3) {
+            h += '<div class="calmore">+' + (items.length - 3) + ' more</div>';
+          }
+          h += '</div>';
+        }
+        grid.innerHTML = h;
+      });
+  }
+
+  grid.addEventListener('click', function (e) {
+    var it = e.target.closest('.calitem');
+    if (!it || !it.dataset.aid) return;
+    if (it.dataset.fail && window.openFailure) return window.openFailure(it.dataset.aid);
+    if (window.openProgram) window.openProgram(it.dataset.aid);
+  });
+  document.getElementById('calprev').addEventListener('click', function () {
+    cur.setMonth(cur.getMonth() - 1); drawMonth();
+  });
+  document.getElementById('calnext').addEventListener('click', function () {
+    cur.setMonth(cur.getMonth() + 1); drawMonth();
+  });
+  document.getElementById('caltoday').addEventListener('click', function () {
+    cur = new Date(); cur.setDate(1); cur.setHours(0, 0, 0, 0); drawMonth();
+  });
+
+  document.querySelectorAll('.viewsw button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.viewsw button').forEach(function (x) {
+        x.classList.toggle('on', x === b);
+      });
+      document.querySelectorAll('[data-view-pane]').forEach(function (p) {
+        p.hidden = p.dataset.viewPane !== b.dataset.view;
+      });
+      if (b.dataset.view === 'calendar' && !grid.dataset.drawn) {
+        grid.dataset.drawn = '1'; drawMonth();
+      }
+    });
+  });
+})();
+
+// ---- Passes ----
+(function () {
+  var wrap = document.getElementById('passlist');
+  if (!wrap) return;
+  var open = null;
+
+  window.loadPasses = function () {
+    fetch('/api/rules').then(function (r) { return r.json(); }).then(function (d) {
+      var all = d.rules || [];
+      // A team pass is a sports pass. Everything else that keeps recording is
+      // a season pass. The same split the apps make.
+      var tabOf = function (r) {
+        return r.kind === 'team' || r.icon === 'sports' ? 'sports' : 'season';
+      };
+      ['sports', 'season'].forEach(function (t) {
+        var n = all.filter(function (r) { return tabOf(r) === t; }).length;
+        var c = document.getElementById('pcount-' + t);
+        // Bracketed, or "Sports pass 1" reads as the name of another tab.
+        if (c) c.textContent = n ? '(' + n + ')' : '';
+      });
+      var rules = all.filter(function (r) { return tabOf(r) === window.passTab; });
+      if (!rules.length) {
+        wrap.innerHTML = '<div class="empty">' + (window.passTab === 'sports'
+          ? 'No sports pass yet. Press <b>+</b> above to follow a team.'
+          : 'No season pass yet. Press <b>+</b> above to follow a program.') + '</div>';
+        return;
+      }
+      var h = '';
+      rules.forEach(function (r) {
+        var where = r.networks.concat(r.channels);
+        h += '<div class="passrow" data-id="' + esc(r.id) + '" data-who="' + r.who +
+             '" data-upcoming="' + (r.upcoming || 0) + '" data-title="' + esc(r.title) + '">' +
+             '<i class="own ' + r.who + '" title="' +
+             (r.who === 'ce' ? 'CouchElephant keeps this rule'
+                             : r.who === 'orphan' ? 'The pass was deleted'
+                             : CE.plex() ? 'Plex holds this rule' : 'This rule is held elsewhere') + '"></i>' +
+             (KIND_ICON[r.icon] || '');
+        h += '<div class="pmeta"><b>' + esc(r.title) + '</b><span class="dim tiny">' +
+             esc(r.detail) +
+             (where.length ? ' &middot; only on ' + esc(where.join(', ')) : '') +
+             ' &middot; ' + r.booked + ' booked</span></div>';
+        if (!r.enabled) h += '<span class="pill">paused</span>';
+        if (r.who === 'ce' && window.CE_RECORDER && window.CE_RECORDER.available) {
+          h += r.recorder === 'couchelephant'
+            ? '<span class="pill ce">Recorded by CouchElephant</span>'
+            : CE.plex() ? '<span class="pill plexsrc">Recorded by Plex</span>' : '';
+        }
+        h += '<div class="pacts">';
+        if (r.who === 'ce') {
+          h += '<button type="button" class="tiny" data-act="edit">Edit</button>' +
+               '<button type="button" class="tiny" data-act="toggle">' +
+                 (r.enabled ? 'Pause' : 'Resume') + '</button>';
+        }
+        if (r.who === 'orphan') {
+          h += '<button type="button" class="tiny danger" data-act="lostcancel">Cancel all</button>';
+          if (r.can_follow) {
+            h += '<button type="button" class="tiny" data-act="lostfollow">Follow again</button>';
+          }
+        } else {
+          h += '<button type="button" class="tiny danger" data-act="remove">Remove</button>';
+        }
+        h += '</div></div>';
+        if (r.who === 'ce') {
+          h += '<div class="passdetail" data-detail="' + esc(r.id) + '" hidden></div>';
+        }
+      });
+      wrap.innerHTML = h;
+    });
+  };
+
+  wrap.addEventListener('click', function (e) {
+    var rowEl = e.target.closest('.passrow');
+    if (!rowEl) return;
+    var id = rowEl.dataset.id, act = (e.target.closest('[data-act]') || {}).dataset;
+
+    if (act && act.act === 'toggle') {
+      post('/passes/' + id + '/toggle');
+      return;
+    }
+    if (act && act.act === 'remove') {
+      if (rowEl.dataset.who === 'plex') {
+        post('/api/plexrule/' + encodeURIComponent(id) + '/delete');
+        return;
+      }
+      var n = parseInt(rowEl.dataset.upcoming, 10) || 0;
+      var kind = window.passTab === 'sports' ? 'sports' : 'season';
+      // Nothing ahead means nothing to ask about.
+      if (!n) { post('/passes/' + id + '/delete', 'cancel_upcoming=0'); return; }
+      askDelete(rowEl.dataset.title, kind, n, function (cancel) {
+        post('/passes/' + id + '/delete', 'cancel_upcoming=' + (cancel ? '1' : '0'));
+      });
+      return;
+    }
+    if (act && act.act === 'lostcancel') {
+      post('/api/tv/passes/lost/' + id.replace('lost:', '') + '/cancel');
+      return;
+    }
+    if (act && act.act === 'lostfollow') {
+      post('/api/tv/passes/lost/' + id.replace('lost:', '') + '/follow');
+      return;
+    }
+    if (act && act.act === 'edit') {
+      if (window.editRule) window.editRule(id);
+      return;
+    }
+
+    if (rowEl.dataset.who === 'orphan') return;
+    // Only our own passes can explain themselves. Plex does not tell us what
+    // it would pick, so opening one of its rules has nothing to show.
+    if (rowEl.dataset.who === 'plex') return;
+    var det = wrap.querySelector('[data-detail="' + id + '"]');
+    if (open === id) { det.hidden = true; rowEl.classList.remove('open'); open = null; return; }
+    wrap.querySelectorAll('.passdetail').forEach(function (d) { d.hidden = true; });
+    wrap.querySelectorAll('.passrow').forEach(function (r) { r.classList.remove('open'); });
+    open = id; rowEl.classList.add('open');
+    det.hidden = false;
+    det.innerHTML = '<div class="empty tiny">Working out what it records next...</div>';
+    fetch('/api/rules/' + id + '/upcoming').then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) { det.innerHTML = '<div class="empty tiny">' + esc(d.error) + ' ' +
+          CEReport.button({error: d.error || 'Could not work out what it records next',
+                           screen: 'recordings'}) + '</div>'; return; }
+        if (!d.upcoming.length) {
+          det.innerHTML = '<div class="empty tiny">Nothing coming up in the guide yet.</div>';
+          return;
+        }
+        var h = '<table class="stack"><tr><th>What</th><th>Chosen airing</th>' +
+                '<th>Why</th><th>Status</th></tr>';
+        d.upcoming.forEach(function (u) {
+          h += '<tr' + (u.airing_id ? ' data-aid="' + esc(u.airing_id) + '" ' +
+               'style="cursor:pointer"' : '') + '>';
+          h += '<td>' + (u.parent ? '<span class="dim tiny">' + esc(u.parent) +
+               '</span><br>' : '') + '<b>' + esc(u.title) + '</b></td>';
+          h += '<td class="tiny dim" style="white-space:nowrap">' +
+               (u.b ? new Date(u.b * 1000).toLocaleString(undefined,
+                 {weekday: 'short', month: 'short', day: 'numeric',
+                  hour: 'numeric', minute: '2-digit'}) : '') +
+               (u.vcn ? '<br>' + esc(u.vcn + ' ' + u.call_sign) : '') + '</td>';
+          h += '<td class="tiny dim">' + esc(u.reason) +
+               (u.rejected ? '<br>' + u.rejected + ' other airing(s) rejected' : '') + '</td>';
+          h += '<td class="tiny"><span class="pill ' +
+               (u.status === 'will schedule' ? 'warn' : 'ok') + '">' +
+               esc(u.status) + '</span></td></tr>';
+        });
+        det.innerHTML = h + '</table>';
+        det.querySelectorAll('[data-aid]').forEach(function (tr) {
+          tr.addEventListener('click', function () {
+            if (window.openProgram) window.openProgram(tr.dataset.aid);
+          });
+        });
+      });
+  });
+
+  function post(url, body) {
+    fetch(url, {method: 'POST',
+                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                body: body || ''})
+      .then(function () { window.loadPasses(); });
+  }
+
+  // "Delete the Murder, She Wrote season pass?" with the recordings it still
+  // has ahead. Yes is the default: that is what people expect a delete to do.
+  function askDelete(title, kind, n, done) {
+    var d = document.createElement('div');
+    d.className = 'ovl show'; d.id = 'passdel';
+    d.innerHTML = '<div class="ovlbox" style="width:min(440px,100%);padding:22px">' +
+      '<h2 style="margin:0 0 16px;font-size:18px">Delete the ' + esc(title) + ' ' +
+      kind + ' pass?</h2>' +
+      '<div style="display:flex;flex-direction:column;gap:8px">' +
+      '<button type="button" class="primary" data-ans="yes">Also cancel the ' + n +
+      ' upcoming recording' + (n === 1 ? '' : 's') + '</button>' +
+      '<button type="button" data-ans="keep">Keep them</button>' +
+      '<button type="button" data-ans="cancel">Never mind</button></div></div>';
+    document.body.appendChild(d);
+    var yes = d.querySelector('[data-ans="yes"]'); yes.focus();
+    var close = function () { d.remove(); };
+    d.addEventListener('click', function (e) {
+      var a = (e.target.closest('[data-ans]') || {}).dataset;
+      if (!a && e.target !== d) return;
+      close();
+      if (a && a.ans === 'yes') done(true);
+      else if (a && a.ans === 'keep') done(false);
+    });
+  }
+
+  window.loadPasses();
+})();
+
+// Add a schedule. The same panel the guide shows when you press record, so
+// Plex's own options are here too. With no CouchElephant option set this books
+// a plain Plex rule and Plex takes it from there.
+(function () {
+  var opener = document.getElementById('addrule');
+  var ovl = document.getElementById('ovl'), box = document.getElementById('ovlbox');
+  if (!opener || !ovl || !box) return;
+
+  // `mode` is the choice the user makes first; `kind` is what the server is
+  // told. A Smart Pass is either a sports team or a filter, and those are two
+  // different kinds underneath, so the two are kept apart rather than one
+  // being derived from the other at the last moment.
+  var st = {mode: 'smart', sub: 'team', kind: 'team',
+            team: null, series: null, nets: [], chans: [],
+            tpl: null, pick: 0, editing: null, q: '',
+            tree: null, name: '', preview: null, confirmed: false,
+            league: '', leagues: [], cpg: 'one', cpgNote: null, langs: null};
+  // One picker, kept across panel rebuilds so its fetched list is not
+  // re-requested every time the panel redraws.
+  st.picker = new CE.SourcePicker(st, paint);
+  st.filter = new CE.SmartFilter(st, onFilterEdit);
+
+  function syncKind() {
+    st.kind = st.mode === 'series' ? 'series'
+            : st.sub === 'filter' ? 'smart' : 'team';
+  }
+
+  function shut() { ovl.classList.remove('show'); box.innerHTML = ''; }
+  ovl.addEventListener('click', function (e) { if (e.target === ovl) shut(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && ovl.classList.contains('show')) shut();
+  });
+
+  function chosen() {
+    if (st.kind === 'smart') return st.filter.usable();
+    return st.kind === 'team' ? st.team : st.series;
+  }
+  function chosenName() { return st.kind === 'team' ? (st.team && st.team.name) : st.series; }
+
+  // Who ends up owning it, said before the button is pressed. A smart filter
+  // has no Plex form at all: Plex rules follow one program or one team, and
+  // a condition tree is not something they can be told.
+  function verdict() {
+    if (st.kind === 'smart' || st.who === 'couchelephant') return 'ce';
+    if (st.cpg !== 'one') return 'ce';
+    return (st.nets.length || st.chans.length) ? 'ce' : 'plex';
+  }
+
+  function paint() {
+    var lbl = document.getElementById('rpick');
+    if (lbl) {
+      lbl.textContent = chosenName() || 'nothing yet';
+      lbl.classList.toggle('set', !!chosen());
+    }
+    st.picker.paint();
+    var go = document.getElementById('rgo');
+    if (go) {
+      go.disabled = !st.editing && !chosen();
+      if (st.kind === 'smart' && !st.editing) {
+        var big = st.preview && (st.preview.over || st.preview.loose);
+        go.textContent = big && !st.confirmed
+          ? 'Create ' + st.preview.count + ' recordings'
+          : 'Create schedule';
+        go.classList.toggle('danger', !!(big && !st.confirmed));
+      }
+    }
+    var bar = document.getElementById('optbar');
+    if (bar) {
+      var v = verdict();
+      bar.className = 'optbar ' + v;
+      var why = st.who === 'couchelephant'
+        ? '<b>CouchElephant schedule, recorded by CouchElephant.</b> It books ' +
+          'each airing and records it itself, so every one can be watched from ' +
+          'the start while it is still recording.'
+        : st.kind === 'smart'
+        ? '<b>CouchElephant schedule.</b> A Plex rule follows one program or ' +
+          'one team. It cannot be given conditions, so CouchElephant keeps this ' +
+          'rule and books each airing itself.'
+        : st.cpg !== 'one'
+        ? '<b>CouchElephant schedule.</b> A Plex rule records one channel, so ' +
+          'CouchElephant books each channel of a game itself.'
+        : v === 'ce'
+        ? '<b>CouchElephant schedule.</b> It watches the guide and books each ' +
+          'airing itself, because a Plex rule takes one channel and you have ' +
+          'named more than one source.'
+        : '<b>Plex schedule.</b> This becomes an ordinary Plex rule, and Plex ' +
+          'takes it from here.';
+      bar.innerHTML = '<i class="own ' + v + '"></i><span>' + why + '</span>';
+    }
+  }
+
+  // The Options section on its own, so Plex's settings can arrive without
+  // redrawing the panel around them. Rebuilding the lot threw away whatever
+  // condition the user was in the middle of choosing.
+  function optionsHtml() {
+    var h = '';
+    // Sport runs over. A pass with no padding clips the end of every game, so
+    // the reason the field is not zero is said next to the field.
+    if (st.sporty && !st.editing) {
+      h += '<div class="note" style="margin-bottom:10px">Sport overruns, so the ' +
+           'padding below is filled in for you. Change it if you want to; ' +
+           'CouchElephant applies it to every airing this pass books.</div>';
+    }
+    h += '<div class="optgrid">' + CE.recorderField(st.who) + '</div>';
+    h += cpgField();
+    h += keepField();
+    // Plex settings, Filter networks, Filter channels: shared, see sources.js.
+    h += st.picker.sections(st.tpl && st.tpl[st.pick] ? st.tpl[st.pick].settings : []);
+    if (st.team && !st.team.id) {
+      h += '<div class="note" style="margin-top:10px"><b>' + esc(st.team.name) +
+           '</b> is not in the guide this week. CouchElephant keeps this pass ' +
+           'and starts booking its games the moment the team appears, with the ' +
+           'settings above.</div>';
+    }
+    if (!st.tpl) {
+      h += '<div class="note" style="margin-top:10px">Plex\'s own options are ' +
+           'loading. If they never arrive, check the server under ' +
+           '<a href="/settings"><b>Settings</b></a>.</div>';
+    }
+    return h;
+  }
+
+  // What happens to this pass's recordings. Deleting is for good, so the
+  // default is keep all, and the field says what it would delete next.
+  function keepField() {
+    var e = st.editing;
+    if (!e || e.who !== 'ce') return '';
+    var k = e.keep || 'all', n = e.keep_n || 3;
+    var h = '<div class="field" style="margin-top:12px"><label for="keepsel">Keep</label>' +
+            '<select id="keepsel">';
+    [['all', 'Keep everything'], ['last_n', 'Keep the last'],
+     ['days_after_watched', 'Delete after watched']].forEach(function (o) {
+      h += '<option value="' + o[0] + '"' + (k === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+    });
+    h += '</select> <input id="keepn" type="number" min="1" max="3650" value="' + n +
+         '" style="width:76px"' + (k === 'all' ? ' hidden' : '') + '> <span class="dim tiny" id="keepunit">' +
+         (k === 'last_n' ? 'recordings' : k === 'days_after_watched' ? 'days' : '') + '</span>';
+    h += '<span class="help">The last N counts airings, so one game recorded on two ' +
+         'channels uses two places. It also removes recordings nobody has watched ' +
+         'once they are beyond N. Nothing is deleted while it is being watched.</span>' +
+         '<div class="note" id="keepnext" style="margin-top:8px" hidden></div>';
+    return h + '</div>';
+  }
+
+  // The note under the keep rule, worked out from what the rule would do now.
+  function keepNextNote() {
+    var el = document.getElementById('keepnext'), ks = document.getElementById('keepsel');
+    if (!el || !ks) return;
+    // Newest first, as the server sends them.
+    var list = ((st.editing && st.editing.keep_all) || []).slice();
+    var k = ks.value, n = parseInt(document.getElementById('keepn').value, 10) || 0, out = [];
+    if (k === 'last_n' && n > 0) out = list.slice(n).reverse();
+    if (k === 'days_after_watched' && n > 0) out = list.filter(function (x) { return x.watched; });
+    el.hidden = !out.length;
+    el.textContent = out.length ? 'Next to be deleted: ' +
+      out.slice(0, 3).map(function (x) { return x.title || 'a recording'; }).join(', ') +
+      (out.length > 3 ? ' and ' + (out.length - 3) + ' more' : '') + '.' : '';
+  }
+
+  // Channels per game. A game is often on two channels (English and Spanish,
+  // say). The default books one airing; the other two books every channel, and
+  // the cost in recordings and tuners is said before the pass is saved.
+  function cpgField() {
+    if (st.kind !== 'team' && st.kind !== 'smart') return '';
+    var pl = st.langs ? st.langs.languages.filter(function (l) {
+      return l.code === st.langs.preferred_language; })[0] : null;
+    var opts = [['one', 'One airing per game'],
+                ['preferred', 'All airings in my preferred language' +
+                              (pl ? ' (' + pl.english + ')' : '')],
+                ['any', 'All airings, any language']];
+    var h = '<div class="field" style="margin-top:12px"><label for="cpg">Channels per game</label>' +
+            '<select id="cpg">';
+    opts.forEach(function (o) {
+      h += '<option value="' + o[0] + '"' + (st.cpg === o[0] ? ' selected' : '') +
+           '>' + esc(o[1]) + '</option>';
+    });
+    h += '</select><span class="help">The same game is often on two channels, one in ' +
+         'English and one in Spanish, for example. One airing per game books the ' +
+         'live broadcast only. Your preferred language is set under Settings, Guide.' +
+         '</span><div class="note' + (st.cpgNote && st.cpgNote.kind ? ' said ' + st.cpgNote.kind : '') +
+         '" id="cpgnote"' + (st.cpgNote ? '' : ' hidden') + '>' +
+         (st.cpgNote ? esc(st.cpgNote.text) : '') + '</div></div>';
+    return h;
+  }
+
+  function wireCpg() {
+    var ks = document.getElementById('keepsel');
+    if (ks) {
+      ks.addEventListener('change', function () {
+        var n = document.getElementById('keepn'), u = document.getElementById('keepunit');
+        n.hidden = ks.value === 'all';
+        u.textContent = ks.value === 'last_n' ? 'recordings'
+                      : ks.value === 'days_after_watched' ? 'days' : '';
+        keepNextNote();
+      });
+      document.getElementById('keepn').addEventListener('input', keepNextNote);
+      keepNextNote();
+    }
+    var el = document.getElementById('cpg');
+    if (!el) return;
+    el.addEventListener('change', function () {
+      st.cpg = el.value;
+      st.cpgNote = null;
+      paint();
+      previewCpg();
+    });
+  }
+
+  function previewCpg() {
+    var note = document.getElementById('cpgnote');
+    if (!note) return;
+    if (st.cpg === 'one') { st.cpgNote = null; note.hidden = true; return; }
+    var body = {channels_per_game: st.cpg, kind: st.kind,
+                networks: JSON.stringify(st.nets), channels: JSON.stringify(st.chans)};
+    if (st.editing) body.rule_id = st.editing.id;
+    else if (st.kind === 'smart') {
+      if (!st.filter.usable()) { st.cpgNote = null; note.hidden = true; return; }
+      body.filter = JSON.stringify(st.tree);
+    } else if (st.team) {
+      body.team_id = st.team.id || ''; body.team = st.team.name;
+    } else {
+      st.cpgNote = {text: 'Pick a team to see how many recordings this adds.', kind: ''};
+      note.hidden = false; note.className = 'note'; note.textContent = st.cpgNote.text;
+      return;
+    }
+    var asked = st.cpgAsked = (st.cpgAsked || 0) + 1;
+    note.hidden = false; note.className = 'note'; note.textContent = 'Counting what this would record...';
+    fetch('/api/channels-preview', {method: 'POST', body: new URLSearchParams(body)})
+      .then(CE.readJson).then(function (d) {
+        if (asked !== st.cpgAsked) return;
+        st.cpgNote = d.ok ? {text: d.message, kind: d.over_tuners ? 'bad' : ''}
+                          : {text: d.error || 'That could not be counted.', kind: 'bad'};
+        var n = document.getElementById('cpgnote');
+        if (!n) return;
+        n.hidden = false;
+        n.className = 'note' + (st.cpgNote.kind ? ' said ' + st.cpgNote.kind : '');
+        n.textContent = st.cpgNote.text;
+      }).catch(function () {
+        if (asked !== st.cpgAsked) return;
+        st.cpgNote = {text: 'Could not reach CouchElephant.', kind: 'bad'};
+        var n = document.getElementById('cpgnote');
+        if (n) { n.className = 'note said bad'; n.textContent = st.cpgNote.text; }
+      });
+  }
+
+  function loadLangs() {
+    if (st.langs) return;
+    fetch('/api/channels/languages').then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.ok) return;
+      st.langs = d;
+      var el = document.getElementById('cpg');
+      if (el) paintOptions();
+    });
+  }
+
+  function paintOptions() {
+    var zone = document.getElementById('optzone');
+    if (!zone) return;
+    zone.innerHTML = optionsHtml();
+    wireCpg();
+    previewCpg();
+    // Once a person has changed one of Plex's settings, a new filter no longer
+    // replaces them with what Plex suggests for it.
+    zone.oninput = zone.onchange = function (e) {
+      if (e.target.dataset && e.target.dataset.set) st.tplTouched = true;
+    };
+    st.picker.wire();
+    var recby = document.getElementById('recby');
+    if (recby) {
+      recby.addEventListener('change', function () { st.who = recby.value; paint(); });
+    }
+    paint();
+  }
+
+  // ---- the smart filter -------------------------------------------------
+  //
+  // The tree, a name for it, and the count. The count is not decoration: a
+  // filter reads like one thing and books hundreds, so the number of
+  // recordings this would make is on screen before the button will work.
+
+  function smartSection() {
+    var h = '<div class="ovlsec"><h3>Conditions</h3>';
+    var meta = CE.smartMeta();
+    if (meta && meta.coverage && meta.coverage.programs) {
+      var c = meta.coverage;
+      if (c.rated < c.programs) {
+        h += '<div class="note" style="margin-bottom:8px">The guide gives a ' +
+             'content rating for ' + c.rated + ' of ' + c.programs + ' programs. ' +
+             'Tick <b>or blank</b> on a condition to include the ones it does not ' +
+             'rate.</div>';
+      }
+    }
+    h += st.filter.html();
+    h += '<div class="field" style="margin-top:12px"><label for="sfname">Name</label>' +
+         '<input id="sfname" value="' + esc(st.name) + '" ' +
+         'placeholder="Optional. Left blank, it is named after its conditions."></div>';
+    h += '<div id="sfcount" class="sfcount">Counting what this would record...</div>';
+    h += '<div id="sfsample" class="sfsample" hidden></div>';
+    return h + '</div>';
+  }
+
+  var previewTimer = null;
+
+  // The panel's own message, kept in state. Written straight to the element it
+  // was thrown away by the next redraw, which is how a confirmation looked
+  // like nothing happening. Third time this shape has bitten; last time.
+  function say(text, kind) {
+    st.msg = text ? {text: text, kind: kind || ''} : null;
+    paintMsg();
+  }
+
+  function paintMsg() {
+    var el = document.getElementById('ovlmsg');
+    if (!el) return;
+    el.className = 'note' + (st.msg && st.msg.kind ? ' said ' + st.msg.kind : '');
+    el.textContent = st.msg ? st.msg.text : '';
+    if (st.msg && st.msg.kind === 'bad') {
+      el.insertAdjacentHTML('beforeend', ' ' + CEReport.button({error: st.msg.text,
+                                                              screen: 'recordings'}));
+    }
+  }
+
+  // Drawn from state rather than straight from the answer, so redrawing the
+  // panel does not throw the count and the sample away. It did, and the count
+  // then read as though nothing had matched.
+  function paintPreview() {
+    var el = document.getElementById('sfcount');
+    if (!el) return;
+    var d = st.preview;
+    if (!d) {
+      el.className = 'sfcount' + (st.previewError ? ' bad' : '');
+      el.textContent = st.previewError ||
+        'Add a condition, and this says how much it would record.';
+      if (st.previewError) {
+        el.insertAdjacentHTML('beforeend', ' ' + CEReport.button({error: st.previewError,
+                                                                screen: 'recordings'}));
+      }
+      var s0 = document.getElementById('sfsample');
+      if (s0) { s0.hidden = true; s0.innerHTML = ''; }
+      return;
+    }
+    el.className = 'sfcount' + (d.over ? ' bad' : d.loose || !d.count ? ' warn' : '');
+    el.innerHTML = '<b>' + d.count + '</b><span>' +
+      (d.count === 1 ? 'program matches' : 'programs match') +
+      ' in the next 30 days' + (d.count ? ', and every one would be recorded' : '') +
+      '.</span>' + (d.warning ? '<span>' + esc(d.warning) + '</span>' : '');
+    var sam = document.getElementById('sfsample');
+    if (!sam) return;
+    if (!d.sample.length) { sam.hidden = true; sam.innerHTML = ''; return; }
+    var t = '<table>';
+    d.sample.forEach(function (u) {
+      t += '<tr><td>' + (u.parent ? '<span class="dim tiny">' + esc(u.parent) +
+           '</span><br>' : '') + '<b>' + esc(u.title) + '</b></td>' +
+           '<td class="dim" style="white-space:nowrap">' + CE.fmtWhen(u.b) +
+           '<br>' + esc(u.vcn + ' ' + u.call_sign) + '</td></tr>';
+    });
+    sam.innerHTML = t + '</table>';
+    sam.hidden = false;
+  }
+
+  function onFilterEdit() {
+    // A changed filter is a different question, so a previous yes to a large
+    // one does not carry over to it.
+    st.confirmed = false;
+    paint();
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(preview, 350);
+  }
+
+  // Plex's settings, on screen from the moment the panel opens.
+  //
+  // They belong to Plex, not to what you are following: every template offers
+  // the same ones. So there is nothing to wait for, and an Options box that
+  // says "choose something first" was a box with nothing in it for no reason.
+  // Any upcoming airing stands in until a real one is known.
+  function ensureTemplates(again) {
+    if (!again && (st.tpl || st.tplPending)) return;
+    st.tplPending = true;
+    // Only the newest answer counts: a filter edited twice asks twice.
+    var asked = st.tplAsked = (st.tplAsked || 0) + 1;
+    var url = st.kind === 'smart'
+      ? '/api/rules/options?kind=smart&ce_pass=1&filter=' +
+        encodeURIComponent(JSON.stringify(st.tree || null))
+      // The panel knows it is on the sports route before a team is chosen.
+      // Left to the server, the answer depended on whichever airing stood in.
+      : '/api/rules/options?kind=any&ce_pass=1' +
+        (st.sub === 'team' ? '&sporty=1' : '');
+    fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+      if (asked !== st.tplAsked) return;
+      st.tplPending = false;
+      // Asked again for a new filter, but the person set a value meanwhile:
+      // theirs stays.
+      if (!d.ok || (again && st.tplTouched)) return;
+      applyTemplates(d);
+      // Only the Options section. A full redraw would replace the condition
+      // row being edited, and the button waiting to be pressed again.
+      paintOptions();
+    }).catch(function () { if (asked === st.tplAsked) st.tplPending = false; });
+  }
+
+  function applyTemplates(d) {
+    st.tpl = d.templates;
+    st.sporty = !!d.sporty;
+    st.pick = 0;
+    if (st.editing && st.editing.prefs) {
+      // What this pass already saved, not Plex's defaults.
+      st.tpl.forEach(function (t) {
+        t.settings.forEach(function (stg) {
+          if (stg.id in st.editing.prefs) stg.value = st.editing.prefs[stg.id];
+        });
+      });
+    } else if (d.sporty && d.sports_padding) {
+      // Sport overruns, so a new sports pass arrives with padding filled in.
+      st.tpl.forEach(function (t) {
+        t.settings.forEach(function (stg) {
+          if (stg.id in d.sports_padding) stg.value = d.sports_padding[stg.id];
+        });
+      });
+    }
+  }
+
+  function preview() {
+    var box2 = document.getElementById('sfcount');
+    if (!box2) return;
+    if (!st.filter.usable()) {
+      st.preview = null; st.previewError = '';
+      paintPreview();
+      paint();
+      return;
+    }
+    box2.className = 'sfcount';
+    box2.textContent = 'Counting what this would record...';
+    fetch('/api/filter/preview', {method: 'POST', body: new URLSearchParams({
+      filter: JSON.stringify(st.tree),
+      networks: JSON.stringify(st.nets),
+      channels: JSON.stringify(st.chans)
+    })}).then(CE.readJson).then(function (d) {
+      st.preview = d.ok ? d : null;
+      st.previewError = d.ok ? '' : (d.error || 'That filter cannot be read.');
+      paintPreview();
+      paint();
+      if (st.cpg !== 'one') previewCpg();
+      // Plex's settings were first asked for with an empty filter, when any
+      // program stood in; whether that one was sport decided the padding.
+      // Asked again for what the filter now matches, unless the person has
+      // already set them.
+      if (d.ok && st.kind === 'smart' && !st.editing && !st.tplTouched) ensureTemplates(true);
+    }).catch(function () {
+      var el = document.getElementById('sfcount');
+      if (el) { el.className = 'sfcount bad'; el.textContent = 'Could not reach CouchElephant.'; }
+    });
+  }
+
+  function render() {
+    var h = '';
+    h += '<div class="ovlhead"><div class="ovlmeta">' +
+         '<div class="parent">' + (st.editing ? 'Edit' : 'Add') + '</div><h2>' +
+         (st.editing ? esc(st.editing.title) : 'A recording schedule') +
+         '</h2></div><button class="ovlclose" id="rx" aria-label="Close">&times;</button></div>';
+
+    h += '<div class="optbar" id="optbar"></div>';
+
+    if (!st.editing) {
+      h += '<div class="ovlsec"><h3>What to follow</h3>';
+      [['smart', 'Smart Pass', 'sports teams, or a smart filter'],
+       ['series', 'Program or Series', 'every episode the guide carries']
+      ].forEach(function (k) {
+        h += '<label class="pickrow' + (st.mode === k[0] ? ' on' : '') + '">' +
+             '<input type="radio" name="rmode" value="' + k[0] + '"' +
+             (st.mode === k[0] ? ' checked' : '') + '>' +
+             '<span>' + k[1] + '</span><span class="note">' + k[2] + '</span></label>';
+      });
+      h += '</div>';
+
+      if (st.mode === 'smart') {
+        h += '<div class="ovlsec"><h3>Which kind of smart pass</h3>';
+        [['team', 'Sports team', 'every game it plays, from the live broadcast'],
+         ['filter', 'Smart filter', 'anything in the guide matching your conditions']
+        ].forEach(function (k) {
+          h += '<label class="pickrow' + (st.sub === k[0] ? ' on' : '') + '">' +
+               '<input type="radio" name="rsub" value="' + k[0] + '"' +
+               (st.sub === k[0] ? ' checked' : '') + '>' +
+               '<span>' + k[1] + '</span><span class="note">' + k[2] + '</span></label>';
+        });
+        h += '</div>';
+      }
+
+      if (st.kind === 'smart') {
+        h += smartSection();
+      } else {
+        h += '<div class="ovlsec"><h3>' +
+             (st.kind === 'team' ? 'Which team' : 'Which program') + '</h3>' +
+             '<div class="rpicked">Following: <b id="rpick">nothing yet</b></div>' +
+             '<input class="fsearch rq" id="rq" autocomplete="off" value="' + esc(st.q) +
+             '" placeholder="' +
+             (st.kind === 'team' ? 'Search 1,300+ teams, pro and college...'
+                                 : 'Search programs in the guide...') +
+             '">';
+        if (st.kind === 'team') {
+          // Every league, so a long list can be cut down before scrolling is
+          // the only way through it.
+          h += '<div class="rleagues" id="rleagues"></div>';
+        }
+        h += '<div class="rlist' + (st.kind === 'team' ? ' tall' : '') +
+             '" id="rlist"></div>' +
+             (st.kind === 'team' ? '<div class="rcount" id="rcount"></div>' : '') +
+             '</div>';
+      }
+    } else if (st.kind === 'smart') {
+      h += smartSection();
+    }
+
+    // Plex's own choices, once there is something to ask Plex about.
+    if (st.tpl && st.tpl.length > 1) {
+      h += '<div class="ovlsec"><h3>What Plex records</h3>';
+      st.tpl.forEach(function (t, i) {
+        h += '<label class="pickrow' + (i === st.pick ? ' on' : '') + '">' +
+             '<input type="radio" name="rtpl" value="' + i + '"' +
+             (i === st.pick ? ' checked' : '') + '>' +
+             '<span>' + esc(t.title) + '</span></label>';
+      });
+      h += '</div>';
+    }
+
+    h += '<div class="ovlsec"><h3>Options</h3>' +
+         '<div class="ownkey"><span><i class="own ce"></i>CouchElephant</span>' +
+         '<span><i class="own plex"></i>Plex DVR</span></div>' +
+         '<div id="optzone">' + optionsHtml() + '</div>';
+    h += '</div>';
+
+    h += '<div class="ovlfoot"><button class="primary" id="rgo"' +
+         (st.editing ? '' : ' disabled') + '>' +
+         (st.editing ? 'Save pass' : 'Create schedule') + '</button>' +
+         '<button id="rcancel">Cancel</button>' +
+         '<span class="note" id="ovlmsg"></span></div>';
+    box.innerHTML = h;
+
+    document.getElementById('rx').addEventListener('click', shut);
+    document.getElementById('rcancel').addEventListener('click', shut);
+    box.querySelectorAll('input[name=rmode]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        st.mode = r.value; resetChoice(); render();
+      });
+    });
+    box.querySelectorAll('input[name=rsub]').forEach(function (r) {
+      r.addEventListener('change', function () {
+        st.sub = r.value; resetChoice(); render();
+      });
+    });
+    var nameEl = document.getElementById('sfname');
+    if (nameEl) {
+      nameEl.addEventListener('input', function () { st.name = nameEl.value; });
+    }
+    box.querySelectorAll('input[name=rtpl]').forEach(function (r) {
+      r.addEventListener('change', function () { st.pick = +r.value; render(); });
+    });
+    var q = document.getElementById('rq');
+    if (q) {
+      q.addEventListener('input', function () { st.q = q.value; search(st.q); });
+      search(st.q);
+    }
+    st.picker.wire();
+    wireCpg();
+    loadLangs();
+    previewCpg();
+    if (st.kind === 'smart') {
+      st.filter.wire();
+      // What is already known, drawn at once; then ask again in the background.
+      paintPreview();
+      preview();
+    }
+    ensureTemplates();
+    document.getElementById('rgo').addEventListener('click', create);
+    paintMsg();
+    paint();
+  }
+
+  function resetChoice() {
+    syncKind();
+    st.team = null; st.series = null; st.tpl = null; st.tplTouched = false; st.pick = 0; st.q = '';
+    st.preview = null; st.confirmed = false;
+    st.tplPending = false; st.sporty = false;
+    st.cpg = 'one'; st.cpgNote = null;
+    st.msg = null; st.busy = false;
+  }
+
+  // Once something is chosen, ask Plex what it can do with it.
+  //
+  // A CouchElephant pass books a pinned one-shot for every airing it matches,
+  // so the settings it should be offered are the one-shot template's: padding,
+  // resolution, partials, commercial detection. `ce_pass` asks for those. A
+  // rule that is about to become Plex's own gets the recurring choices
+  // instead, because that is what Plex will hold.
+  function loadTemplates() {
+    var cePass = st.kind === 'smart' || st.editing;
+    var url;
+    if (st.kind === 'smart') {
+      url = '/api/rules/options?kind=smart&filter=' +
+            encodeURIComponent(JSON.stringify(st.tree));
+    } else if (st.kind === 'team') {
+      url = st.team.id
+        ? '/api/rules/options?kind=team&team_id=' + encodeURIComponent(st.team.id)
+        : '/api/rules/options?kind=any&sporty=1';
+      if (!st.team.id) cePass = true;
+    } else {
+      url = '/api/rules/options?kind=series&series=' + encodeURIComponent(st.series);
+    }
+    if (cePass) url += '&ce_pass=1';
+    st.tplPending = true;
+    fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+      st.tplPending = false;
+      // A target of its own replaces the stand-in settings already on screen.
+      if (d.ok) applyTemplates(d);
+      // Show what this pass already saved, not Plex's defaults.
+      if (st.tpl && st.editing && st.editing.prefs) {
+        st.tpl.forEach(function (t) {
+          t.settings.forEach(function (stg) {
+            if (stg.id in st.editing.prefs) stg.value = st.editing.prefs[stg.id];
+          });
+        });
+      }
+      render();
+      if (!d.ok) {
+        var m = document.getElementById('ovlmsg');
+        if (m) { m.className = 'note said bad'; m.textContent = d.error; }
+      }
+    });
+  }
+
+  function paintLeagues(d) {
+    var wrap = document.getElementById('rleagues');
+    if (!wrap) return;
+    if (d.leagues) st.leagues = d.leagues;
+    var h = '<button type="button" class="tiny' + (st.league ? '' : ' on') +
+            '" data-league="">All</button>';
+    st.leagues.forEach(function (l) {
+      h += '<button type="button" class="tiny' + (st.league === l ? ' on' : '') +
+           '" data-league="' + esc(l) + '">' + esc(l) + '</button>';
+    });
+    wrap.innerHTML = h;
+    wrap.querySelectorAll('[data-league]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        st.league = b.dataset.league;
+        paintLeagues({});
+        search(st.q);
+      });
+    });
+  }
+
+  function paintCount(d) {
+    var el = document.getElementById('rcount');
+    if (!el) return;
+    el.textContent = d.matched + ' of ' + d.total + ' teams' +
+      (d.playing_now ? ', ' + d.playing_now + ' playing this week' : '') +
+      (d.more ? '. Showing the first ' + (d.matched - d.more) + '; search to narrow.' : '');
+  }
+
+  var timer = null;
+  function search(term) {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      var url = st.kind === 'team'
+        ? '/api/teams?q=' + encodeURIComponent(term) +
+          '&league=' + encodeURIComponent(st.league)
+        : '/api/series?q=' + encodeURIComponent(term);
+      fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+        var list = document.getElementById('rlist');
+        if (!list) return;
+        if (st.kind === 'team') { paintLeagues(d); paintCount(d); }
+        var h = '', rows = st.kind === 'team' ? (d.teams || []) : (d.series || []);
+        if (!rows.length) {
+          list.innerHTML = '<div class="fempty">Nothing matches. ' +
+            (st.kind === 'team' ? 'Try another spelling, or clear the league.'
+                                : 'Only programs still to air are listed.') + '</div>';
+          return;
+        }
+        rows.forEach(function (r2) {
+          if (st.kind === 'team') {
+            // A team with no id is in the catalog but not in the guide.
+            // Following it is allowed and it starts when the season does.
+            h += '<button type="button" class="rrow' +
+                 (st.team && st.team.name === r2.name ? ' on' : '') +
+                 '" data-team="' + (r2.id == null ? '' : r2.id) + '" data-name="' +
+                 esc(r2.name) + '"><span class="rt">' + esc(r2.name) + '</span>' +
+                 (r2.league ? '<span class="rlg">' + esc(r2.league) + '</span>' : '') +
+                 (r2.playing ? '<span class="rnow">in the guide</span>'
+                             : '<span class="rsoon">not on this week</span>') +
+                 (r2.followed ? '<span class="pill ok">following</span>' : '') +
+                 '</button>';
+          } else {
+            h += '<button type="button" class="rrow' +
+                 (st.series === r2.name ? ' on' : '') + '" data-series="' + esc(r2.name) +
+                 '"><span class="rt">' + esc(r2.name) + '</span>' +
+                 '<span class="rn">' + r2.airings + ' upcoming</span></button>';
+          }
+        });
+        list.innerHTML = h;
+        list.querySelectorAll('[data-team]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            st.team = {id: b.dataset.team || null, name: b.dataset.name};
+            // Even a team that has not played yet gets Plex's settings. They
+            // are Plex's, not the team's.
+            loadTemplates();
+          });
+        });
+        list.querySelectorAll('[data-series]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            st.series = b.dataset.series;
+            loadTemplates();
+          });
+        });
+      });
+    }, 180);
+  }
+
+  function create(e) {
+    var btn = e.target;
+    var back = st.editing ? 'Save pass' : 'Create schedule';
+    st.busy = true;
+    btn.disabled = true; btn.textContent = 'Working...';
+    var vals = {};
+    box.querySelectorAll('[data-set]').forEach(function (el) {
+      vals[el.dataset.set] = el.dataset.bool ? (el.checked ? 'true' : 'false') : el.value;
+    });
+    var url = st.editing ? '/api/rules/' + st.editing.id : '/api/rules';
+    var fields = st.editing
+      ? {networks: JSON.stringify(st.nets),
+         channels: JSON.stringify(st.chans),
+         settings: JSON.stringify(vals),
+         recorder: CE.recorderChoice(),
+         enabled: st.editing.enabled ? '1' : '0'}
+      : {kind: st.kind,
+         team_id: (st.team && st.team.id) ? st.team.id : '',
+         team: st.team ? st.team.name : '',
+         series: st.series || '',
+         networks: JSON.stringify(st.nets),
+         channels: JSON.stringify(st.chans),
+         // Plex's own index, not the position in the list shown here. The
+         // list is sorted to put the named team first; Plex lists the league
+         // first. Sending the position booked every NFL game once.
+         template: (st.tpl && st.tpl[st.pick]) ? st.tpl[st.pick].index : 0,
+         recorder: CE.recorderChoice(),
+         settings: JSON.stringify(vals)};
+    if (st.kind === 'team' || st.kind === 'smart') fields.channels_per_game = st.cpg;
+    var ksel = document.getElementById('keepsel');
+    if (st.editing && ksel) {
+      fields.keep = ksel.value;
+      if (ksel.value !== 'all') fields.keep_n = document.getElementById('keepn').value;
+    }
+    if (st.kind === 'smart') {
+      fields.filter = JSON.stringify(st.tree);
+      fields.name = st.name || '';
+      // The server asks again when a filter is loose or large. The second
+      // press is the answer, and it is the user's, not the panel's.
+      if (st.confirmed) fields.confirm = '1';
+    }
+    var body = new URLSearchParams(fields);
+    fetch(url, {method: 'POST', body: body})
+      .then(CE.readJson)
+      .then(function (j) {
+        st.busy = false;
+        say(j.message || j.error || '',
+            j.ok ? 'ok' : j.needs_confirm ? 'warn' : 'bad');
+        if (j.ok) {
+          btn.textContent = 'Done';
+          setTimeout(function () { location.reload(); }, 1100);
+          return;
+        }
+        btn.disabled = false;
+        if (j.needs_confirm) {
+          // Say yes for real. The count is in the message and on the button,
+          // so the second press is made knowing the number.
+          st.confirmed = true;
+          paint();
+          btn.textContent = 'Yes, create ' + j.count + ' recordings';
+          btn.classList.add('danger');
+          return;
+        }
+        btn.textContent = back;
+      })
+      .catch(function (err) {
+        st.busy = false;
+        say('Could not reach CouchElephant: ' + err, 'bad');
+        btn.disabled = false; btn.textContent = back;
+      });
+  }
+
+  opener.addEventListener('click', function () {
+    st.mode = 'smart'; st.sub = 'team'; syncKind();
+    st.team = null; st.series = null; st.editing = null; st.who = '';
+    st.tpl = null; st.tplTouched = false; st.pick = 0; st.q = '';
+    st.tree = null; st.name = ''; st.preview = null; st.confirmed = false;
+    st.tplPending = false; st.sporty = false; st.msg = null; st.busy = false;
+    st.cpg = 'one'; st.cpgNote = null;
+    st.nets.length = 0; st.chans.length = 0;
+    ovl.classList.add('show');
+    // The field list has to be in hand before the builder can draw itself, and
+    // it is fetched once per page rather than once per panel.
+    st.filter.ready().then(render);
+  });
+
+  // Editing a pass opens the same panel. What it follows is fixed by then, so
+  // only the source limit is offered; changing the team would be a new pass.
+  window.editRule = function (id) {
+    fetch('/api/rules').then(function (r) { return r.json(); }).then(function (d) {
+      var r = (d.rules || []).filter(function (x) { return String(x.id) === String(id); })[0];
+      if (!r) return;
+      st.kind = r.kind;
+      st.mode = r.kind === 'series' ? 'series' : 'smart';
+      st.sub = r.kind === 'smart' ? 'filter' : 'team';
+      st.team = r.kind === 'team' ? {id: r.team_id, name: r.title} : null;
+      st.series = r.kind === 'series' ? r.title : null;
+      st.tree = r.filter || null;
+      st.name = r.kind === 'smart' ? (r.title || '') : '';
+      st.tpl = null; st.tplTouched = false; st.pick = 0; st.editing = r; st.q = '';
+      st.who = r.recorder || 'plex';
+      st.cpg = r.channels_per_game || 'one'; st.cpgNote = null;
+      st.preview = null; st.confirmed = false;
+      st.nets.length = 0; st.chans.length = 0;
+      r.networks.forEach(function (n) { st.nets.push(n); });
+      r.channels.forEach(function (c) { st.chans.push(c); });
+      ovl.classList.add('show');
+      if (r.kind === 'smart') {
+        // A smart pass has no Plex template to ask about. Its conditions are
+        // the whole rule, so the builder is all that opens.
+        st.filter.ready().then(render);
+        return;
+      }
+      render();
+      // Plex's own settings are editable after creation too, so the panel
+      // fetches them and fills in what the pass already carries.
+      loadTemplates();
+    });
+  };
+})();
+</script>
+{% endblock %}

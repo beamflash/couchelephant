@@ -202,7 +202,6 @@ def test_recordings_page_shows_redetect_button_when_ai_enabled(page, tuner):
     db.set_setting("adskip_ai_recorded_provider", "anthropic")
 
     page.goto("/recordings")
-    page.click('.subtab[data-sub="recorded"]')
     btn = page.locator(f'[data-rec="{rec_id}"] [data-redetect]')
     btn.wait_for(state="visible", timeout=5000)
     btn.click()
