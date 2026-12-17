@@ -5,9 +5,12 @@ rebuilt from Plex at any time. The tables that matter are `passes` and
 `pass_actions`, because those are ours and cannot be recovered from Plex.
 """
 import json
+import logging
 import os
 import sqlite3
 import threading
+import time
+import traceback
 import uuid
 from contextlib import contextmanager
 
@@ -831,15 +834,28 @@ def connect() -> sqlite3.Connection:
     return _local.conn
 
 
+log = logging.getLogger("couchelephant.db")
+# A transaction open longer than this keeps every other writer waiting, and a
+# writer gives up after 30 s with "database is locked". The log names the
+# holder, so the next lock has a culprit (2026-12-16 had none).
+SLOW_TX_S = 5.0
+
+
 @contextmanager
 def tx():
     conn = connect()
+    began = time.monotonic()
     try:
         yield conn
         conn.commit()
     except Exception:
         conn.rollback()
         raise
+    finally:
+        held = time.monotonic() - began
+        if held > SLOW_TX_S:
+            where = "".join(traceback.format_stack(limit=4)[:-2]).strip().replace("\n", " | ")
+            log.warning("A transaction held the database %.1f s: %s", held, where)
 
 
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS will not

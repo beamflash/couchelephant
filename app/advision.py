@@ -10,6 +10,7 @@ import logging
 import math
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -61,6 +62,12 @@ SUMMARY_EVERY_S = 6 * 3600
 STATS_KEEP = 400
 AUTH_CHECK_INTERVAL_S = 6 * 3600
 FFMPEG_TIMEOUT_S = 120.0
+# A long recording makes many steps, and one bad step (a damaged spot, a reply
+# in prose) used to throw the whole check away. Now it is skipped, and the
+# check fails only when more than this share of its steps fail.
+MAX_FAILED_STEP_SHARE = 0.5
+DB_RETRY_TRIES = 5
+DB_RETRY_PAUSE_S = 2.0
 FFPROBE_TIMEOUT_S = 30.0
 HTTP_WORKERS = 3
 
@@ -434,10 +441,15 @@ def _extract_frames(
         finally:
             with _busy_lock:
                 _active_procs.discard(proc)
+    frames = _split_mjpeg(out)
     if proc.returncode != 0:
-        msg = (err or b"").decode("utf-8", "replace").strip()[:200]
+        if frames:
+            # A damaged spot late in the window: keep what was read.
+            return frames
+        # The last lines say why; the first ones are often harmless warnings.
+        msg = (err or b"").decode("utf-8", "replace").strip()[-200:]
         raise RuntimeError(f"ffmpeg exited {proc.returncode}: {msg}")
-    return _split_mjpeg(out)
+    return frames
 
 
 def _probe_duration(src: str) -> float | None:
@@ -735,16 +747,40 @@ def scan_recording(
         if float(r["end_s"]) > win_start and float(r["start_s"]) < win_end
     ]
 
+    # Steps that could not be checked. One is skipped; too many fail the check.
+    steps = {"total": 0, "failed": 0, "last": ""}
+    steps_lock = threading.Lock()
+
+    def _step_failed(what: str, exc: Exception) -> None:
+        with steps_lock:
+            steps["failed"] += 1
+            steps["last"] = str(exc)
+        log.info("AI ad check, recording %s: skipped %s: %s", rec_id, what, exc)
+
     # Build Pass 1 sheet jobs first, keeping ffmpeg reads sequential and bounded.
     sheet_jobs: list[tuple[float, float, bytes, str]] = []
     t0 = win_start
     while t0 < win_end - 1.0:
         t1 = min(win_end, t0 + sheet_dur)
-        src = _resolve_current_src(rec, src)
-        frames = _extract_frames(rec_id, src, t0, t1 - t0, step_s, nokey=True)
+        if t0 > win_start and t1 - t0 < step_s:
+            # A tail shorter than one sample holds no frame to read, and
+            # ffmpeg fails on it (recording 11, 2026-12-16: a 4 s tail).
+            break
+        steps["total"] += 1
+        try:
+            src = _resolve_current_src(rec, src)
+            frames = _extract_frames(rec_id, src, t0, t1 - t0, step_s, nokey=True)
+        except (RuntimeError, OSError) as exc:
+            _step_failed(f"{_fmt_stamp(t0)}-{_fmt_stamp(t1)}", exc)
+            t0 = t1
+            continue
         if not frames:
             if not sheet_jobs:
-                raise RuntimeError(f"ffmpeg returned no frames for recording {rec_id}")
+                _step_failed(f"{_fmt_stamp(t0)}-{_fmt_stamp(t1)}",
+                             RuntimeError(f"ffmpeg returned no frames for recording {rec_id}"))
+                t0 = t1
+                continue
+            steps["total"] -= 1
             break
         sheet_bytes = build_sheet(
             frames,
@@ -762,18 +798,33 @@ def scan_recording(
         sheet_jobs.append((t0, t1, sheet_bytes, prompt))
         t0 = t1
 
+    if not sheet_jobs:
+        raise RuntimeError(steps["last"] or f"ffmpeg returned no frames for recording {rec_id}")
+
     max_workers = 1 if provider_id in aiservices.CLI_PROVIDERS else HTTP_WORKERS
 
     def _run_pass1_job(job: tuple[float, float, bytes, str]):
         jt0, jt1, img, pr = job
-        resp = aiservices.analyze_vision(
-            provider_id, chosen_model, img, pr, PASS1_SCHEMA, role="fast",
-        )
-        return (jt0, jt1, _validate_pass1(resp))
+        try:
+            resp = aiservices.analyze_vision(
+                provider_id, chosen_model, img, pr, PASS1_SCHEMA, role="fast",
+            )
+            return (jt0, jt1, _validate_pass1(resp))
+        except (aiservices.BadReplyError, ValueError) as exc:
+            # The standard detector's breaks still cover this piece.
+            _step_failed(f"{_fmt_stamp(jt0)}-{_fmt_stamp(jt1)}", exc)
+            return None
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
-        pass1_results = _map_ordered(pool, _run_pass1_job, sheet_jobs)
+        pass1_results = [r for r in _map_ordered(pool, _run_pass1_job, sheet_jobs) if r is not None]
 
+    def _check_steps() -> None:
+        if steps["total"] and steps["failed"] / steps["total"] > MAX_FAILED_STEP_SHARE:
+            raise RuntimeError(
+                f"{steps['failed']} of {steps['total']} steps could not be checked; last: {steps['last']}"
+            )
+
+    _check_steps()
     coarse = _stitch_pass1(pass1_results, step_s)
     candidates = adskip.merge_breaks(coarse + comskip_breaks, min_gap_s=MERGE_GAP_S)
     if not candidates:
@@ -852,6 +903,21 @@ def scan_recording(
         return cur
 
     def _run_pass2_candidate(cand: tuple[float, float]) -> tuple[float, float] | None:
+        try:
+            return _pass2_one(cand)
+        except aiservices.AIError as exc:
+            if not isinstance(exc, aiservices.BadReplyError):
+                raise
+            err: Exception = exc
+        except (RuntimeError, OSError, ValueError) as exc:
+            err = exc
+        _step_failed(f"edges of {_fmt_stamp(cand[0])}-{_fmt_stamp(cand[1])}", err)
+        # Unchecked: keep it only where the standard detector found it too.
+        if any(s < cand[1] and e > cand[0] for s, e in comskip_breaks):
+            return (round(cand[0], 2), round(cand[1], 2))
+        return None
+
+    def _pass2_one(cand: tuple[float, float]) -> tuple[float, float] | None:
         c_start, c_end = cand
         matched = _match_recon_candidate(c_start, c_end, recon_ad_hits, win_start, win_end)
         if matched is not None:
@@ -873,8 +939,10 @@ def scan_recording(
             return None
         return (round(s, 2), round(e, 2))
 
+    steps["total"] += len(candidates)
     with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
         verified_raw = _map_ordered(pool, _run_pass2_candidate, candidates)
+    _check_steps()
 
     verified = [
         pair
@@ -1140,6 +1208,25 @@ def _maybe_log_summary(cur: int) -> None:
         log.info("%s", summary_line(cur))
 
 
+def _retry_locked(write):
+    """Run a database write, waiting out a busy database.
+
+    A write that meets a busy database for 30 s fails with "database is
+    locked", and that used to throw away a whole finished check (recording
+    47, 2026-12-16). The write is in one transaction, so trying again is safe.
+    """
+    for attempt in range(DB_RETRY_TRIES):
+        try:
+            return write()
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) and "busy" not in str(exc):
+                raise
+            if attempt + 1 >= DB_RETRY_TRIES or _stopping.is_set():
+                raise
+            log.info("Database busy, saving the AI ad check again (try %s)", attempt + 2)
+            time.sleep(DB_RETRY_PAUSE_S * (attempt + 1))
+
+
 def _process_finished(rec, now: int) -> None:
     rec_id = rec["id"]
     began = time.monotonic()
@@ -1148,18 +1235,21 @@ def _process_finished(rec, now: int) -> None:
         breaks = scan_recording(rec)
         if _stopping.is_set():
             return
-        with db.tx() as c:
-            c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
-            c.executemany(
-                "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
-                "VALUES (?, ?, ?, 1, 'ai')",
-                [(rec_id, s, e) for s, e in breaks],
-            )
-            c.execute(
-                "UPDATE recordings SET ads_ai_state = 'done', ads_ai_tried_at = ?, "
-                "ads_ai_error = NULL, ads_final = 1, updated_at = ? WHERE id = ?",
-                (now, now, rec_id),
-            )
+        def save():
+            with db.tx() as c:
+                c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+                c.executemany(
+                    "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+                    "VALUES (?, ?, ?, 1, 'ai')",
+                    [(rec_id, s, e) for s, e in breaks],
+                )
+                c.execute(
+                    "UPDATE recordings SET ads_ai_state = 'done', ads_ai_tried_at = ?, "
+                    "ads_ai_error = NULL, ads_final = 1, updated_at = ? WHERE id = ?",
+                    (now, now, rec_id),
+                )
+
+        _retry_locked(save)
         _set_progress(rec_id, None)
         _note_check(rec, "recording", True, time.monotonic() - began, base, breaks)
         if breaks and adrecon.enabled():
@@ -1173,13 +1263,14 @@ def _process_finished(rec, now: int) -> None:
             return
         log.warning("AI ad detection failed for recording %s: %s", rec_id, exc)
         _note_check(rec, "recording", False, time.monotonic() - began, base, [], error=_scrub_error(exc))
-        recorder._set(
+        err_text = _scrub_error(exc)
+        _retry_locked(lambda: recorder._set(
             rec_id,
             ads_ai_state="failed",
             ads_ai_tried_at=now,
-            ads_ai_error=_scrub_error(exc),
+            ads_ai_error=err_text,
             updated_at=now,
-        )
+        ))
     try:
         health.refresh_ai_adskip(now)
     except Exception:  # noqa: BLE001
@@ -1209,18 +1300,21 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
             if r["source"] != "ai" and not (win_start <= float(r["start_s"]) < win_end)
         ]
         ai_merged = adskip.merge_breaks(covered + new_breaks, min_gap_s=MERGE_GAP_S)
-        with db.tx() as c:
-            c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
-            c.executemany(
-                "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
-                "VALUES (?, ?, ?, 0, 'ai')",
-                [(rec_id, s, e) for s, e in ai_merged],
-            )
-            c.executemany(
-                "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
-                "VALUES (?, ?, ?, 0, 'comskip')",
-                [(rec_id, s, e) for s, e in future_comskip],
-            )
+        def save():
+            with db.tx() as c:
+                c.execute("DELETE FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+                c.executemany(
+                    "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+                    "VALUES (?, ?, ?, 0, 'ai')",
+                    [(rec_id, s, e) for s, e in ai_merged],
+                )
+                c.executemany(
+                    "INSERT INTO ad_breaks (recording_id, start_s, end_s, final, source) "
+                    "VALUES (?, ?, ?, 0, 'comskip')",
+                    [(rec_id, s, e) for s, e in future_comskip],
+                )
+
+        _retry_locked(save)
         _set_progress(rec_id, win_end, (win_start, win_end), ok=True)
         _note_check(rec, rec["kind"], True, time.monotonic() - began, base, new_breaks,
                     window=(win_start, win_end))

@@ -1,0 +1,202 @@
+"""AI ad checks must finish on recordings of any length (owner, 2026-12-16).
+
+The first backfill failed 3 of 23 recordings, each on a single bad step: a
+4-second tail that gave ffmpeg no frame, one AI reply that was not JSON, and
+one database write that met a busy database. A long recording makes many
+steps, so one bad step must never throw away the whole check.
+"""
+import os
+import sqlite3
+import time
+
+import pytest
+
+from app import adskip, advision, aiservices, db, recorder
+from tests.test_advision import _add_provider, _insert_recording, _jpeg_bytes
+
+
+@pytest.fixture(autouse=True)
+def _cleanup():
+    yield
+    advision.shutdown()
+
+
+def _setup(uid, duration):
+    _add_provider("gemini", api_key="key-123")
+    db.set_setting("adskip_ai_enabled", "1")
+    db.set_setting("adskip_ai_recorded_provider", "gemini")
+    db.set_setting("adskip_ai_recorded_model", "auto:fast")
+    rec_id = _insert_recording(uid=uid, ads_final=1)
+    src = recorder.broadcast_path(uid)
+    os.makedirs(os.path.dirname(src), exist_ok=True)
+    with open(src, "wb") as f:
+        f.write(b"fake-ts")
+    return rec_id
+
+
+def _no_ads(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
+    if "PASS 1" in prompt:
+        return {"breaks": []}
+    return {"is_ad": True, "start_s": 0.0, "end_s": 0.0,
+            "needs_expand_left": False, "needs_expand_right": False}
+
+
+@pytest.mark.parametrize("duration", [15364.0, 8 * 3600 + 7.0, 24 * 60 + 3.0])
+def test_a_tail_shorter_than_one_step_is_not_read(monkeypatch, duration):
+    # ffmpeg fails when its window holds no frame to sample (recording 11,
+    # 2026-12-16: 15364 s long, last piece 4 s).
+    rec_id = _setup(f"u-tail-{int(duration)}", duration)
+    monkeypatch.setattr(advision, "_probe_duration", lambda s: duration)
+
+    def fake_extract(rid, path, t0, dur, step_s, *, nokey=True):
+        if dur < step_s:
+            raise RuntimeError("ffmpeg exited 234: Invalid frame dimensions 0x0.")
+        return [_jpeg_bytes() for _ in range(max(1, int(dur // step_s)))]
+
+    monkeypatch.setattr(advision, "_extract_frames", fake_extract)
+    monkeypatch.setattr(aiservices, "analyze_vision", _no_ads)
+    assert advision._run_next(now=1_700_001_000) is True
+    assert recorder.get(rec_id)["ads_ai_state"] == "done"
+
+
+def test_one_unreadable_piece_keeps_the_rest_and_its_standard_break(monkeypatch):
+    rec_id = _setup("u-bad-piece", 3 * 3600.0)
+    monkeypatch.setattr(advision, "_probe_duration", lambda s: 3 * 3600.0)
+    # The standard detector found a break inside the piece that cannot be read.
+    adskip._store(rec_id, [(4000.0, 4120.0)], final=True, source="comskip")
+
+    def fake_extract(rid, path, t0, dur, step_s, *, nokey=True):
+        if nokey and t0 <= 4000.0 < t0 + dur:
+            raise RuntimeError("ffmpeg exited 1: damaged stream")
+        return [_jpeg_bytes() for _ in range(max(1, int(dur // step_s)))]
+
+    def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
+        if "PASS 1" in prompt:
+            return {"breaks": []}
+        # Pass 2 still confirms the standard break from frames near its edges.
+        return {"is_ad": True, "start_s": 4000.0, "end_s": 4120.0,
+                "needs_expand_left": False, "needs_expand_right": False}
+
+    monkeypatch.setattr(advision, "_extract_frames", fake_extract)
+    monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
+    assert advision._run_next(now=1_700_001_000) is True
+    assert recorder.get(rec_id)["ads_ai_state"] == "done"
+    rows = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+    assert [(r["start_s"], r["end_s"]) for r in rows] == [(4000.0, 4120.0)]
+
+
+def test_a_recording_with_no_readable_piece_still_fails(monkeypatch):
+    rec_id = _setup("u-all-bad", 3600.0)
+    monkeypatch.setattr(advision, "_probe_duration", lambda s: 3600.0)
+
+    def fake_extract(rid, path, t0, dur, step_s, *, nokey=True):
+        raise RuntimeError("ffmpeg exited 1: no such file")
+
+    monkeypatch.setattr(advision, "_extract_frames", fake_extract)
+    monkeypatch.setattr(aiservices, "analyze_vision", _no_ads)
+    advision._run_next(now=1_700_001_000)
+    rec = recorder.get(rec_id)
+    assert rec["ads_ai_state"] == "failed"
+    assert "ffmpeg" in rec["ads_ai_error"]
+
+
+def test_a_failed_edge_check_keeps_the_standard_break(monkeypatch):
+    rec_id = _setup("u-edge-fail", 3600.0)
+    monkeypatch.setattr(advision, "_probe_duration", lambda s: 3600.0)
+    adskip._store(rec_id, [(600.0, 720.0)], final=True, source="comskip")
+    monkeypatch.setattr(advision, "_extract_frames",
+                        lambda rid, p, t0, dur, step_s, *, nokey=True:
+                        [_jpeg_bytes() for _ in range(max(1, int(dur // step_s)))])
+
+    def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
+        if "PASS 1" in prompt:
+            return {"breaks": []}
+        raise aiservices.BadReplyError("Gemini returned non-JSON output.", kind="runtime", provider="gemini")
+
+    monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
+    assert advision._run_next(now=1_700_001_000) is True
+    assert recorder.get(rec_id)["ads_ai_state"] == "done"
+    rows = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+    assert [(r["start_s"], r["end_s"]) for r in rows] == [(600.0, 720.0)]
+
+
+def test_a_signed_out_service_still_fails_the_check(monkeypatch):
+    # Only a bad step is skipped. A service that cannot answer at all fails.
+    rec_id = _setup("u-auth", 3600.0)
+    monkeypatch.setattr(advision, "_probe_duration", lambda s: 3600.0)
+    monkeypatch.setattr(advision, "_extract_frames",
+                        lambda rid, p, t0, dur, step_s, *, nokey=True:
+                        [_jpeg_bytes() for _ in range(max(1, int(dur // step_s)))])
+
+    def fake_analyze(*a, **k):
+        raise aiservices.AIError("Gemini sign-in expired.", kind="auth_expired", provider="gemini")
+
+    monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
+    advision._run_next(now=1_700_001_000)
+    assert recorder.get(rec_id)["ads_ai_state"] == "failed"
+
+
+def test_a_reply_that_is_not_json_is_asked_again_once(monkeypatch):
+    _add_provider("gemini", api_key="key-123")
+    monkeypatch.setattr(aiservices, "_resolve_for_call", lambda p, m, r: "gemini-flash")
+    replies = ["I looked at the frames and", '{"breaks": []}']
+    calls = []
+
+    def fake_http(provider_id, row, model, image_bytes, prompt, schema, timeout):
+        calls.append(model)
+        text = replies.pop(0)
+        return aiservices._extract_json_dict(text, provider_id), 10, 5
+
+    monkeypatch.setattr(aiservices, "_call_http_vision", fake_http)
+    out = aiservices.analyze_vision("gemini", "auto:fast", _jpeg_bytes(), "PASS 1", {})
+    assert out == {"breaks": []}
+    assert len(calls) == 2
+
+
+def test_two_bad_replies_in_a_row_still_raise(monkeypatch):
+    _add_provider("gemini", api_key="key-123")
+    monkeypatch.setattr(aiservices, "_resolve_for_call", lambda p, m, r: "gemini-flash")
+
+    def fake_http(provider_id, row, model, image_bytes, prompt, schema, timeout):
+        return aiservices._extract_json_dict("no json here", provider_id), 10, 5
+
+    monkeypatch.setattr(aiservices, "_call_http_vision", fake_http)
+    with pytest.raises(aiservices.AIError, match="non-JSON"):
+        aiservices.analyze_vision("gemini", "auto:fast", _jpeg_bytes(), "PASS 1", {})
+
+
+def test_a_busy_database_is_waited_out(monkeypatch):
+    tries = []
+
+    def write():
+        tries.append(1)
+        if len(tries) < 3:
+            raise sqlite3.OperationalError("database is locked")
+        return "ok"
+
+    monkeypatch.setattr(advision, "DB_RETRY_PAUSE_S", 0.01)
+    assert advision._retry_locked(write) == "ok"
+    assert len(tries) == 3
+
+
+def test_other_database_errors_are_not_retried(monkeypatch):
+    tries = []
+
+    def write():
+        tries.append(1)
+        raise sqlite3.OperationalError("no such table: nope")
+
+    with pytest.raises(sqlite3.OperationalError):
+        advision._retry_locked(write)
+    assert len(tries) == 1
+
+
+def test_a_long_transaction_names_its_holder(monkeypatch, caplog):
+    # The 2026-12-16 lock had no culprit in the log. The next one will.
+    monkeypatch.setattr(db, "SLOW_TX_S", 0.0)
+    with caplog.at_level("WARNING", logger="couchelephant.db"):
+        with db.tx() as c:
+            c.execute("SELECT 1")
+            time.sleep(0.01)
+    assert any("held the database" in r.getMessage() and "test_ai_long_recordings" in r.getMessage()
+               for r in caplog.records)

@@ -6,6 +6,7 @@ import base64
 import datetime
 import io
 import json
+import logging
 import os
 import re
 import shlex
@@ -22,6 +23,8 @@ import httpx
 from PIL import Image
 
 from . import aimodels, db, paths
+
+log = logging.getLogger("couchelephant.aiservices")
 
 PROVIDERS: tuple[str, ...] = (
     "anthropic",
@@ -160,6 +163,11 @@ class AIError(RuntimeError):
         super().__init__(message)
         self.kind = kind
         self.provider = provider
+
+
+class BadReplyError(AIError):
+    """The service answered, but not with the JSON asked for. The service
+    itself works, so this is asked again and never pauses the service."""
 
 
 class _ModelNotFoundError(Exception):
@@ -684,7 +692,7 @@ def _strip_code_fence(text: str) -> str:
 def _extract_json_dict(text: str, provider_id: str) -> dict[str, Any]:
     cleaned = _strip_code_fence(text)
     if not cleaned:
-        raise AIError(f"{_label(provider_id)} returned an empty response.", kind="runtime", provider=provider_id)
+        raise BadReplyError(f"{_label(provider_id)} returned an empty response.", kind="runtime", provider=provider_id)
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError:
@@ -694,20 +702,27 @@ def _extract_json_dict(text: str, provider_id: str) -> dict[str, Any]:
             try:
                 parsed = json.loads(cleaned[start : end + 1])
             except json.JSONDecodeError as exc:
-                raise AIError(
+                _log_bad_reply(provider_id, cleaned)
+                raise BadReplyError(
                     f"{_label(provider_id)} returned invalid JSON.",
                     kind="runtime",
                     provider=provider_id,
                 ) from exc
         else:
-            raise AIError(
+            _log_bad_reply(provider_id, cleaned)
+            raise BadReplyError(
                 f"{_label(provider_id)} returned non-JSON output.",
                 kind="runtime",
                 provider=provider_id,
             ) from None
     if not isinstance(parsed, dict):
-        raise AIError(f"{_label(provider_id)} returned unexpected JSON shape.", kind="runtime", provider=provider_id)
+        raise BadReplyError(f"{_label(provider_id)} returned unexpected JSON shape.", kind="runtime", provider=provider_id)
     return parsed
+
+
+def _log_bad_reply(provider_id: str, text: str) -> None:
+    # What came back, so a model that keeps answering in prose can be seen.
+    log.info("%s reply was not JSON: %r", _label(provider_id), _scrub_text(text[:200]))
 
 
 def _check_http_error(resp: httpx.Response, provider_id: str, secret: str = "") -> None:
@@ -1531,7 +1546,7 @@ def _parse_cli_output(
         return parsed_result, est_in, est_out
 
     if not isinstance(envelope, dict):
-        raise AIError(f"{_label(provider_id)} returned unexpected JSON shape.", kind="runtime", provider=provider_id)
+        raise BadReplyError(f"{_label(provider_id)} returned unexpected JSON shape.", kind="runtime", provider=provider_id)
 
     if envelope.get("is_error") is True or (
         envelope.get("error") and "structured_output" not in envelope and "response" not in envelope
@@ -1739,7 +1754,21 @@ def _resolve_for_call(provider_id: str, chosen_model: str, role: str) -> str:
     return resolved
 
 
-def _execute_vision_with_retry(
+# One reply in prose is a model's slip, not a broken service: ask again once.
+BAD_REPLY_TRIES = 2
+
+
+def _execute_vision_with_retry(*args, **kwargs) -> tuple[dict[str, Any], int, int]:
+    for attempt in range(BAD_REPLY_TRIES):
+        try:
+            return _execute_vision_once(*args, **kwargs)
+        except BadReplyError:
+            if attempt + 1 >= BAD_REPLY_TRIES:
+                raise
+    raise AssertionError("unreachable")
+
+
+def _execute_vision_once(
     provider_id: str,
     chosen_model: str,
     image_bytes: bytes,
@@ -1823,6 +1852,9 @@ def analyze_vision(
             role=role,
             timeout=timeout,
         )
+    except BadReplyError:
+        # The service answered, so it stays on; the caller skips this step.
+        raise
     except AIError as exc:
         _record_failure(provider_id, exc)
         raise
