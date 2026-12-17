@@ -1,6 +1,20 @@
 # Changelog
 
-## 1.5.93 - 2026-12-16
+## 1.5.93 - 2026-12-17
+
+### Changed
+
+- **AI ad detection is more accurate and cheaper.** The AI now only says
+  which frames are ads, and CouchElephant works out where each break starts
+  and ends. Before, the AI read the times off the pictures itself, and it
+  often cut breaks short or ran them into the show. In tests on real
+  recordings, the fast models (such as Claude Haiku) now match the bigger
+  ones, each check uses 30 to 40% fewer tokens, and it finishes
+  sooner.
+- **Skip ad comes sooner on live TV.** Live TV and a recording you are
+  watching while it records are checked every 4 minutes. A check that ends
+  in the middle of a break looks again 2.5 minutes later. Before, Skip ad
+  could come up to 10 minutes after a break ended.
 
 ### Fixed
 
@@ -11,6 +25,10 @@
   asked again once and no longer pauses the service. A check fails only
   when more than half of its steps fail, or when the service is signed out
   or out of quota.
+- **A busy disk no longer skips pieces of long recordings.** Reading a
+  piece gets more time the longer the piece is, and a piece that still runs
+  out of time is read once more. An 8.7-hour test skipped 5 pieces while
+  four shows recorded at once.
 - **A short last piece no longer fails the check.** When a recording ended
   a few seconds into its last piece, ffmpeg found no picture there and the
   whole check failed.
