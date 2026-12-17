@@ -742,6 +742,15 @@
             <button type="button" id="recdefault">Use the standard folder</button>
             <span class="note" id="recmsg" role="status"></span>
           </div>
+          <div class="field" data-find="storage bar header show how full storage percent">
+            <label class="row">
+              <input type="checkbox" id="storagebar" {{ 'checked' if settings.storage_bar == '1' }}>
+              <span>Show how full storage is</span>
+            </label>
+            <span class="help">A thin bar in the top corner of every page, for everyone who
+              uses CouchElephant. It turns amber when less than 50 GB is left.</span>
+            <span class="note" id="storagebarmsg" role="status"></span>
+          </div>
           <div class="setblock">
             <div class="field" data-find="library folder finished recordings no plex">
               <label for="libfolder">Library folder</label>
@@ -755,6 +764,12 @@
               <button type="button" class="primary" id="libsave">Save</button>
               <span class="note" id="libmsg" role="status"></span>
             </div>
+          </div>
+          <div class="setblock" data-find="biggest recordings largest delete free up space">
+            <h3>Biggest recordings</h3>
+            <p class="help">The 20 largest, biggest first. Delete one to free the room.</p>
+            <ul class="biglist" id="bigrecs"></ul>
+            <span class="note" id="bigmsg" role="status"></span>
           </div>
         </div>
       </section>

@@ -838,10 +838,7 @@ window.wireSettings = function (root) {
   if (!storage) return;
   {
     var q$ = function (id) { return root.querySelector('#' + id); };
-    var gb = function (n) {
-      return n == null ? '?' : (n >= 1024 * Math.pow(1024, 3)
-        ? (n / Math.pow(1024, 4)).toFixed(1) + ' TB' : Math.round(n / Math.pow(1024, 3)) + ' GB');
-    };
+    var gb = CE.gb;
     var say = function (el, ok, text) { el.className = 'note' + (ok ? ' ok' : ' bad'); el.textContent = text; };
     var post = function (url, data) {
       return fetch(url, {method: 'POST', body: new URLSearchParams(data)}).then(CE.readJson);
@@ -908,6 +905,70 @@ window.wireSettings = function (root) {
       picker.hidden = !picker.hidden;
       if (!picker.hidden) browse(q$('recfolder').value);
     });
+
+    // The header bar's switch saves the moment it is flipped.
+    var barOn = q$('storagebar');
+    barOn.addEventListener('change', function () {
+      var msg = q$('storagebarmsg');
+      post('/settings/recorder', {storage_bar: barOn.checked ? '1' : '0'}).then(function () {
+        say(msg, true, 'Saved.');
+        if (CE.refreshStorageBar) CE.refreshStorageBar();
+      }).catch(function () {
+        barOn.checked = !barOn.checked;
+        say(msg, false, 'That did not work.');
+      });
+    });
+
+    // The biggest recordings, with a two-step delete that stays on this list.
+    var bigList = q$('bigrecs'), bigSure = null, bigItems = [];
+    var drawBig = function () {
+      if (!bigItems.length) { bigList.innerHTML = '<li class="help">No finished recordings yet.</li>'; return; }
+      bigList.innerHTML = bigItems.map(function (it) {
+        var sure = bigSure === it.id;
+        return '<li class="bigrow" data-id="' + it.id + '"><span class="bigsize">' + CE.gb(it.bytes) +
+          '</span><span class="bigname"><b>' + CE.esc(it.title) + '</b>' +
+          (it.subtitle ? ' <span class="dim">' + CE.esc(it.subtitle) + '</span>' : '') + '</span>' +
+          (sure
+            ? '<button type="button" class="tiny danger sure" data-bigdel="1">Yes, delete the recording and its file</button>' +
+              '<button type="button" class="tiny" data-bigkeep="1">Keep it</button>'
+            : '<button type="button" class="tiny danger" data-bigdel="1">Delete</button>') + '</li>';
+      }).join('');
+    };
+    var loadBig = function () {
+      fetch('/api/storage/biggest').then(CE.readJson).then(function (d) {
+        if (!d.items) return;
+        bigItems = d.items; bigSure = null; drawBig();
+      });
+    };
+    bigList.addEventListener('click', function (e) {
+      var row = e.target.closest('.bigrow'); if (!row) return;
+      var id = +row.dataset.id;
+      if (e.target.closest('[data-bigkeep]')) { bigSure = null; drawBig(); return; }
+      if (!e.target.closest('[data-bigdel]')) return;
+      if (bigSure !== id) {
+        bigSure = id; drawBig();
+        var yes = bigList.querySelector('[data-id="' + id + '"] [data-bigdel]');
+        if (yes) yes.focus();
+        return;
+      }
+      bigSure = null;
+      fetch('/api/tv/recordings/' + id + '/delete', {method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: ''})
+        .then(CE.readJson).then(function (j) {
+          var msg = q$('bigmsg');
+          if (j.ok) {
+            // Gone from the list at once; the refetch then fills in the next biggest.
+            bigItems = bigItems.filter(function (x) { return x.id !== id; });
+            say(msg, true, 'Deleted.');
+            drawBig(); loadBig(); load();
+            if (CE.refreshStorageBar) CE.refreshStorageBar();
+          } else {
+            say(msg, false, j.error || 'Could not delete it.');
+            drawBig();
+          }
+        }).catch(function () { say(q$('bigmsg'), false, 'That did not work.'); drawBig(); });
+    });
+    loadBig();
     load();
   }
   })();
@@ -2394,4 +2455,25 @@ window.wireSettings = function (root) {
       })
       .catch(function () { btn.disabled = false; });
   }, true);
+})();
+
+// The storage bar in the header: asks once when a page loads, and again when
+// Settings flips the switch or a delete frees room. No polling.
+(function () {
+  var bar = document.getElementById('storebar');
+  if (!bar) return;
+  function refresh() {
+    fetch('/api/tv/storage').then(CE.readJson).then(function (d) {
+      if (!d || !d.show) { bar.hidden = true; return; }
+      var text = d.used_percent + '% full, ' + CE.gb(d.free) + ' free';
+      bar.querySelector('.sb-fill').style.width = Math.max(0, Math.min(100, d.used_percent)) + '%';
+      bar.querySelector('.sb-pct').textContent = d.used_percent + '%';
+      bar.title = text;
+      bar.setAttribute('aria-label', text);
+      bar.classList.toggle('low', !!d.low);
+      bar.hidden = false;
+    }).catch(function () {});
+  }
+  CE.refreshStorageBar = refresh;
+  refresh();
 })();

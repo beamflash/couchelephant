@@ -116,6 +116,20 @@
        has not moved. The reason is the useful click. The sync is still one
        click away, at the foot of the panel, because none of these problems
        stop a sync from working and trying it is sometimes right. #}
+    {# How full the recordings disk is. Hidden until the page has asked and the
+       owner has this switched on. Only an admin gets a link to Settings. #}
+    {% if not user or user.role == 'admin' %}
+    <a class="storebar" id="storebar" href="/settings#recording/storage" hidden>
+      <span class="sb-track" aria-hidden="true"><span class="sb-fill"></span></span>
+      <span class="sb-pct" aria-hidden="true"></span>
+    </a>
+    {% else %}
+    <span class="storebar" id="storebar" hidden role="img">
+      <span class="sb-track" aria-hidden="true"><span class="sb-fill"></span></span>
+      <span class="sb-pct" aria-hidden="true"></span>
+    </span>
+    {% endif %}
+
     <div class="sync-wrap {{ 'has-notices' if notices }}" id="syncwrap">
       {% set sync_title %}{% if last_sync %}Last synced {{ last_sync.ended_at|fmt('%H:%M') }}{% if not last_sync.ok %} and it failed{% endif %}. {{ last_sync.detail }}{% else %}Never synced yet{% endif %}{% endset %}
       {% if notices %}

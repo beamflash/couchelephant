@@ -306,7 +306,13 @@
     }).join('');
   }
 
-  w.CE = {esc: esc, plex: plex, plexTakes: plexTakes, coarse: coarse, fmtTime: fmtTime, fmtWhen: fmtWhen,
+  // Sizes the way Settings, Storage says them: whole GB, or TB with a decimal.
+  function gb(n) {
+    return n == null ? '?' : (n >= 1024 * Math.pow(1024, 3)
+      ? (n / Math.pow(1024, 4)).toFixed(1) + ' TB' : Math.round(n / Math.pow(1024, 3)) + ' GB');
+  }
+
+  w.CE = {esc: esc, gb: gb, plex: plex, plexTakes: plexTakes, coarse: coarse, fmtTime: fmtTime, fmtWhen: fmtWhen,
           localizeTimes: localizeTimes, weekStart: weekStart,
           dayNames: dayNames,
           fmtDay: fmtDay, readJson: readJson, KIND_ICON: KIND_ICON,
