@@ -1,6 +1,7 @@
 """Tests for two-pass AI vision commercial detection, backfill, and handover coordination."""
 import io
 import os
+import re
 import sys
 import threading
 import time
@@ -21,6 +22,29 @@ def _jpeg_bytes(color=(30, 90, 160), size=(240, 135)) -> bytes:
 
 def _mjpeg_stream(count: int, color=(30, 90, 160)) -> bytes:
     return b"".join(_jpeg_bytes(color=color) for _ in range(count))
+
+
+def _frames_for(rid, path, t0, dur, step_s, *, nokey=True):
+    """One frame a step, like ffmpeg's fps filter."""
+    return [_jpeg_bytes() for _ in range(max(1, int(dur // step_s)))]
+
+
+def _tiles_oracle(ads, seen=None, before=None):
+    """A model that is always right: it calls a tile an ad when its time is
+    inside one of `ads`. Tile times come from the prompt's own list."""
+    def fake(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
+        if before:
+            before(prompt)
+        if seen is not None:
+            seen.append((provider_id, chosen_model, role, prompt))
+        times = [float(x) for x in re.search(r"The tiles are at: ([0-9., e+-]+) s\.", prompt).group(1).split(",")]
+        return {"ad_tiles": [t for t in times if any(a <= t < b for a, b in ads)]}
+    return fake
+
+
+def _near(got, want, tol=2.0):
+    return len(got) == len(want) and all(
+        abs(g[0] - w[0]) <= tol and abs(g[1] - w[1]) <= tol for g, w in zip(got, want))
 
 
 @pytest.fixture(autouse=True)
@@ -103,7 +127,7 @@ def test_build_sheet_and_pair_sheet_dimensions():
         assert im.size[0] > 1000 and im.size[1] > 500
 
 
-def test_two_pass_pipeline_stitches_sheets_unions_comskip_expands_and_swaps(tmp_path, monkeypatch):
+def test_tile_pipeline_finds_breaks_across_sheets_and_drops_false_hints(tmp_path, monkeypatch):
     _add_provider("gemini", api_key="key-123")
     db.set_setting("adskip_ai_enabled", "1")
     db.set_setting("adskip_ai_recorded_provider", "gemini")
@@ -115,97 +139,33 @@ def test_two_pass_pipeline_stitches_sheets_unions_comskip_expands_and_swaps(tmp_
     with open(src, "wb") as f:
         f.write(b"fake-ts")
 
-    # Seed baseline comskip breaks: one real (120..210) and one false positive (300..360).
+    # The standard detector found one real break (120..210), one false one
+    # (300..360), and missed one that spans two sheets (690..810).
     adskip._store(rec_id, [(120.0, 210.0), (300.0, 360.0)], final=True, source="comskip")
-    row_src = db.one("SELECT source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s LIMIT 1", (rec_id,))
-    assert row_src["source"] == "comskip"
-
-    # Duration is 1200s (2 Pass-1 sheets: 0..720 and 720..1200 at step 15s).
     monkeypatch.setattr(advision, "_probe_duration", lambda s: 1200.0)
-
     extract_calls = []
 
     def fake_extract(rid, path, t0, dur, step_s, *, nokey=True):
-        extract_calls.append((rid, t0, dur, step_s, nokey))
-        n = max(1, min(48, int(round(dur / step_s))))
-        return [_jpeg_bytes() for _ in range(n)]
+        extract_calls.append(nokey)
+        return _frames_for(rid, path, t0, dur, step_s)
 
     monkeypatch.setattr(advision, "_extract_frames", fake_extract)
+    seen = []
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle([(120, 210), (690, 810)], seen))
 
-    vision_calls = []
-
-    def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
-        vision_calls.append((provider_id, chosen_model, role, prompt))
-        if "PASS 1" in prompt:
-            if "0..720" in prompt or "0s to 720s" in prompt or "00:00" in prompt and "12:00" in prompt:
-                return {
-                    "breaks": [
-                        {"start_s": 700, "end_s": 720, "continues_left": False, "continues_right": True},
-                    ]
-                }
-            return {
-                "breaks": [
-                    {"start_s": 720, "end_s": 810, "continues_left": True, "continues_right": False},
-                ]
-            }
-        if "EXPAND" in prompt:
-            if "LEFT" in prompt:
-                return {"edge_s": 680.0, "still_in_ad": False}
-            return {"edge_s": 830.0, "still_in_ad": False}
-        # Pass 2 pair sheet:
-        if "300" in prompt and "360" in prompt:
-            return {
-                "is_ad": False,
-                "start_s": 300.0,
-                "end_s": 360.0,
-                "needs_expand_left": False,
-                "needs_expand_right": False,
-            }
-        if "120" in prompt and "210" in prompt:
-            return {
-                "is_ad": True,
-                "start_s": 118.0,
-                "end_s": 212.0,
-                "needs_expand_left": False,
-                "needs_expand_right": False,
-            }
-        # Stitched candidate 700..810: first pass needs left expansion, final snap locks 682..814.
-        if "680" in prompt:
-            return {
-                "is_ad": True,
-                "start_s": 682.0,
-                "end_s": 814.0,
-                "needs_expand_left": False,
-                "needs_expand_right": False,
-            }
-        return {
-            "is_ad": True,
-            "start_s": 700.0,
-            "end_s": 810.0,
-            "needs_expand_left": True,
-            "needs_expand_right": False,
-        }
-
-    monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
-
-    processed = advision._run_next(now=1_700_001_000)
-    assert processed is True
-
-    rows = db.query(
-        "SELECT start_s, end_s, final, source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
-        (rec_id,),
-    )
-    assert [(r["start_s"], r["end_s"], r["final"], r["source"]) for r in rows] == [
-        (118.0, 212.0, 1, "ai"),
-        (682.0, 814.0, 1, "ai"),
-    ]
+    assert advision._run_next(now=1_700_001_000) is True
+    rows = db.query("SELECT start_s, end_s, final, source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
+                    (rec_id,))
+    assert _near([(r["start_s"], r["end_s"]) for r in rows], [(120, 210), (690, 810)])
+    assert {(r["final"], r["source"]) for r in rows} == {(1, "ai")}
     rec = recorder.get(rec_id)
     assert rec["ads_ai_state"] == "done"
     assert rec["ads_ai_error"] is None
-    assert all(role == "fast" for _, _, role, _ in vision_calls)
-    # Pass 1 used nokey=True, Pass 2 and expand used nokey=False.
-    assert any(nokey for *_, nokey in extract_calls)
-    assert any(not nokey for *_, nokey in extract_calls)
+    assert all(role == "fast" for _, _, role, _ in seen)
+    # Pass 1 reads key frames only; the edges read every frame.
+    assert True in extract_calls and False in extract_calls
+    # One edge call per break, not one per edge and expand step.
+    assert sum("PASS 2" in p for *_, p in seen) == 2
 
 
 def test_sanity_guardrails_and_crash_isolation_preserve_comskip(monkeypatch):
@@ -375,42 +335,20 @@ def test_live_ai_runs_on_recordings_and_live_tv_using_live_provider(monkeypatch)
 
     # File is at 900s -> settled frontier is 900 - 60 = 840s (>= 720s chunk).
     monkeypatch.setattr(advision, "_probe_duration", lambda s: 900.0)
-    monkeypatch.setattr(
-        advision,
-        "_extract_frames",
-        lambda rid, path, t0, dur, step_s, *, nokey=True: [_jpeg_bytes() for _ in range(10)],
-    )
-
-    used_providers = []
-
-    def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
-        used_providers.append((provider_id, chosen_model, role))
-        if "PASS 1" in prompt:
-            return {
-                "breaks": [
-                    {"start_s": 400, "end_s": 500, "continues_left": False, "continues_right": False},
-                ]
-            }
-        return {
-            "is_ad": True,
-            "start_s": 402.0,
-            "end_s": 504.0,
-            "needs_expand_left": False,
-            "needs_expand_right": False,
-        }
-
-    monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
+    monkeypatch.setattr(advision, "_extract_frames", _frames_for)
+    seen = []
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle([(400, 500)], seen))
 
     assert advision._run_next(now=1_700_001_000) is True
     assert advision._run_next(now=1_700_001_001) is True
     # Both ran, using openai / gpt-5-mini / role="fast".
-    assert used_providers
-    assert all(p == "openai" and m == "gpt-5-mini" and r == "fast" for p, m, r in used_providers)
+    assert seen
+    assert all(p == "openai" and m == "gpt-5-mini" and r == "fast" for p, m, r, _ in seen)
     tv = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ?", (live_tv_id,))
-    assert [(r["start_s"], r["end_s"]) for r in tv] == [(402.0, 504.0)]
+    assert _near([(r["start_s"], r["end_s"]) for r in tv], [(400, 500)])
     got = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? ORDER BY start_s", (live_rec_id,))
     # The AI checked 0 to 840 s and its answer replaces the standard break there.
-    assert [(r["start_s"], r["end_s"]) for r in got] == [(402.0, 504.0)]
+    assert _near([(r["start_s"], r["end_s"]) for r in got], [(400, 500)])
 
     # Nothing more until another piece has settled.
     assert advision._run_next(now=1_700_001_005) is False
@@ -458,7 +396,7 @@ def test_backfill_helpers_and_midnight_rollover_auto_backfill(monkeypatch):
     assert "gemini" in auth_checks
 
 
-def test_cli_sequential_vs_http_concurrent_and_two_step_expand(monkeypatch):
+def test_cli_sequential_vs_http_concurrent(monkeypatch):
     _add_provider("gemini", api_key="key-123")
     _add_provider("cli_claude", cli_path="/usr/bin/true")
     monkeypatch.setattr(aiservices, "_find_cli_binary", lambda pid, cp="": "/usr/bin/true")
@@ -472,36 +410,20 @@ def test_cli_sequential_vs_http_concurrent_and_two_step_expand(monkeypatch):
         f.write(b"ts")
 
     monkeypatch.setattr(advision, "_probe_duration", lambda s: 1800.0)  # 3 Pass 1 sheets
-    monkeypatch.setattr(
-        advision,
-        "_extract_frames",
-        lambda rid, path, t0, dur, step_s, *, nokey=True: [_jpeg_bytes() for _ in range(10)],
-    )
-
+    monkeypatch.setattr(advision, "_extract_frames", _frames_for)
     active = 0
     peak = 0
     lock = threading.Lock()
-    expand_calls = []
+    oracle = _tiles_oracle([(300, 400)])
 
-    def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
+    def fake_analyze(*a, **k):
         nonlocal active, peak
         with lock:
             active += 1
             peak = max(peak, active)
         try:
             time.sleep(0.03)
-            if "PASS 1" in prompt:
-                if "0..720" in prompt:
-                    return {"breaks": [{"start_s": 300, "end_s": 400, "continues_left": False, "continues_right": False}]}
-                return {"breaks": []}
-            if "EXPAND LEFT" in prompt:
-                expand_calls.append(prompt)
-                if len(expand_calls) == 1:
-                    return {"edge_s": 190.0, "still_in_ad": True}
-                return {"edge_s": 140.0, "still_in_ad": False}
-            if len(expand_calls) >= 2:
-                return {"is_ad": True, "start_s": 142.0, "end_s": 402.0, "needs_expand_left": False, "needs_expand_right": False}
-            return {"is_ad": True, "start_s": 300.0, "end_s": 400.0, "needs_expand_left": True, "needs_expand_right": False}
+            return oracle(*a, **k)
         finally:
             with lock:
                 active -= 1
@@ -509,16 +431,13 @@ def test_cli_sequential_vs_http_concurrent_and_two_step_expand(monkeypatch):
     monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
 
     # HTTP provider allows up to 3 concurrent calls during Pass 1 (3 sheets).
-    breaks = advision.scan_recording(recorder.get(rec_id))
-    assert breaks == [(142.0, 402.0)]
-    assert len(expand_calls) == 2
+    assert _near(advision.scan_recording(recorder.get(rec_id)), [(300, 400)])
     assert peak >= 2
 
     # CLI provider runs strictly sequentially (max_workers=1).
     db.set_setting("adskip_ai_recorded_provider", "cli_claude")
     active = 0
     peak = 0
-    expand_calls.clear()
     advision.scan_recording(recorder.get(rec_id))
     assert peak == 1
 
@@ -593,21 +512,9 @@ def test_adskip_tick_wakes_advision_worker_and_shutdown_stops_cleanly(monkeypatc
         f.write(b"ts")
 
     monkeypatch.setattr(advision, "_probe_duration", lambda s: 600.0)
-    monkeypatch.setattr(
-        advision,
-        "_extract_frames",
-        lambda rid, path, t0, dur, step_s, *, nokey=True: [_jpeg_bytes() for _ in range(10)],
-    )
+    monkeypatch.setattr(advision, "_extract_frames", _frames_for)
     monkeypatch.setattr(aiservices, "check_auth", lambda pid: {"auth_state": "ready"})
-    monkeypatch.setattr(
-        aiservices,
-        "analyze_vision",
-        lambda pid, model, img, prompt, schema, role="fast", timeout=90.0: (
-            {"breaks": [{"start_s": 100, "end_s": 200, "continues_left": False, "continues_right": False}]}
-            if "PASS 1" in prompt
-            else {"is_ad": True, "start_s": 102.0, "end_s": 198.0, "needs_expand_left": False, "needs_expand_right": False}
-        ),
-    )
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle([(100, 200)]))
 
     adskip.tick(now=1_700_002_000)
     _until(lambda: recorder.get(rec_id)["ads_ai_state"] == "done", seconds=10)
@@ -634,38 +541,29 @@ def test_scan_recording_reresolves_source_after_move_between_passes(tmp_path, mo
     def fake_extract(rid, path, t0, dur, step_s, *, nokey=True):
         assert os.path.isfile(path)
         seen_paths.append((nokey, path))
-        return [_jpeg_bytes() for _ in range(10)]
+        return _frames_for(rid, path, t0, dur, step_s)
 
     monkeypatch.setattr(advision, "_extract_frames", fake_extract)
+    moved = []
 
-    def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
-        if "PASS 1" in prompt:
-            # Simulate library/handover moving broadcast.ts while Pass 1 AI call is running.
+    def move_during_pass1(prompt):
+        # Library/handover moves broadcast.ts while a Pass 1 AI call is running.
+        if "PASS 1" in prompt and not moved:
+            moved.append(1)
             with open(lib_file, "wb") as f:
                 f.write(b"moved-ts")
             recorder._set(rec_id, library_path=lib_file)
             os.remove(src)
-            return {
-                "breaks": [
-                    {"start_s": 120, "end_s": 210, "continues_left": False, "continues_right": False},
-                ]
-            }
-        return {
-            "is_ad": True,
-            "start_s": 118.0,
-            "end_s": 212.0,
-            "needs_expand_left": False,
-            "needs_expand_right": False,
-        }
 
-    monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle([(120, 210)], before=move_during_pass1))
 
     assert advision._run_next(now=1_700_003_000) is True
     assert seen_paths[0] == (True, src)
     assert any(not nokey and p == lib_file for nokey, p in seen_paths)
     assert recorder.get(rec_id)["ads_ai_state"] == "done"
     rows = db.query("SELECT start_s, end_s, source FROM ad_breaks WHERE recording_id = ?", (rec_id,))
-    assert [(r["start_s"], r["end_s"], r["source"]) for r in rows] == [(118.0, 212.0, "ai")]
+    assert _near([(r["start_s"], r["end_s"]) for r in rows], [(120, 210)])
+    assert {r["source"] for r in rows} == {"ai"}
 
 
 def test_shutdown_interruption_keeps_state_and_timed_out_join_preserves_stopping(monkeypatch):

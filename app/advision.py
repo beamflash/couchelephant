@@ -653,6 +653,254 @@ def _expand_prompt(title: str, side: str, t0: float, t1: float) -> str:
     )
 
 
+# ---------- tile method: the AI says which frames are ads ----------
+#
+# The edge method asks the model for start and end times read off a sheet,
+# and small models get that wrong at the edges of a show (2026-12-16 tests:
+# Haiku missed 69 s and 140 s of ads on one Judge Judy). Here the model only
+# says which tiles show an ad; the code finds the edges. Pass 1 at 15 or 20 s
+# a tile finds the breaks, then one call per break looks at its two edges at
+# 2 s a tile.
+METHOD = os.environ.get("COUCHELEPHANT_AI_METHOD", "tiles")
+EDGE_MARGIN_S = 4.0
+
+TILES_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"ad_tiles": {"type": "array", "items": {"type": "number"}}},
+    "required": ["ad_tiles"],
+}
+
+_WHAT_IS_AN_AD = (
+    "An ad tile is full screen: a commercial, a promo for another show or channel, or a station ID. "
+    "The program itself is never an ad: its opening titles, recaps, scenes, closing credits, "
+    "and any other program that comes before or after it. A tile of the program with a banner, "
+    "ticker, logo, score bar or sponsor name over it is the program. In sports, replays, "
+    "graphics, studio shows and sponsored segments are the program. "
+)
+# The shortest break the AI may report. Real breaks run a minute or more;
+# shorter hits in the 2026-12-16 tests were all the program with a promo
+# banner or a sponsor's logo on it.
+MIN_AI_BREAK_S = 30.0
+
+
+def _stamps(times: list[float]) -> str:
+    return ", ".join(f"{t:g}" for t in times)
+
+
+def _tiles_prompt(title: str, section: str, times: list[float], step_s: float,
+                  hints: list[tuple[float, float]]) -> str:
+    hint_txt = ", ".join(f"{int(a)}..{int(b)}s" for a, b in hints) if hints else "none"
+    return (
+        f"PASS 1 commercial check for '{title}' (section: {section}). "
+        f"Each tile is one frame, {step_s:g} s apart. The tiles are at: {_stamps(times)} s. "
+        "Each tile's time in seconds is the number in brackets on it. "
+        + _WHAT_IS_AN_AD +
+        f"A simpler detector guessed ads at: {hint_txt}. It is often wrong; judge every tile yourself. "
+        "Reply with JSON: ad_tiles lists the time in seconds of every ad tile, or is empty."
+    )
+
+
+def _edges_prompt(title: str, section: str, times: list[float]) -> str:
+    return (
+        f"PASS 2 commercial edges for '{title}' (section: {section}). "
+        "Tiles are 2 s apart. The top half is where a commercial break starts; the bottom half "
+        f"is where it ends. The tiles are at: {_stamps(times)} s. "
+        "Each tile's time in seconds is the number in brackets on it. "
+        + _WHAT_IS_AN_AD +
+        "Reply with JSON: ad_tiles lists the time in seconds of every ad tile in both halves."
+    )
+
+
+def _ad_times(resp: Any, times: list[float], step_s: float) -> set[float]:
+    """The tiles the model called ads, matched to the tiles that were shown."""
+    if not isinstance(resp, dict) or not isinstance(resp.get("ad_tiles"), list):
+        raise ValueError("reply has no ad_tiles list")
+    out: set[float] = set()
+    for raw in resp["ad_tiles"]:
+        try:
+            v = float(raw)
+        except (TypeError, ValueError):
+            continue
+        near = min(times, key=lambda t: abs(t - v), default=None)
+        if near is not None and abs(near - v) <= step_s / 2:
+            out.add(near)
+    return out
+
+
+def _runs(times: list[float], ads: set[float], step_s: float) -> list[tuple[float, float]]:
+    """Ad tiles in a row, as (first ad tile, last ad tile + one step)."""
+    runs: list[tuple[float, float]] = []
+    start = None
+    prev = None
+    for t in times:
+        if t in ads:
+            if start is None:
+                start = t
+            prev = t
+        elif start is not None:
+            runs.append((start, prev + step_s))
+            start = None
+    if start is not None:
+        runs.append((start, prev + step_s))
+    return runs
+
+
+def _best_edge(times: list[float], ads: set[float], ad_after: bool) -> float | None:
+    """The boundary that agrees with the most tiles: show then ads (a start),
+    or ads then show (an end). None when the window shows no ad at all."""
+    if not times or not any(t in ads for t in times):
+        return None
+    best_t, best_score = times[0], -1
+    for i in range(len(times) + 1):
+        before, after = times[:i], times[i:]
+        if ad_after:
+            score = sum(t not in ads for t in before) + sum(t in ads for t in after)
+        else:
+            score = sum(t in ads for t in before) + sum(t not in ads for t in after)
+        if score > best_score:
+            best_score = score
+            best_t = times[i] if i < len(times) else times[-1] + PASS2_STEP_S
+    return best_t
+
+
+def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: float,
+                win_end: float, comskip_breaks: list[tuple[float, float]], title: str,
+                section: str) -> list[tuple[float, float]]:
+    rec_id = rec["id"]
+    win_dur = win_end - win_start
+    step_s = PASS1_STEP_LONG if win_dur > LONG_RECORDING_S else PASS1_STEP_SHORT
+    sheet_dur = PASS1_TILES * step_s
+    steps = {"total": 0, "failed": 0, "last": ""}
+    steps_lock = threading.Lock()
+
+    def _step_failed(what: str, exc: Exception) -> None:
+        with steps_lock:
+            steps["failed"] += 1
+            steps["last"] = str(exc)
+        log.info("AI ad check, recording %s: skipped %s: %s", rec_id, what, exc)
+
+    def _check_steps() -> None:
+        if steps["total"] and steps["failed"] / steps["total"] > MAX_FAILED_STEP_SHARE:
+            raise RuntimeError(
+                f"{steps['failed']} of {steps['total']} steps could not be checked; last: {steps['last']}"
+            )
+
+    def _ask(img: bytes, prompt: str) -> Any:
+        return aiservices.analyze_vision(provider_id, chosen_model, img, prompt, TILES_SCHEMA, role="fast")
+
+    # Pass 1: every tile, ad or not.
+    jobs: list[tuple[float, float, list[float], bytes, str]] = []
+    unread: list[tuple[float, float]] = []     # pieces no sheet could check
+    t0 = win_start
+    while t0 < win_end - 1.0:
+        t1 = min(win_end, t0 + sheet_dur)
+        if t0 > win_start and t1 - t0 < step_s:
+            break       # a tail shorter than one tile holds no frame
+        steps["total"] += 1
+        try:
+            src = _resolve_current_src(rec, src)
+            frames = _extract_frames(rec_id, src, t0, t1 - t0, step_s, nokey=True)
+        except (RuntimeError, OSError) as exc:
+            _step_failed(f"{_fmt_stamp(t0)}-{_fmt_stamp(t1)}", exc)
+            unread.append((t0, t1))
+            t0 = t1
+            continue
+        if not frames:
+            if jobs:
+                steps["total"] -= 1
+                break
+            _step_failed(f"{_fmt_stamp(t0)}-{_fmt_stamp(t1)}", RuntimeError("ffmpeg returned no frames"))
+            unread.append((t0, t1))
+            t0 = t1
+            continue
+        times = [t0 + i * step_s for i in range(len(frames))]
+        img = build_sheet(frames, start_s=t0, step_s=step_s, cols=PASS1_COLS,
+                          title=f"{title} ({_fmt_stamp(t0)} - {_fmt_stamp(t1)})")
+        hints = [(max(t0, a), min(t1, b)) for a, b in comskip_breaks if b > t0 and a < t1]
+        jobs.append((t0, t1, times, img, _tiles_prompt(title, section, times, step_s, hints)))
+        t0 = t1
+    if not jobs:
+        raise RuntimeError(steps["last"] or f"ffmpeg returned no frames for recording {rec_id}")
+
+    max_workers = 1 if provider_id in aiservices.CLI_PROVIDERS else HTTP_WORKERS
+
+    def _pass1(job):
+        jt0, jt1, times, img, pr = job
+        try:
+            return times, _ad_times(_ask(img, pr), times, step_s)
+        except (aiservices.BadReplyError, ValueError) as exc:
+            _step_failed(f"{_fmt_stamp(jt0)}-{_fmt_stamp(jt1)}", exc)
+            return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        labeled = [r for r in _map_ordered(pool, _pass1, jobs) if r is not None]
+    _check_steps()
+
+    all_times: list[float] = []
+    all_ads: set[float] = set()
+    labeled_spans = set()
+    for times, ads in labeled:
+        all_times += times
+        all_ads |= ads
+        labeled_spans.add(times[0])
+    for jt0, jt1, times, _, _ in jobs:
+        if times[0] not in labeled_spans:
+            unread.append((jt0, jt1))
+    # Spots no sheet could check keep the standard detector's breaks.
+    kept = [(a, b) for a, b in comskip_breaks
+            if any(a < u1 and b > u0 for u0, u1 in unread)]
+    coarse = adskip.merge_breaks(_runs(all_times, all_ads, step_s), min_gap_s=MERGE_GAP_S)
+    coarse = [(max(win_start, a), min(win_end, b)) for a, b in coarse]
+    # One ad tile alone is almost always the program with a banner or a logo
+    # on it (2026-12-16 tests), and an edge check costs a call: drop it,
+    # unless it touches the window's edge, where a break may go on.
+    coarse = [(a, b) for a, b in coarse if b - a > step_s or a <= win_start or b >= win_end]
+
+    # Pass 2: each break's two edges at 2 s a tile, in one call.
+    def _edges(cand: tuple[float, float]) -> tuple[float, float] | None:
+        c0, c1 = cand
+        s0 = max(win_start, c0 - step_s - EDGE_MARGIN_S)
+        s1 = min(win_end, c0 + EDGE_MARGIN_S)
+        e0 = max(win_start, c1 - step_s - EDGE_MARGIN_S)
+        e1 = min(win_end, c1 + EDGE_MARGIN_S)
+        try:
+            cur = _resolve_current_src(rec, src)
+            sf = _extract_frames(rec_id, cur, s0, max(1.0, s1 - s0), PASS2_STEP_S, nokey=False)
+            ef = _extract_frames(rec_id, cur, e0, max(1.0, e1 - e0), PASS2_STEP_S, nokey=False)
+            st = [s0 + i * PASS2_STEP_S for i in range(len(sf))]
+            et = [e0 + i * PASS2_STEP_S for i in range(len(ef))]
+            img = build_pair_sheet(sf, s0, ef, e0, step_s=PASS2_STEP_S, cols=PASS2_COLS,
+                                   title=f"{title} ({int(c0)}..{int(c1)}s)")
+            ads = _ad_times(_ask(img, _edges_prompt(title, section, st + et)), st + et, PASS2_STEP_S)
+        except aiservices.AIError as exc:
+            if not isinstance(exc, aiservices.BadReplyError):
+                raise
+            _step_failed(f"edges of {_fmt_stamp(c0)}-{_fmt_stamp(c1)}", exc)
+            return cand
+        except (RuntimeError, OSError, ValueError) as exc:
+            _step_failed(f"edges of {_fmt_stamp(c0)}-{_fmt_stamp(c1)}", exc)
+            return cand
+        # A start at the window's own edge is the recording's start, not a guess.
+        new_s = c0 if c0 <= win_start else _best_edge(st, ads, ad_after=True)
+        new_e = c1 if c1 >= win_end else _best_edge(et, ads, ad_after=False)
+        if new_s is None and new_e is None:
+            return None     # no ad at either edge: Pass 1 was wrong
+        s = c0 if new_s is None else new_s
+        e = c1 if new_e is None else new_e
+        return (round(s, 2), round(e, 2)) if e > s else None
+
+    steps["total"] += len(coarse)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        refined = [r for r in _map_ordered(pool, _edges, coarse) if r is not None]
+    _check_steps()
+
+    merged = adskip.merge_breaks(refined + kept, min_gap_s=MERGE_GAP_S)
+    # A short run that touches a live window's edge may be a break still
+    # growing; the next window sees it whole.
+    return [(s, e) for s, e in merged
+            if (MIN_AI_BREAK_S <= (e - s) or s <= win_start or e >= win_end) and (e - s) <= MAX_BREAK_S]
+
+
 def _map_ordered(pool: concurrent.futures.ThreadPoolExecutor | None, fn, items: list[Any]) -> list[Any]:
     if not items:
         return []
@@ -746,6 +994,16 @@ def scan_recording(
         for r in existing_rows
         if float(r["end_s"]) > win_start and float(r["start_s"]) < win_end
     ]
+
+    if METHOD == "tiles":
+        merged = _scan_tiles(rec, provider_id, chosen_model, src, win_start, win_end,
+                             comskip_breaks, title, section)
+        total_ad = sum(e - s for s, e in merged)
+        if live_window is None and win_dur > 0 and (total_ad / win_dur) > MAX_AD_RATIO:
+            raise ValueError(
+                f"AI commercial ratio {total_ad / win_dur:.0%} exceeds {int(MAX_AD_RATIO * 100)}% sanity limit"
+            )
+        return merged
 
     # Steps that could not be checked. One is skipped; too many fail the check.
     steps = {"total": 0, "failed": 0, "last": ""}

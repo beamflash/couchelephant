@@ -130,6 +130,16 @@ def set_model(model: str) -> None:
         c.execute("UPDATE ai_providers SET paused_reason = '', paused_until = NULL, consecutive_fails = 0")
 
 
+def _rev() -> str:
+    """Which prompt a run used, so results from different prompts never mix."""
+    import hashlib
+    import inspect
+    text = getattr(advision, "_WHAT_IS_AN_AD", "") + "".join(
+        inspect.getsource(getattr(advision, f)) for f in ("_tiles_prompt", "_edges_prompt", "_scan_tiles")
+        if hasattr(advision, f))
+    return hashlib.md5(text.encode()).hexdigest()[:6]
+
+
 def emit(row: dict) -> None:
     os.makedirs(OUT, exist_ok=True)
     with open(f"{OUT}/results.jsonl", "a") as f:
@@ -156,7 +166,7 @@ def cmd_run(a):
             breaks = advision.scan_recording(rec)
         except Exception as exc:  # noqa: BLE001
             err = str(exc)
-        emit({"label": a.label, "model": a.model, "passes": a.passes, "id": rid,
+        emit({"label": a.label, "model": a.model, "passes": a.passes, "method": advision.METHOD, "rev": _rev(), "id": rid,
               "title": rec["show_title"] or rec["title"], "dur": round(dur or 0),
               "secs": round(time.monotonic() - began), "tokens_in": meter.tin,
               "tokens_out": meter.tout, "calls": dict(meter.calls), "skipped": meter.skipped,

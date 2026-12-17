@@ -12,7 +12,14 @@ import time
 import pytest
 
 from app import adskip, advision, aiservices, db, recorder
-from tests.test_advision import _add_provider, _insert_recording, _jpeg_bytes
+from tests.test_advision import (
+    _add_provider,
+    _frames_for,
+    _insert_recording,
+    _jpeg_bytes,
+    _near,
+    _tiles_oracle,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -34,11 +41,7 @@ def _setup(uid, duration):
     return rec_id
 
 
-def _no_ads(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
-    if "PASS 1" in prompt:
-        return {"breaks": []}
-    return {"is_ad": True, "start_s": 0.0, "end_s": 0.0,
-            "needs_expand_left": False, "needs_expand_right": False}
+_no_ads = _tiles_oracle([])
 
 
 @pytest.mark.parametrize("duration", [15364.0, 8 * 3600 + 7.0, 24 * 60 + 3.0])
@@ -70,12 +73,7 @@ def test_one_unreadable_piece_keeps_the_rest_and_its_standard_break(monkeypatch)
             raise RuntimeError("ffmpeg exited 1: damaged stream")
         return [_jpeg_bytes() for _ in range(max(1, int(dur // step_s)))]
 
-    def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
-        if "PASS 1" in prompt:
-            return {"breaks": []}
-        # Pass 2 still confirms the standard break from frames near its edges.
-        return {"is_ad": True, "start_s": 4000.0, "end_s": 4120.0,
-                "needs_expand_left": False, "needs_expand_right": False}
+    fake_analyze = _tiles_oracle([(4000, 4120)])
 
     monkeypatch.setattr(advision, "_extract_frames", fake_extract)
     monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
@@ -104,13 +102,12 @@ def test_a_failed_edge_check_keeps_the_standard_break(monkeypatch):
     rec_id = _setup("u-edge-fail", 3600.0)
     monkeypatch.setattr(advision, "_probe_duration", lambda s: 3600.0)
     adskip._store(rec_id, [(600.0, 720.0)], final=True, source="comskip")
-    monkeypatch.setattr(advision, "_extract_frames",
-                        lambda rid, p, t0, dur, step_s, *, nokey=True:
-                        [_jpeg_bytes() for _ in range(max(1, int(dur // step_s)))])
+    monkeypatch.setattr(advision, "_extract_frames", _frames_for)
+    oracle = _tiles_oracle([(600, 720)])
 
     def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
         if "PASS 1" in prompt:
-            return {"breaks": []}
+            return oracle(provider_id, chosen_model, image_bytes, prompt, schema)
         raise aiservices.BadReplyError("Gemini returned non-JSON output.", kind="runtime", provider="gemini")
 
     monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
@@ -200,3 +197,17 @@ def test_a_long_transaction_names_its_holder(monkeypatch, caplog):
             time.sleep(0.01)
     assert any("held the database" in r.getMessage() and "test_ai_long_recordings" in r.getMessage()
                for r in caplog.records)
+
+
+def test_a_lone_ad_tile_gets_no_edge_check(monkeypatch):
+    # A banner over the program fooled Pass 1 on single tiles; each cost a call.
+    rec_id = _setup("u-lone", 1800.0)
+    monkeypatch.setattr(advision, "_probe_duration", lambda s: 1800.0)
+    monkeypatch.setattr(advision, "_extract_frames", _frames_for)
+    seen = []
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle([(600, 615), (900, 1020)], seen))
+    assert advision._run_next(now=1_700_001_000) is True
+    assert sum("PASS 2" in p for *_, p in seen) == 1
+    rows = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+    assert _near([(r["start_s"], r["end_s"]) for r in rows], [(900, 1020)])
+    assert recorder.get(rec_id)["ads_ai_state"] == "done"
