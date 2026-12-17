@@ -898,6 +898,17 @@ button.danger.sure{background:var(--bad-fg);color:var(--bg);border-color:var(--b
   border:none;padding:0;color:var(--dim);cursor:pointer;line-height:0}
 .iconbtn:hover{color:var(--text);background:var(--panel2)}
 .iconbtn svg{display:block}
+
+/* Recordings search: the Guide's box, but always open. */
+.searchbox.fixed{gap:6px;padding:3px 8px 3px 3px;flex:1;min-width:0;max-width:520px}
+.searchbox.fixed input{width:100%;flex:1;min-width:0;padding:5px 4px;opacity:1}
+#recclear[hidden]{display:none}
+.recbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-bottom:14px}
+.recopts{gap:10px 14px;flex-wrap:wrap}
+.recunw{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--dim);cursor:pointer}
+.recunw input{width:auto;margin:0}
+.recmore{display:flex;justify-content:center;padding:14px 0}
+@media (max-width:760px){.searchbox.fixed{flex:1 1 100%;max-width:none}}
 /* The sign-in screen. Nothing else on the page, so it centers in what is
    left below the header. */
 body.signin main{max-width:none;display:flex;justify-content:center;

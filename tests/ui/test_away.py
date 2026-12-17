@@ -57,7 +57,7 @@ def test_the_pages_work_under_the_security_policy(browser, base_url, synced):
                       bypass_csp=False)
     try:
         seen = []
-        for path in ("/", "/guide", "/home", "/recordings", "/login", "/settings"):
+        for path in ("/", "/guide", "/home", "/recordings", "/schedules", "/login", "/settings"):
             resp = page.goto(path)
             page.wait_for_load_state("networkidle")
             assert "default-src 'self'" in resp.headers["content-security-policy"]

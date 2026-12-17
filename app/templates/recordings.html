@@ -5,20 +5,38 @@
 <div class="pagehead">
   <div>
     <h1>Recordings</h1>
+    <div class="sub" style="margin:0">Everything you have recorded.</div>
   </div>
 </div>
 
 {% if recorder_info is defined and recorder_info.available %}
 {# ---------------- Recorded ---------------- #}
 <div data-pane="recorded">
-  <div class="row" style="justify-content:space-between;margin-bottom:14px">
-    <div class="sub" style="margin:0">Everything CouchElephant DVR has recorded. It plays
-      here before, during and after {% if plex %}its move into Plex{% else %}it is recorded{% endif %}.</div>
-    <div class="viewsw" id="recfilter">
-      <button type="button" class="on" data-cat="all">All</button>
-      <button type="button" data-cat="sports">Sports</button>
-      <button type="button" data-cat="tv">TV</button>
-      <button type="button" data-cat="movies">Movies</button>
+  <div class="recbar">
+    <div class="searchbox fixed" id="recbox">
+      <span class="iconbtn" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      </span>
+      <input id="recsearch" type="text" autocomplete="off" spellcheck="false"
+             placeholder="Search recordings, episodes, channels..." aria-label="Search recordings">
+      <button type="button" class="iconbtn" id="recclear" title="Clear search" aria-label="Clear" hidden>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="row recopts">
+      <div class="viewsw" id="recview" role="group" aria-label="Order">
+        <button type="button" class="on" data-v="program">Program</button>
+        <button type="button" data-v="airtime">Air time</button>
+      </div>
+      <div class="viewsw" id="recfilter" role="group" aria-label="Kind">
+        <button type="button" class="on" data-cat="all">All</button>
+        <button type="button" data-cat="sports">Sports</button>
+        <button type="button" data-cat="tv">TV</button>
+        <button type="button" data-cat="movies">Movies</button>
+      </div>
+      <label class="recunw"><input type="checkbox" id="recunwatched"> Unwatched</label>
     </div>
   </div>
   <div id="reclist"></div>
@@ -32,14 +50,44 @@
 var esc = CE.esc, fmtTime = CE.fmtTime, fmtDay = CE.fmtDay, KIND_ICON = CE.KIND_ICON;
 window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
 
-// ---- Recorded: what CouchElephant DVR has, by program, A to Z ----
+// ---- Recorded: what CouchElephant DVR has, by program or by air time ----
 (function () {
   var wrap = document.getElementById('reclist'), bar = document.getElementById('recfilter');
   if (!wrap) return;
-  var cat = 'all', rows = [], open = {}, canDelete = false, sure = null;
+  var viewBar = document.getElementById('recview'), box = document.getElementById('recsearch'),
+      clearBtn = document.getElementById('recclear'), unw = document.getElementById('recunwatched');
+  var PAGE = 100;
+  var cat = 'all', view = 'program', unwatched = false, query = '', limit = PAGE;
+  var rows = [], byAir = [], programs = [], open = Object.create(null),
+      canDelete = false, sure = null, pendingHit = null;
+
+  // The remembered choices. A browser that refuses storage just forgets them.
+  function keep(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function recall(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  var savedCat = recall('ce-rec-cat'), savedView = recall('ce-rec-view');
+  if (['all', 'sports', 'tv', 'movies'].indexOf(savedCat) >= 0) cat = savedCat;
+  if (savedView === 'program' || savedView === 'airtime') view = savedView;
+  unwatched = recall('ce-rec-unwatched') === '1';
+  // A link that names a view wins over the remembered one.
+  var asked = new URLSearchParams(location.search).get('view');
+  if (asked === 'program' || asked === 'airtime') view = asked;
+
+  function lit(group, attr, value) {
+    group.querySelectorAll('[' + attr + ']').forEach(function (x) {
+      x.classList.toggle('on', x.getAttribute(attr) === value);
+    });
+  }
+  lit(bar, 'data-cat', cat);
+  lit(viewBar, 'data-v', view);
+  unw.checked = unwatched;
+
+  // Lower case with the accents taken off, so "cafe" finds "Café".
+  function norm(s) {
+    return String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  }
 
   function clock(s) {
-    s = Math.max(0, Math.round(s));
+    s = Math.max(0, Math.round(s) || 0);
     var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
     return h ? h + ' h ' + (m < 10 ? '0' : '') + m + ' min' : m + ' min';
   }
@@ -58,12 +106,12 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
     if (r.season != null && r.episode != null) {
       bits.push('S' + ('0' + r.season).slice(-2) + 'E' + ('0' + r.episode).slice(-2));
     }
-    bits.push(fmtDay(r.begins_at) + ' ' + fmtTime(r.begins_at));
+    if (r.begins_at) bits.push(fmtDay(r.begins_at) + ' ' + fmtTime(r.begins_at));
     bits.push(clock(r.seconds));
     var live = r.state === 'recording';
     var locked = r.locked || (!r.playable && !!r.note);
     var h = '<div class="recrow" data-rec="' + r.id + '"><div class="pmeta"><b>' +
-            esc(standsForGroup ? r.group : (episode || r.title)) + '</b>' +
+            esc((standsForGroup ? r.group : (episode || r.title)) || 'Untitled recording') + '</b>' +
             '<span class="dim tiny">' + esc(bits.join(', ')) + '</span>';
     if (!locked && r.note) h += '<span class="dim tiny">' + esc(r.note) + '</span>';
     h += '</div>' + badge(r) + '<div class="pacts">';
@@ -117,32 +165,91 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
     return h;
   }
 
-  function draw() {
-    var shown = rows.filter(function (r) { return cat === 'all' || r.category === cat; });
-    if (!shown.length) {
-      wrap.innerHTML = '<div class="empty">' + (cat === 'all'
-        ? 'Nothing recorded by CouchElephant yet. Choose <b>Recorded by: CouchElephant</b> ' +
-          'when you record something.'
-        : 'Nothing of this kind is recorded.') + '</div>';
-      return;
-    }
-    var groups = {}, names = [];
-    shown.forEach(function (r) {
-      if (!groups[r.group]) { groups[r.group] = []; names.push(r.group); }
-      groups[r.group].push(r);
+  // Done once per load, not per keystroke: each row's search text, the flat
+  // newest-first order, and the shows A to Z with their episodes newest first.
+  function prepare() {
+    rows.forEach(function (r) {
+      var ch = r.channel || {};
+      r._s = norm([r.title, r.subtitle, r.group, ch.name, ch.number].join('\n'));
     });
-    names.sort(function (a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
-    var h = '';
-    names.forEach(function (n) {
-      var g = groups[n];
-      if (g.length === 1) { h += one(g[0], true); return; }
-      h += '<div class="recgroup' + (open[n] ? ' open' : '') + '" data-group="' + esc(n) + '">' +
-           '<span class="chev">' + (open[n] ? '&#9662;' : '&#9656;') + '</span><b>' + esc(n) +
-           '</b><span class="dim tiny">' + g.length + ' recordings</span></div>';
-      if (open[n]) g.forEach(function (r) { h += '<div class="recin">' + one(r, false) + '</div>'; });
+    var newest = function (a, b) { return (b.begins_at || 0) - (a.begins_at || 0) || b.id - a.id; };
+    byAir = rows.slice().sort(newest);
+    var map = new Map();
+    byAir.forEach(function (r) {
+      var key = r.group || '';
+      if (!map.has(key)) map.set(key, {name: key, key: norm(key), items: []});
+      map.get(key).items.push(r);
     });
-    wrap.innerHTML = h;
+    programs = Array.from(map.values()).sort(function (a, b) {
+      return a.key < b.key ? -1 : a.key > b.key ? 1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+    });
   }
+
+  function wanted(r) {
+    return (cat === 'all' || r.category === cat) && (!unwatched || !r.watched) &&
+           (!query || r._s.indexOf(query) >= 0);
+  }
+
+  function draw() {
+    var h = [], more = 0;
+    if (view === 'airtime') {
+      var list = byAir.filter(wanted);
+      if (!list.length) return say();
+      list.slice(0, limit).forEach(function (r) { h.push(one(r, true)); });
+      more = list.length - limit;
+    } else {
+      var gs = [];
+      programs.forEach(function (g) {
+        var items = g.items.filter(wanted);
+        if (items.length) gs.push({name: g.name, items: items});
+      });
+      if (!gs.length) return say();
+      gs.slice(0, limit).forEach(function (g) {
+        var n = g.name, items = g.items;
+        if (items.length === 1) { h.push(one(items[0], true)); return; }
+        h.push('<div class="recgroup' + (open[n] ? ' open' : '') + '" data-group="' + esc(n) + '">' +
+               '<span class="chev">' + (open[n] ? '&#9662;' : '&#9656;') + '</span><b>' +
+               esc(n || 'Untitled recording') + '</b><span class="dim tiny">' + items.length +
+               ' recordings</span></div>');
+        if (open[n]) items.forEach(function (r) { h.push('<div class="recin">' + one(r, false) + '</div>'); });
+      });
+      more = gs.length - limit;
+    }
+    if (more > 0) {
+      h.push('<div class="recmore"><button type="button" data-more="1">Show more (' + more +
+             ' left)</button></div>');
+    }
+    wrap.innerHTML = h.join('');
+  }
+
+  function say() {
+    var none = !rows.length;
+    wrap.innerHTML = '<div class="empty">' + (none
+      ? 'Nothing recorded by CouchElephant yet. Choose <b>Recorded by: CouchElephant</b> ' +
+        'when you record something.'
+      : 'No recordings match.') + '</div>';
+  }
+
+  // Any change to what is asked for starts again at the top, first 100.
+  function changed() { limit = PAGE; sure = null; draw(); }
+
+  var timer = null;
+  function setQuery(text) {
+    clearBtn.hidden = !text;
+    query = norm(text.trim());
+    changed();
+  }
+  box.addEventListener('input', function () {
+    clearBtn.hidden = !box.value;
+    clearTimeout(timer);
+    timer = setTimeout(function () { setQuery(box.value); }, 150);
+  });
+  box.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && box.value) { e.preventDefault(); clearTimeout(timer); box.value = ''; setQuery(''); }
+  });
+  clearBtn.addEventListener('click', function () {
+    clearTimeout(timer); box.value = ''; setQuery(''); box.focus();
+  });
 
   // Back from the red step, with focus where it started.
   function disarm(id) {
@@ -161,11 +268,20 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
                          screen: 'recordings'}) + '</div>'; return; }
       rows = d.recorded || [];
       canDelete = !!d.can_delete;
-      // A link from guide search names the recording to show: open its group
-      // and mark it.
-      var want = new URLSearchParams(location.search).get('rec');
+      prepare();
+      // A link from guide search names the recording to show: clear every
+      // filter, open its group, draw far enough to reach it, and mark it.
+      var want = pendingHit;
       var hit = want && rows.filter(function (x) { return String(x.id) === want; })[0];
-      if (hit) { cat = 'all'; open[hit.group] = true; }
+      pendingHit = null;
+      if (hit) {
+        cat = 'all'; unwatched = false; query = ''; box.value = ''; clearBtn.hidden = true; unw.checked = false;
+        lit(bar, 'data-cat', 'all');
+        open[hit.group || ''] = true;
+        var at = view === 'airtime' ? byAir.indexOf(hit)
+          : programs.findIndex(function (g) { return g.name === (hit.group || ''); });
+        limit = Math.max(limit, (Math.floor(Math.max(at, 0) / PAGE) + 1) * PAGE);
+      }
       draw();
       if (hit) {
         var el = wrap.querySelector('[data-rec="' + want + '"]');
@@ -178,11 +294,26 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
     var b = e.target.closest('[data-cat]');
     if (!b) return;
     cat = b.dataset.cat;
-    bar.querySelectorAll('[data-cat]').forEach(function (x) { x.classList.toggle('on', x === b); });
-    draw();
+    keep('ce-rec-cat', cat);
+    lit(bar, 'data-cat', cat);
+    changed();
+  });
+  viewBar.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-v]');
+    if (!b) return;
+    view = b.dataset.v;
+    keep('ce-rec-view', view);
+    lit(viewBar, 'data-v', view);
+    changed();
+  });
+  unw.addEventListener('change', function () {
+    unwatched = unw.checked;
+    keep('ce-rec-unwatched', unwatched ? '1' : '0');
+    changed();
   });
 
   wrap.addEventListener('click', function (e) {
+    if (e.target.closest('[data-more]')) { limit += PAGE; draw(); return; }
     var grp = e.target.closest('.recgroup');
     if (grp) { open[grp.dataset.group] = !open[grp.dataset.group]; draw(); return; }
     var again = e.target.closest('[data-retry]');
@@ -283,6 +414,7 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
   });
 
   if (window.CE && CE.Player) CE.Player.onClose = window.loadRecorded;
+  pendingHit = new URLSearchParams(location.search).get('rec');
   window.loadRecorded();
 })();
 </script>

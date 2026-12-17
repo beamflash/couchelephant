@@ -280,3 +280,227 @@ def test_a_team_pass_is_a_sports_pass_and_not_a_season_pass(page):
     assert "No season pass yet" in page.locator("#passlist").inner_text()
     assert "1" in page.locator("#pcount-sports").inner_text()
     assert page.locator("#pcount-season").inner_text() == ""
+
+
+# ---- the Recordings tab: search, views, filter, Unwatched ----
+
+NOW = 1_800_000_000
+
+
+def _seed(rows):
+    """Finished recordings straight into the database.
+
+    Each row is (title, show, section, ptype, channel number, channel name,
+    begins_at, watched, bytes). A show name makes the title its episode name.
+    """
+    from app import db
+    with db.tx() as c:
+        for i, (title, show, section, ptype, vcn, chan, begins, watched, size) in enumerate(rows):
+            c.execute(
+                "INSERT INTO recordings (uid, kind, state, title, show_title, section, ptype, "
+                "channel_vcn, channel_title, begins_at, ends_at, watched_through_at, bytes) "
+                "VALUES (?, 'recording', 'finished', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (f"ui-rec-{i}-{begins}", title, show, section, ptype, vcn, chan, begins,
+                 begins + 1800 if begins else None, NOW if watched else None, size))
+
+
+def _four():
+    _seed([
+        ("The One With the Cake", "Friends", "shows", "episode", "41.1", "KCTV", NOW - 7200, False, 5),
+        ("The One With the Pilot", "Friends", "shows", "episode", "41.1", "KCTV", NOW - 3600, False, 5),
+        ("Casablanca", "Casablanca", "movies", "movie", "9.2", "MoviesPlus", NOW - 5400, False, 5),
+        ("Chiefs at Bills", "NFL Football", "sports", "episode", "5.1", "GameNet", NOW - 1800, True, 5),
+    ])
+
+
+def _names(page):
+    """The bold line of each drawn row or group, in order."""
+    return [t.strip() for t in page.locator("#reclist .recrow > .pmeta > b, #reclist .recgroup > b")
+            .all_inner_texts()]
+
+
+def _open(page, query=""):
+    page.goto("/recordings" + query)
+    page.wait_for_selector("#recsearch")
+    page.wait_for_selector("#reclist .recrow, #reclist .recgroup, #reclist .empty", timeout=15000)
+
+
+def _search(page, text):
+    page.fill("#recsearch", text)
+    page.wait_for_timeout(400)
+
+
+def test_search_filters_by_title_episode_and_channel(page):
+    _four()
+    _open(page, "?view=airtime")
+    assert len(_names(page)) == 4
+    _search(page, "casa")
+    assert _names(page) == ["Casablanca"]
+    _search(page, "the one with the cake")
+    assert _names(page) == ["Friends"]
+    _search(page, "gamenet")
+    assert _names(page) == ["NFL Football"]
+    _search(page, "9.2")
+    assert _names(page) == ["Casablanca"]
+    _search(page, "FRIENDS")
+    assert len(_names(page)) == 2
+
+
+def test_search_with_no_match_says_so_and_clear_restores(page):
+    _four()
+    _open(page, "?view=airtime")
+    _search(page, "zzzz")
+    assert "No recordings match" in page.locator("#reclist").inner_text()
+    page.click("#recclear")
+    assert page.locator("#recsearch").input_value() == ""
+    assert len(_names(page)) == 4
+    assert not page.locator("#recclear").is_visible()
+
+
+def test_program_view_groups_shows_newest_first_inside(page):
+    _four()
+    _open(page, "?view=program")
+    assert _names(page) == ["Casablanca", "Friends", "NFL Football"]
+    page.click('.recgroup[data-group="Friends"]')
+    inside = page.locator("#reclist .recin .recrow > .pmeta > b").all_inner_texts()
+    assert inside == ["The One With the Pilot", "The One With the Cake"]
+
+
+def test_air_time_view_is_newest_first_flat(page):
+    _four()
+    _open(page, "?view=airtime")
+    assert page.locator("#reclist .recgroup").count() == 0
+    assert _names(page) == ["NFL Football", "Friends", "Casablanca", "Friends"]
+
+
+def test_filter_works_in_both_views(page):
+    _four()
+    _open(page, "?view=airtime")
+    page.click('#recfilter [data-cat="movies"]')
+    assert _names(page) == ["Casablanca"]
+    page.click('#recview [data-v="program"]')
+    assert _names(page) == ["Casablanca"]
+    page.click('#recfilter [data-cat="sports"]')
+    assert _names(page) == ["NFL Football"]
+    page.click('#recfilter [data-cat="tv"]')
+    assert _names(page) == ["Friends"]
+
+
+def test_unwatched_hides_watched(page):
+    _four()
+    _open(page, "?view=airtime")
+    page.check("#recunwatched")
+    assert "NFL Football" not in _names(page)
+    assert len(_names(page)) == 3
+    page.click('#recview [data-v="program"]')
+    assert "NFL Football" not in _names(page)
+
+
+def test_unwatched_all_watched_shows_empty_line(page):
+    _seed([("Chiefs at Bills", "NFL Football", "sports", "episode", "5.1", "GameNet",
+            NOW - 1800, True, 5)])
+    _open(page)
+    page.check("#recunwatched")
+    assert "No recordings match" in page.locator("#reclist").inner_text()
+
+
+def test_choices_survive_reload(page):
+    _four()
+    _open(page, "?view=program")
+    page.click('#recview [data-v="airtime"]')
+    page.click('#recfilter [data-cat="tv"]')
+    page.check("#recunwatched")
+    _open(page)
+    assert page.locator('#recview [data-v="airtime"]').get_attribute("class") == "on"
+    assert page.locator('#recfilter [data-cat="tv"]').get_attribute("class") == "on"
+    assert page.locator("#recunwatched").is_checked()
+    assert _names(page) == ["Friends", "Friends"]
+
+
+def test_view_param_wins(page):
+    _four()
+    _open(page, "?view=program")
+    page.click('#recview [data-v="airtime"]')
+    _open(page, "?view=program")
+    assert page.locator('#recview [data-v="program"]').get_attribute("class") == "on"
+    assert page.locator("#reclist .recgroup").count() == 1
+    _open(page, "?view=airtime")
+    assert page.locator("#reclist .recgroup").count() == 0
+
+
+def test_search_ignores_accents(page):
+    _seed([("Cafe Society", "Café Society", "movies", "movie", "9.2", "Télé Un", NOW - 100, False, 5),
+           ("Other", "Other", "shows", "episode", "1.1", "X", NOW - 200, False, 5)])
+    _open(page, "?view=airtime")
+    _search(page, "cafe")
+    assert _names(page) == ["Café Society"]
+    _search(page, "CAFÉ")
+    assert _names(page) == ["Café Society"]
+    _search(page, "tele")
+    assert _names(page) == ["Café Society"]
+
+
+def _many(n, show=None):
+    """n recordings, one minute apart, the newest numbered highest."""
+    _seed([(f"Show {i:04d}" if show is None else f"Episode {i:04d}", show or f"Show {i:04d}",
+            "shows", "episode", "7.1", "Seven", NOW - (n - i) * 60, False, 5)
+           for i in range(n)])
+
+
+def test_show_more_adds_100(page):
+    _many(250)
+    _open(page, "?view=airtime")
+    assert len(_names(page)) == 100
+    page.click("[data-more]")
+    assert len(_names(page)) == 200
+    page.click("[data-more]")
+    assert len(_names(page)) == 250
+    assert page.locator("[data-more]").count() == 0
+    # Program view pages the same way, by show.
+    page.click('#recview [data-v="program"]')
+    assert len(_names(page)) == 100
+    page.click("[data-more]")
+    assert len(_names(page)) == 200
+
+
+def test_search_finds_a_row_beyond_the_first_100(page):
+    _many(250)
+    _open(page, "?view=airtime")
+    assert "Show 0000" not in _names(page)
+    _search(page, "show 0000")
+    assert _names(page) == ["Show 0000"]
+    _search(page, "")
+    assert len(_names(page)) == 100
+    # Unwatched and the filter reach past the drawn rows too.
+    page.click('#recfilter [data-cat="movies"]')
+    assert "No recordings match" in page.locator("#reclist").inner_text()
+
+
+def test_odd_rows_do_not_break_the_list(page):
+    big = [(f"Episode {i:03d}", "Long Runner", "shows", "episode", "7.1", "Seven",
+            NOW - 100000 + i * 60, False, 5) for i in range(500)]
+    _seed(big + [
+        (None, None, None, None, None, None, NOW - 50, False, 5),          # nothing known
+        ("No channel", "No channel", "shows", "episode", None, None, NOW - 60, False, 5),
+        ("Empty", "Empty", "shows", "episode", "3.1", "Three", NOW - 70, False, 0),
+        ("Still going", "Still going", "shows", "episode", "3.1", "Three", NOW - 80, False, None),
+        ("Party \U0001F389 Night", "Party \U0001F389 Night", "shows", "episode", "3.1", "Three", NOW - 90, False, 5),
+        ("__proto__", "__proto__", "shows", "episode", "3.1", "Three", NOW - 95, False, 5),
+        ("Late", "Late", "shows", "episode", "3.1", "Three", None, False, 5),  # no air time
+    ])
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    _open(page, "?view=airtime")
+    assert page.locator("#reclist .recrow").count() == 100
+    assert "Untitled recording" in page.locator("#reclist").inner_text()
+    assert "NaN" not in page.locator("#reclist").inner_text()
+    _search(page, "party \U0001F389")
+    assert _names(page) == ["Party \U0001F389 Night"]
+    _search(page, "__proto__")
+    assert _names(page) == ["__proto__"]
+    _search(page, "")
+    page.click('#recview [data-v="program"]')
+    page.click('.recgroup[data-group="Long Runner"]')
+    assert page.locator("#reclist .recin .recrow").count() == 500
+    page.fill("#recsearch", "")
+    assert errors == []
