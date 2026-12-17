@@ -66,6 +66,10 @@ SUMMARY_EVERY_S = 6 * 3600
 STATS_KEEP = 400
 AUTH_CHECK_INTERVAL_S = 6 * 3600
 FFMPEG_TIMEOUT_S = 120.0
+# A read gets this much more time for each second of video it covers: a busy
+# disk (four recordings and the standard detector at once) took a 16-minute
+# piece past 120 s on an 8.7-hour test (2026-12-17).
+FFMPEG_TIMEOUT_PER_S = 0.2
 # A long recording makes many steps, and one bad step (a damaged spot, a reply
 # in prose) used to throw the whole check away. Now it is skipped, and the
 # check fails only when more than this share of its steps fail.
@@ -402,7 +406,7 @@ def _extract_frames(
         with _busy_lock:
             _active_procs.add(proc)
         try:
-            out, err = proc.communicate(timeout=FFMPEG_TIMEOUT_S)
+            out, err = proc.communicate(timeout=FFMPEG_TIMEOUT_S + FFMPEG_TIMEOUT_PER_S * float(dur))
         except subprocess.TimeoutExpired as exc:
             proc.kill()
             try:
@@ -670,7 +674,13 @@ def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: f
         steps["total"] += 1
         try:
             src = _resolve_current_src(rec, src)
-            frames = _extract_frames(rec_id, src, t0, t1 - t0, step_s, nokey=True)
+            try:
+                frames = _extract_frames(rec_id, src, t0, t1 - t0, step_s, nokey=True)
+            except RuntimeError as exc:
+                if "timed out" not in str(exc) or _stopping.is_set():
+                    raise
+                # A busy disk passes; try the piece once more before skipping it.
+                frames = _extract_frames(rec_id, src, t0, t1 - t0, step_s, nokey=True)
         except (RuntimeError, OSError) as exc:
             _step_failed(f"{_fmt_stamp(t0)}-{_fmt_stamp(t1)}", exc)
             unread.append((t0, t1))

@@ -266,3 +266,23 @@ def test_a_watched_recording_is_checked_in_short_pieces(monkeypatch):
     recorder.watching(rec_id, 500.0)
     cand = advision._next_live_candidate()
     assert cand is not None and cand[1:] == (840.0, 1140.0)
+
+
+def test_a_piece_that_timed_out_is_read_once_more(monkeypatch):
+    rec_id = _setup("u-slow", 1800.0)
+    monkeypatch.setattr(advision, "_probe_duration", lambda s: 1800.0)
+    tries = {}
+
+    def slow_once(rid, path, t0, dur, step_s, *, nokey=True):
+        tries[(t0, nokey)] = tries.get((t0, nokey), 0) + 1
+        if nokey and t0 == 720.0 and tries[(t0, nokey)] == 1:
+            raise RuntimeError("ffmpeg frame extraction timed out")
+        return _frames_for(rid, path, t0, dur, step_s)
+
+    monkeypatch.setattr(advision, "_extract_frames", slow_once)
+    seen = []
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle([(900, 1020)], seen))
+    assert advision._run_next(now=1_700_001_000) is True
+    assert tries[(720.0, True)] == 2
+    rows = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+    assert _near([(r["start_s"], r["end_s"]) for r in rows], [(900, 1020)])
