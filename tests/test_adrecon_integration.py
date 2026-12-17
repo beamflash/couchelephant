@@ -271,39 +271,19 @@ def test_advision_skips_pass2_for_high_conf_recon_and_learns_on_done(tmp_path, m
     )
 
     pass2_prompts = []
-
-    def fake_analyze(provider_id, chosen_model, image_bytes, prompt, schema, role="fast", timeout=90.0):
-        if "PASS 1" in prompt:
-            if "0..720" in prompt:
-                return {
-                    "breaks": [
-                        # Covered tightly by recon [120, 210] -> Pass 2 should be skipped!
-                        {"start_s": 118.0, "end_s": 212.0, "continues_left": False, "continues_right": False},
-                        # Novel break -> Pass 2 MUST run!
-                        {"start_s": 500.0, "end_s": 580.0, "continues_left": False, "continues_right": False},
-                    ]
-                }
-            return {"breaks": []}
-        if "PASS 2" in prompt:
-            pass2_prompts.append(prompt)
-            return {
-                "is_ad": True,
-                "start_s": 504.0,
-                "end_s": 576.0,
-                "needs_expand_left": False,
-                "needs_expand_right": False,
-            }
-        raise AssertionError(f"Unexpected prompt: {prompt}")
-
-    monkeypatch.setattr(aiservices, "analyze_vision", fake_analyze)
+    from tests.test_advision import _tiles_oracle
+    # Breaks at 120..210 (a known ad) and 504..576 (a new one).
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle(
+        [(120, 210), (504, 576)], before=lambda p: pass2_prompts.append(p) if "PASS 2" in p else None))
 
     rec = recorder.get(rec_id)
     advision._process_finished(rec, int(time.time()))
 
-    # Only ONE Pass 2 call should happen (for 500..580s), NOT for 118..212s!
+    # One edge check, for the new break only: the known ad needs none.
     assert len(pass2_prompts) == 1
-    assert "500..580s" in pass2_prompts[0]
-    assert "118..212s" not in pass2_prompts[0]
+    import re
+    shown = [float(x) for x in re.search(r"tiles are at: ([0-9., ]+) s\.", pass2_prompts[0]).group(1).split(",")]
+    assert min(shown) > 400
 
     stored = db.query(
         "SELECT start_s, end_s, source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",
@@ -312,7 +292,7 @@ def test_advision_skips_pass2_for_high_conf_recon_and_learns_on_done(tmp_path, m
     assert len(stored) == 2
     assert 116.0 <= stored[0]["start_s"] <= 122.0
     assert 208.0 <= stored[0]["end_s"] <= 214.0
-    assert stored[1]["start_s"] == 504.0 and stored[1]["end_s"] == 576.0
+    assert abs(stored[1]["start_s"] - 504.0) <= 2 and abs(stored[1]["end_s"] - 576.0) <= 2
 
     # Background learn job should store signatures from the newly AI-verified [504, 576] break.
     _until(

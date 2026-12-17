@@ -611,9 +611,32 @@ def _best_edge(times: list[float], ads: set[float], ad_after: bool) -> float | N
     return best_t
 
 
+def _match_recon_candidate(c_start: float, c_end: float, ad_hits: list[dict[str, Any]],
+                           win_start: float, win_end: float, tol: float) -> tuple[float, float] | None:
+    """A known ad (its sound fingerprint matched with high confidence) that
+    covers this break: its edges stand in for an edge check, saving a call."""
+    c_dur = max(1e-6, c_end - c_start)
+    best: tuple[float, float, float] | None = None
+    for h in ad_hits:
+        conf = float(h.get("confidence", 0.0))
+        if h.get("kind") != "ad" or conf < 0.85:
+            continue
+        hs = max(win_start, float(h["start_s"]))
+        he = min(win_end, float(h["end_s"]))
+        h_dur = he - hs
+        if h_dur <= 0 or abs(hs - c_start) > tol or abs(he - c_end) > tol:
+            continue
+        overlap = max(0.0, min(c_end, he) - max(c_start, hs))
+        if overlap < 0.70 * max(c_dur, h_dur):
+            continue
+        if best is None or conf > best[0]:
+            best = (conf, round(hs, 2), round(he, 2))
+    return None if best is None else (best[1], best[2])
+
+
 def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: float,
                 win_end: float, comskip_breaks: list[tuple[float, float]], title: str,
-                section: str) -> list[tuple[float, float]]:
+                section: str, use_recon: bool = False) -> list[tuple[float, float]]:
     rec_id = rec["id"]
     win_dur = win_end - win_start
     step_s = PASS1_STEP_LONG if win_dur > LONG_RECORDING_S else PASS1_STEP_SHORT
@@ -704,9 +727,20 @@ def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: f
     # unless it touches the window's edge, where a break may go on.
     coarse = [(a, b) for a, b in coarse if b - a > step_s or a <= win_start or b >= win_end]
 
+    recon_hits: list[dict[str, Any]] = []
+    if use_recon and coarse and adrecon.enabled() and adrecon.has_signatures():
+        try:
+            recon_hits = [h for h in adrecon.match_recording(_resolve_current_src(rec, src), rec_id=rec_id)
+                          if h.get("kind") == "ad"]
+        except Exception:  # noqa: BLE001
+            log.debug("adrecon.match_recording failed for rec_id=%s", rec_id, exc_info=True)
+
     # Pass 2: each break's two edges at 2 s a tile, in one call.
     def _edges(cand: tuple[float, float]) -> tuple[float, float] | None:
         c0, c1 = cand
+        known = _match_recon_candidate(c0, c1, recon_hits, win_start, win_end, tol=step_s + EDGE_MARGIN_S)
+        if known is not None:
+            return known
         s0 = max(win_start, c0 - step_s - EDGE_MARGIN_S)
         s1 = min(win_end, c0 + EDGE_MARGIN_S)
         e0 = max(win_start, c1 - step_s - EDGE_MARGIN_S)
@@ -811,7 +845,7 @@ def scan_recording(
     ]
 
     merged = _scan_tiles(rec, provider_id, chosen_model, src, win_start, win_end,
-                         comskip_breaks, title, section)
+                         comskip_breaks, title, section, use_recon=live_window is None)
     total_ad = sum(e - s for s, e in merged)
     # A whole show is never mostly ads, but a 6-minute live piece can be
     # (a news break of 4 minutes was refused this way, 2026-12-16).

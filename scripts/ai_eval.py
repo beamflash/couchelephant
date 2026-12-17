@@ -203,6 +203,11 @@ def cmd_follow(a):
     seen: dict[int, float] = {}
     while True:
         ids = _sync_live()
+        if a.watched and ids:
+            # As if a player were on each one, the case Skip ad is for.
+            with db.tx() as c:
+                c.execute(f"UPDATE recordings SET watched_at = ? WHERE id IN ({','.join('?' * len(ids))})",
+                          [int(time.time())] + ids)
         if ids:
             idle_since = time.monotonic()
         elif time.monotonic() - idle_since > a.idle_min * 60:
@@ -300,6 +305,7 @@ def main():
     f.add_argument("--model", default="auto:fast")
     f.add_argument("--label", required=True)
     f.add_argument("--idle-min", type=float, default=30)
+    f.add_argument("--watched", action="store_true", help="treat every recording as being watched")
     s = sub.add_parser("strip")
     s.add_argument("--id", type=int, required=True)
     s.add_argument("--at", type=float, required=True)
