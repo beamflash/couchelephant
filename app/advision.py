@@ -56,8 +56,16 @@ LIVE_CHUNK_SECONDS = 12 * 60
 # pieces: a break is found within minutes, not a quarter hour.
 LIVE_SESSION_CHUNK_SECONDS = 6 * 60
 # A break whose end is this close to how far the checks have reached may
-# still be growing; players are not offered it yet.
-OPEN_EDGE_S = 90.0
+# still be growing; players are not offered it yet. Two Pass 1 tiles of the
+# program after it close it.
+OPEN_EDGE_S = 40.0
+# A check that ends inside a break looks again this soon, so Skip ad comes a
+# few minutes after the break ends, not at the next regular check (owner,
+# 2026-12-16: Skip came 3 to 10 minutes late on live tests).
+FOLLOW_UP_S = 150.0
+# A break the standard detector saw end starts a check once this much of the
+# program after it is in.
+STD_END_WAIT_S = 30.0
 SUMMARY_EVERY_S = 6 * 3600
 STATS_KEEP = 400
 AUTH_CHECK_INTERVAL_S = 6 * 3600
@@ -162,6 +170,12 @@ def live_checks_on() -> bool:
     return True
 
 
+def _break_open(rec_id: int) -> bool:
+    """The last live check ended inside a break."""
+    entry = _saved_progress().get(str(rec_id))
+    return isinstance(entry, dict) and bool(entry.get("open"))
+
+
 def _edge_of(entry: Any) -> float:
     if isinstance(entry, dict):
         return float(entry.get("edge", 0.0))
@@ -188,7 +202,8 @@ def _saved_progress() -> dict[str, float]:
 
 
 def _set_progress(rec_id: int, value: float | None,
-                  window: tuple[float, float] | None = None, ok: bool = True) -> None:
+                  window: tuple[float, float] | None = None, ok: bool = True,
+                  open_end: bool = False) -> None:
     """Remember (or with None, forget) how far a recording's live checks reached,
     and whether the piece just checked finished or failed. Recordings that are
     gone are dropped on the way."""
@@ -204,6 +219,7 @@ def _set_progress(rec_id: int, value: float | None,
             entry = saved.get(str(rec_id))
             entry = entry if isinstance(entry, dict) else {"ok": [], "failed": []}
             entry["edge"] = value
+            entry["open"] = bool(open_end)
             if window:
                 entry.setdefault("ok" if ok else "failed", []).append([window[0], window[1]])
             saved[str(rec_id)] = entry
@@ -1345,6 +1361,13 @@ def _next_live_candidate() -> tuple[Any, float, float] | None:
         settled_end = float(dur) - adskip.LIVE_SETTLE_SECONDS
         last_end = live_frontier(rec["id"])
         chunk = LIVE_SESSION_CHUNK_SECONDS if rec["kind"] == "live" else LIVE_CHUNK_SECONDS
+        if _break_open(rec["id"]):
+            chunk = FOLLOW_UP_S
+        elif db.one(
+            "SELECT 1 FROM ad_breaks WHERE recording_id = ? AND COALESCE(source, 'comskip') != 'ai' "
+            "AND end_s > ? AND end_s <= ?", (rec["id"], last_end, settled_end - STD_END_WAIT_S),
+        ):
+            chunk = min(chunk, FOLLOW_UP_S)
         if settled_end - last_end >= chunk:
             return rec, last_end, settled_end
     return None
@@ -1573,7 +1596,8 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
                 )
 
         _retry_locked(save)
-        _set_progress(rec_id, win_end, (win_start, win_end), ok=True)
+        _set_progress(rec_id, win_end, (win_start, win_end), ok=True,
+                      open_end=any(e >= win_end - 1.0 for _, e in new_breaks))
         _note_check(rec, rec["kind"], True, time.monotonic() - began, base, new_breaks,
                     window=(win_start, win_end))
     except Exception as exc:  # noqa: BLE001

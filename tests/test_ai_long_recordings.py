@@ -211,3 +211,45 @@ def test_a_lone_ad_tile_gets_no_edge_check(monkeypatch):
     rows = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ?", (rec_id,))
     assert _near([(r["start_s"], r["end_s"]) for r in rows], [(900, 1020)])
     assert recorder.get(rec_id)["ads_ai_state"] == "done"
+
+
+def _live_rec(uid, monkeypatch, length):
+    """A recording in progress whose file holds length[0] seconds."""
+    _setup(uid, length[0])
+    db.set_setting("adskip_ai_live", "1")
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET kind = 'recording', state = 'recording' WHERE uid = ?", (uid,))
+    monkeypatch.setattr(recorder, "view_info", lambda u: {"seconds": length[0]})
+    return db.one("SELECT id FROM recordings WHERE uid = ?", (uid,))["id"]
+
+
+def test_a_check_that_ends_inside_a_break_looks_again_soon(monkeypatch):
+    # Skip ad came 3 to 10 minutes after live breaks ended (2026-12-16): a
+    # check that ends inside a break now looks again in 2.5 minutes.
+    length = [900.0]
+    rec_id = _live_rec("u-open", monkeypatch, length)
+    monkeypatch.setattr(advision, "_extract_frames", _frames_for)
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle([(700, 1000)]))
+    assert advision._run_next(now=1_700_001_000, lane="live") is True    # 0..840, ends in the break
+    assert advision._break_open(rec_id) is True
+    length[0] = 900.0 + 100     # 100 s more: not yet
+    assert advision._next_live_candidate() is None
+    length[0] = 900.0 + 160     # 2.5 minutes more: look again
+    cand = advision._next_live_candidate()
+    assert cand is not None and cand[1] == 840.0
+    assert advision._run_next(now=1_700_001_200, lane="live") is True
+    rows = db.query("SELECT start_s, end_s FROM ad_breaks WHERE recording_id = ? AND source = 'ai'", (rec_id,))
+    assert _near([(r["start_s"], r["end_s"]) for r in rows], [(700, 1000)], tol=20)
+
+
+def test_a_standard_break_that_ended_starts_a_check(monkeypatch):
+    length = [900.0]
+    rec_id = _live_rec("u-std-end", monkeypatch, length)
+    monkeypatch.setattr(advision, "_extract_frames", _frames_for)
+    monkeypatch.setattr(aiservices, "analyze_vision", _tiles_oracle([]))
+    assert advision._run_next(now=1_700_001_000, lane="live") is True    # 0..840, no break
+    length[0] = 900.0 + 200
+    assert advision._next_live_candidate() is None      # 200 s is less than a regular check
+    adskip._store(rec_id, [(880.0, 980.0)], final=False, source="comskip")
+    cand = advision._next_live_candidate()
+    assert cand is not None and cand[1:] == (840.0, 1040.0)
