@@ -98,6 +98,18 @@ still recording are left out of the list (mine). The server adds `bytes` to each
 - Apple TV: five top tabs is fine for tvOS (the system tab bar takes up to
   seven); focus moves left and right as today.
 
+### 6. Thousands of recordings (owner, added 2026-12-17)
+
+- **Home, web and Apple apps:** every row shows at most 10 items, then a
+  last "See all" card. Recent recordings "See all" opens the Recordings tab
+  in Air time view; On now "See all" opens the Guide. The server sends at
+  most 10 per row in `/api/tv/home` (today it sends 40 recent).
+- **Recordings tab** must stay quick with 3,000 recordings: the list draws
+  the first 100 rows (Air time) or groups (Program), then a "Show more"
+  button adds 100 more. Search, filter and Unwatched still work over all of
+  them. `/api/tv/recordings` must answer in under 2 seconds with 3,000
+  recordings (test with a seeded database).
+
 ## Non-goals
 
 - No channel view (owner agreed).
