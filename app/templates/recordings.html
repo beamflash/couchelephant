@@ -70,8 +70,15 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
   if (savedView === 'program' || savedView === 'airtime') view = savedView;
   unwatched = recall('ce-rec-unwatched') === '1';
   // A link that names a view wins over the remembered one.
-  var asked = new URLSearchParams(location.search).get('view');
+  var params = new URLSearchParams(location.search), asked = params.get('view');
   if (asked === 'program' || asked === 'airtime') view = asked;
+  // Home's See all (?reset=1) does what the apps do: Air time, All, Unwatched
+  // off, no search, and those choices are saved as the remembered ones.
+  if (params.get('reset') === '1') {
+    view = 'airtime'; cat = 'all'; unwatched = false;
+    keep('ce-rec-view', view); keep('ce-rec-cat', cat); keep('ce-rec-unwatched', '0');
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  }
 
   function lit(group, attr, value) {
     group.querySelectorAll('[' + attr + ']').forEach(function (x) {
@@ -186,10 +193,10 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
     });
   }
 
-  function wanted(r) {
-    return (cat === 'all' || r.category === cat) && (!unwatched || !r.watched) &&
-           (!query || r._s.indexOf(query) >= 0);
+  function fits(r) {
+    return (cat === 'all' || r.category === cat) && (!query || r._s.indexOf(query) >= 0);
   }
+  function wanted(r) { return fits(r) && (!unwatched || !r.watched); }
 
   function draw() {
     var h = [], more = 0;
@@ -243,7 +250,9 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
     wrap.innerHTML = '<div class="empty">' + (none
       ? 'Nothing recorded by CouchElephant yet. Choose <b>Recorded by: CouchElephant</b> ' +
         'when you record something.'
-      : 'No recordings match.') + '</div>';
+      : unwatched && rows.some(fits)
+        ? 'Everything here has been watched. Turn off Unwatched to see it.'
+        : 'No recordings match.') + '</div>';
   }
 
   // Any change to what is asked for starts again at the top, first 100.

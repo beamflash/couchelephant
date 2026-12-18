@@ -408,6 +408,12 @@ def test_unwatched_all_watched_shows_empty_line(page):
             NOW - 1800, True, 5)])
     _open(page)
     page.check("#recunwatched")
+    assert ("Everything here has been watched. Turn off Unwatched to see it."
+            in page.locator("#reclist").inner_text())
+    # A search that matches nothing at all is still the plain line.
+    page.fill("#recsearch", "zzzz")
+    page.wait_for_function("document.querySelector('#reclist').innerText.includes('No recordings match')")
+    page.uncheck("#recunwatched")
     assert "No recordings match" in page.locator("#reclist").inner_text()
 
 

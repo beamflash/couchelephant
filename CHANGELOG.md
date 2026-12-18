@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.95 - 2026-12-17
+
+### Changed
+
+- **Web Recordings matches the apps.** On Home, See all for Recent
+  recordings opens Recordings in Air time order with the All filter, Unwatched
+  off and an empty search, and remembers those choices, as the iPhone, iPad
+  and Apple TV apps do. When Unwatched hides everything, the list now says
+  "Everything here has been watched. Turn off Unwatched to see it."
+
 ## 1.5.94 - 2026-12-17
 
 ### Added

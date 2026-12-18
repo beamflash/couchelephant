@@ -137,7 +137,7 @@
         (d.live_now_more ? seeAll('/recordings?view=airtime') : '')
       : '<div class="empty tiny">Nothing is being recorded right now.</div>';
     elRecent.innerHTML = d.recent.length ? d.recent.map(card).join('') +
-        (d.recent_more ? seeAll('/recordings?view=airtime') : '')
+        (d.recent_more ? seeAll('/recordings?view=airtime&reset=1') : '')
       : '<div class="empty tiny">Nothing recorded by CouchElephant yet. Choose ' +
         '<b>Recorded by: CouchElephant</b> when you record something in the Guide.</div>';
     elOn.innerHTML = d.on_now.length ? d.on_now.map(channelCard).join('') +
