@@ -41,6 +41,9 @@ talks to replaced:
     nothing for N seconds, so a live copy has a hole in the middle.
     GET /test/reports lists what arrived (with the App Check header each
     carried, and the sealed bytes) and POST /test/reports/reset empties it;
+    POST /test/seed-many?n=5000 adds thousands of finished recordings (n=0
+    takes them out), /test/seed-list adds recordings from a JSON list, and
+    /test/disk?total_gb=&free_gb= sets what the storage bar reads;
   - with AWAY=1, Use away from home on: the same port also answers HTTPS
     with its own certificate, and GET /test/pin says the key's fingerprint,
     so the pinning tests can connect with it. Sign-in stays off, and the
@@ -654,6 +657,70 @@ def main():
                             (uid, title, title, demo_guide.CHANNELS["9.1"][1],
                              begins, begins + 3600, "aged-out-" + uid[:8]))
         return {"ok": True, "id": cur.lastrowid, "begins_at": begins}
+
+    from fastapi import Form
+
+    @web.app.post("/test/seed-many")
+    def _seed_many(n: int = 5000):
+        """Test only: n finished recordings across 300 shows, three days old
+        and older, one minute apart, every third one watched, for the
+        Recordings tab at thousands. n=0 takes them all out again."""
+        now = int(time.time())
+        with db.tx() as c:
+            c.execute("DELETE FROM recordings WHERE uid LIKE 'many-%'")
+            for i in range(max(0, min(n, 20000))):
+                begins = now - 3 * 86400 - i * 60
+                c.execute("""INSERT INTO recordings (uid, kind, state, title, show_title, section,
+                                 ptype, channel_vcn, channel_title, begins_at, ends_at, bytes,
+                                 watched_through_at)
+                             VALUES (?, 'recording', 'finished', ?, ?, ?, ?, '9.1', ?, ?, ?, 5, ?)""",
+                          (f"many-{i:05d}", f"Bulk Episode {i:04d}", f"Bulk Show {i % 300:03d}",
+                           "sports" if i % 10 == 0 else "shows",
+                           "movie" if i % 7 == 0 else "episode",
+                           demo_guide.CHANNELS["9.1"][1], begins, begins + 1800,
+                           begins + 1800 if i % 3 == 0 else None))
+        return {"ok": True, "n": n}
+
+    @web.app.post("/test/seed-list")
+    def _seed_list(rows: str = Form("[]")):
+        """Test only: finished recordings as given, replacing the last list.
+        `rows` is JSON: [{show, title, ago, watched, section, ptype, vcn,
+        channel}], `ago` in seconds before now. An empty list clears them."""
+        now = int(time.time())
+        ids = []
+        with db.tx() as c:
+            c.execute("DELETE FROM recordings WHERE uid LIKE 'list-%'")
+            for i, r in enumerate(json.loads(rows or "[]")):
+                begins = now - int(r.get("ago", 3600))
+                cur = c.execute("""INSERT INTO recordings (uid, kind, state, title, show_title,
+                                       section, ptype, channel_vcn, channel_title, begins_at,
+                                       ends_at, bytes, watched_through_at)
+                                   VALUES (?, 'recording', 'finished', ?, ?, ?, ?, ?, ?, ?, ?, 5, ?)""",
+                                (f"list-{i:04d}", r.get("title", ""), r.get("show", ""),
+                                 r.get("section", "shows"), r.get("ptype", "episode"),
+                                 r.get("vcn", "9.1"),
+                                 r.get("channel", demo_guide.CHANNELS["9.1"][1]),
+                                 begins, begins + 1800, begins + 1800 if r.get("watched") else None))
+                ids.append(cur.lastrowid)
+        return {"ok": True, "ids": ids}
+
+    @web.app.post("/test/disk")
+    def _disk(total_gb: int = 0, free_gb: int = 0):
+        """Test only: the recordings disk says it has this much, for the
+        storage bar (only what the bar and Settings, Storage read; the
+        recorder still sees the real disk). total_gb=0 puts the real one back."""
+        from app.routes import settings as settings_routes
+        if not hasattr(settings_routes, "_real_space"):
+            settings_routes._real_space = settings_routes._space
+        if total_gb <= 0:
+            settings_routes._space = settings_routes._real_space
+        else:
+            gb = 1024 ** 3
+            free = free_gb * gb
+            settings_routes._space = lambda path: {
+                "free": free, "total": total_gb * gb,
+                "low": free < settings_routes.LOW_SPACE_BYTES}
+        return {"ok": True}
 
     _long_seed = [0]
 
