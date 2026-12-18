@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.96 - 2026-12-18
+
+### Changed
+
+- **Recordings use the Guide's filters.** The All, Sports, TV and Movies row
+  is replaced by the Guide's own Filters button: Source, Category (the
+  Guide's genres and your channel groups) and Favorites. It lists only what
+  your recordings have, hides Source when there is only one, and is
+  remembered. A saved Sports or Movies choice carries over. Home's See all
+  clears it. When it hides everything, the list says so and offers Clear
+  filters.
+- Each recording in the recordings list now says its genres, its channel's
+  source and group, and whether the channel is a favorite. Nothing that was
+  there changed.
+
 ## 1.5.95 - 2026-12-17
 
 ### Changed

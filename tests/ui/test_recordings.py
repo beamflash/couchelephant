@@ -321,6 +321,14 @@ def _names(page):
             .all_inner_texts()]
 
 
+def _pick(page, genre):
+    """Choose a category through the Filters menu, the way a person does."""
+    if not page.is_visible("#rf-cat"):
+        page.click("#rf-btn")
+    page.click("#rf-cat")
+    page.click(f'#rf-catlist .g-catopt[data-cat="{genre}"]')
+
+
 def _open(page, query=""):
     page.goto("/recordings" + query)
     page.wait_for_selector("#recsearch")
@@ -383,14 +391,12 @@ def test_air_time_view_is_newest_first_flat(page):
 def test_filter_works_in_both_views(page):
     _four()
     _open(page, "?view=airtime")
-    page.click('#recfilter [data-cat="movies"]')
+    _pick(page, "Movies")
     assert _names(page) == ["Casablanca"]
     page.click('#recview [data-v="program"]')
     assert _names(page) == ["Casablanca"]
-    page.click('#recfilter [data-cat="sports"]')
+    _pick(page, "Sports")
     assert _names(page) == ["NFL Football"]
-    page.click('#recfilter [data-cat="tv"]')
-    assert _names(page) == ["Friends"]
 
 
 def test_unwatched_hides_watched(page):
@@ -421,13 +427,13 @@ def test_choices_survive_reload(page):
     _four()
     _open(page, "?view=program")
     page.click('#recview [data-v="airtime"]')
-    page.click('#recfilter [data-cat="tv"]')
+    _pick(page, "Movies")
     page.check("#recunwatched")
     _open(page)
     assert page.locator('#recview [data-v="airtime"]').get_attribute("class") == "on"
-    assert page.locator('#recfilter [data-cat="tv"]').get_attribute("class") == "on"
+    assert page.inner_text("#rf-cat") == "Category: Movies"
     assert page.locator("#recunwatched").is_checked()
-    assert _names(page) == ["Friends", "Friends"]
+    assert _names(page) == ["Casablanca"]
 
 
 def test_view_param_wins(page):
@@ -490,7 +496,11 @@ def test_search_finds_a_row_beyond_the_first_100(page):
     _search(page, "")
     assert len(_names(page)) == 100
     # Unwatched and the filter reach past the drawn rows too.
-    page.click('#recfilter [data-cat="movies"]')
+    _seed([("Casablanca", "Casablanca", "movies", "movie", "9.2", "MoviesPlus", NOW, False, 5)])
+    _open(page, "?view=airtime")
+    _pick(page, "Movies")
+    assert _names(page) == ["Casablanca"]
+    _search(page, "show 0000")
     assert "No recordings match" in page.locator("#reclist").inner_text()
 
 

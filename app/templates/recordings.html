@@ -30,12 +30,36 @@
         <button type="button" class="on" data-v="program">Program</button>
         <button type="button" data-v="airtime">Air time</button>
       </div>
-      <div class="viewsw" id="recfilter" role="group" aria-label="Kind">
-        <button type="button" class="on" data-cat="all">All</button>
-        <button type="button" data-cat="sports">Sports</button>
-        <button type="button" data-cat="tv">TV</button>
-        <button type="button" data-cat="movies">Movies</button>
+      <div class="fwrap" id="rf-wrap">
+        <button type="button" class="fbtn" id="rf-btn" aria-haspopup="dialog" aria-expanded="false">Filters</button>
+        <div class="fmenu" id="rf-menu" role="dialog" aria-label="Recording filters">
+          <div class="fhead"><span>Filters</span>
+            <button type="button" class="fclear" id="rf-clear">Clear</button>
+            <button type="button" class="fclose" id="rf-close" aria-label="Close filters">&times;</button></div>
+          <div class="fprimary">
+            <div class="fprow" id="rf-srcrow">
+              <label class="flabel" for="rf-source">Source</label>
+              <select id="rf-source" class="g-select" aria-label="Source"><option value="all">All</option></select>
+            </div>
+            <div class="fprow">
+              <label class="flabel" for="rf-cat">Category</label>
+              <div class="g-catwrap">
+                <button type="button" id="rf-cat" class="g-catbtn" aria-haspopup="listbox" aria-expanded="false">Category: All</button>
+                <div class="g-catmenu" id="rf-catmenu" role="listbox" aria-label="Category options" hidden>
+                  <input type="search" id="rf-catsearch" class="g-catsearch" placeholder="Search groups..." autocomplete="off" hidden>
+                  <div class="g-catlist" id="rf-catlist"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
+      <button type="button" id="rf-fav" class="g-favbtn" aria-pressed="false" title="Show favorite channels only">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+        </svg>
+        Favorites
+      </button>
       <label class="recunw"><input type="checkbox" id="recunwatched"> Unwatched</label>
     </div>
   </div>
@@ -45,6 +69,7 @@
 <div class="empty">Recordings show up here once a recorder is set up.</div>
 {% endif %}
 
+<script src="/static/js/recfilter.js?v={{ asset_v }}"></script>
 <script>
 // Helpers and the kind icons are shared. See static/js/ce.js.
 var esc = CE.esc, fmtTime = CE.fmtTime, fmtDay = CE.fmtDay, KIND_ICON = CE.KIND_ICON;
@@ -52,12 +77,12 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
 
 // ---- Recorded: what CouchElephant DVR has, by program or by air time ----
 (function () {
-  var wrap = document.getElementById('reclist'), bar = document.getElementById('recfilter');
+  var wrap = document.getElementById('reclist');
   if (!wrap) return;
   var viewBar = document.getElementById('recview'), box = document.getElementById('recsearch'),
       clearBtn = document.getElementById('recclear'), unw = document.getElementById('recunwatched');
   var PAGE = 100;
-  var cat = 'all', view = 'program', unwatched = false, query = '', limit = PAGE;
+  var view = 'program', unwatched = false, query = '', limit = PAGE;
   // shut: groups folded by hand during this search (a search opens them all).
   var rows = [], byAir = [], programs = [], open = Object.create(null), shut = Object.create(null),
       canDelete = false, sure = null, pendingHit = null;
@@ -65,18 +90,24 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
   // The remembered choices. A browser that refuses storage just forgets them.
   function keep(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function recall(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  var savedCat = recall('ce-rec-cat'), savedView = recall('ce-rec-view');
-  if (['all', 'sports', 'tv', 'movies'].indexOf(savedCat) >= 0) cat = savedCat;
+  var savedView = recall('ce-rec-view');
   if (savedView === 'program' || savedView === 'airtime') view = savedView;
   unwatched = recall('ce-rec-unwatched') === '1';
   // A link that names a view wins over the remembered one.
   var params = new URLSearchParams(location.search), asked = params.get('view');
   if (asked === 'program' || asked === 'airtime') view = asked;
-  // Home's See all (?reset=1) does what the apps do: Air time, All, Unwatched
-  // off, no search, and those choices are saved as the remembered ones.
+  // The filter: remembered per device (see recfilter.js). A redraw is asked
+  // for once the list has loaded.
+  var filter = CE.RecFilter.create({
+    btn: 'rf-btn', menu: 'rf-menu', clear: 'rf-clear', close: 'rf-close', source: 'rf-source',
+    srcrow: 'rf-srcrow', cat: 'rf-cat', catmenu: 'rf-catmenu', catsearch: 'rf-catsearch',
+    catlist: 'rf-catlist', fav: 'rf-fav'
+  }, function () { changed(); });
+  // Home's See all (?reset=1) does what the apps do: Air time, no filter,
+  // Unwatched off, no search, and those choices are saved as the remembered ones.
   if (params.get('reset') === '1') {
-    view = 'airtime'; cat = 'all'; unwatched = false;
-    keep('ce-rec-view', view); keep('ce-rec-cat', cat); keep('ce-rec-unwatched', '0');
+    view = 'airtime'; unwatched = false; filter.quietClear();
+    keep('ce-rec-view', view); keep('ce-rec-unwatched', '0');
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
   }
 
@@ -85,7 +116,6 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
       x.classList.toggle('on', x.getAttribute(attr) === value);
     });
   }
-  lit(bar, 'data-cat', cat);
   lit(viewBar, 'data-v', view);
   unw.checked = unwatched;
 
@@ -194,7 +224,7 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
   }
 
   function fits(r) {
-    return (cat === 'all' || r.category === cat) && (!query || r._s.indexOf(query) >= 0);
+    return filter.matches(r) && (!query || r._s.indexOf(query) >= 0);
   }
   function wanted(r) { return fits(r) && (!unwatched || !r.watched); }
 
@@ -252,7 +282,10 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
         'when you record something.'
       : unwatched && rows.some(fits)
         ? 'Everything here has been watched. Turn off Unwatched to see it.'
-        : 'No recordings match.') + '</div>';
+        : filter.any()
+          ? 'No recordings match ' + esc(filter.label()) + '. ' +
+            '<button type="button" class="tiny" data-clearfilters="1">Clear filters</button>'
+          : 'No recordings match.') + '</div>';
   }
 
   // Any change to what is asked for starts again at the top, first 100.
@@ -297,14 +330,15 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
       rows = d.recorded || [];
       canDelete = !!d.can_delete;
       prepare();
+      filter.setRows(rows, d.sources);
       // A link from guide search names the recording to show: clear every
       // filter, open its group, draw far enough to reach it, and mark it.
       var want = pendingHit;
       var hit = want && rows.filter(function (x) { return String(x.id) === want; })[0];
       pendingHit = null;
       if (hit) {
-        cat = 'all'; unwatched = false; query = ''; box.value = ''; clearBtn.hidden = true; unw.checked = false;
-        lit(bar, 'data-cat', 'all');
+        unwatched = false; query = ''; box.value = ''; clearBtn.hidden = true; unw.checked = false;
+        filter.quietClear();
         open[hit.group || ''] = true;
         var at = view === 'airtime' ? byAir.indexOf(hit)
           : programs.findIndex(function (g) { return g.name === (hit.group || ''); });
@@ -318,14 +352,6 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
     });
   };
 
-  bar.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-cat]');
-    if (!b) return;
-    cat = b.dataset.cat;
-    keep('ce-rec-cat', cat);
-    lit(bar, 'data-cat', cat);
-    changed();
-  });
   viewBar.addEventListener('click', function (e) {
     var b = e.target.closest('[data-v]');
     if (!b) return;
@@ -342,6 +368,7 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
 
   wrap.addEventListener('click', function (e) {
     if (e.target.closest('[data-more]')) { limit += PAGE; draw(); return; }
+    if (e.target.closest('[data-clearfilters]')) { filter.clear(); return; }
     var grp = e.target.closest('.recgroup');
     if (grp) {
       // While searching it folds for this search only; clearing it puts

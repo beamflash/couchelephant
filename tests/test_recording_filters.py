@@ -107,3 +107,21 @@ def test_the_list_names_the_sources(client):
     assert {"id": "m3u:7", "name": "IPTV"} in j["sources"]
     assert {"id": "antenna", "name": "Antenna"} in j["sources"]
     assert all(s["id"] != "m3u:8" for s in j["sources"])
+
+
+@pytest.mark.serial
+def test_five_thousand_recordings_list_quickly(client):
+    import time
+    with db.tx() as c:
+        c.execute("INSERT INTO channels (vcn, title, source_kind) VALUES ('4.1', 'Four', 'antenna')")
+        c.executemany(
+            "INSERT INTO recordings (uid, kind, state, title, show_title, section, ptype, "
+            "channel_vcn, genres, begins_at, bytes) "
+            "VALUES (?, 'recording', 'finished', ?, ?, 'shows', 'episode', '4.1', ?, ?, 5)",
+            [(f"n{i}", f"Ep {i}", f"Show {i % 300}", json.dumps(["Comedy", f"Mood {i % 40}"]), 1000 + i)
+             for i in range(5000)])
+    t0 = time.time()
+    j = client.get("/api/tv/recordings").json()
+    assert time.time() - t0 < 2
+    assert len(j["recorded"]) == 5000
+    assert j["recorded"][0]["genres"] == ["Comedy"] and j["recorded"][0]["source"] == "antenna"

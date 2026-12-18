@@ -13,11 +13,14 @@ def test_see_all_opens_recordings_in_air_time(page, tuner):
 
 
 def test_see_all_resets_remembered_choices_like_the_apps(page, tuner):
+    from app import db
     _fill_recordings(25)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET genres = '[\"Sports\"]'")
     page.goto("/home")
     page.evaluate("""() => {
         localStorage.setItem('ce-rec-view', 'program');
-        localStorage.setItem('ce-rec-cat', 'sports');
+        localStorage.setItem('ce-rec-filter', JSON.stringify({source: 'all', category: 'Sports', kind: 'genre', favorites: true}));
         localStorage.setItem('ce-rec-unwatched', '1');
     }""")
     page.reload()
@@ -26,17 +29,22 @@ def test_see_all_resets_remembered_choices_like_the_apps(page, tuner):
     page.wait_for_selector("#recsearch")
     page.wait_for_selector("#reclist .recrow, #reclist [data-rec]", timeout=15000)
     assert page.locator('#recview [data-v="airtime"]').get_attribute("class") == "on"
-    assert page.locator('#recfilter [data-cat="all"]').get_attribute("class") == "on"
+    assert page.inner_text("#rf-cat") == "Category: All"
+    assert page.get_attribute("#rf-fav", "aria-pressed") == "false"
     assert not page.locator("#recunwatched").is_checked()
     assert page.input_value("#recsearch") == ""
     assert page.locator("#reclist [data-rec]").count() == 25
-    assert page.evaluate("[localStorage.getItem('ce-rec-view'), localStorage.getItem('ce-rec-cat'), "
-                         "localStorage.getItem('ce-rec-unwatched')]") == ["airtime", "all", "0"]
+    saved = page.evaluate("[localStorage.getItem('ce-rec-view'), localStorage.getItem('ce-rec-filter'), "
+                          "localStorage.getItem('ce-rec-unwatched')]")
+    assert saved[0] == "airtime" and saved[2] == "0"
+    assert '"category":"all"' in saved[1] and '"favorites":false' in saved[1]
     # A reload keeps what was saved and does not reset again on its own.
-    page.click('#recfilter [data-cat="tv"]')
+    page.click("#rf-btn")
+    page.click("#rf-cat")
+    page.click('#rf-catlist .g-catopt[data-cat="Sports"]')
     page.reload()
     page.wait_for_selector("#recsearch")
-    assert page.locator('#recfilter [data-cat="tv"]').get_attribute("class") == "on"
+    assert page.inner_text("#rf-cat") == "Category: Sports"
 
 
 def test_recording_now_has_see_all_past_10(page, tuner):
@@ -58,7 +66,7 @@ def test_recording_now_see_all_also_resets(page, tuner):
     page.goto("/home")
     page.evaluate("""() => {
         localStorage.setItem('ce-rec-view', 'program');
-        localStorage.setItem('ce-rec-cat', 'sports');
+        localStorage.setItem('ce-rec-filter', JSON.stringify({source: 'all', category: 'Sports', kind: 'genre', favorites: true}));
         localStorage.setItem('ce-rec-unwatched', '1');
     }""")
     page.reload()
@@ -67,7 +75,8 @@ def test_recording_now_see_all_also_resets(page, tuner):
     page.wait_for_selector("#recsearch")
     page.wait_for_selector("#reclist [data-rec]", timeout=15000)
     assert page.locator('#recview [data-v="airtime"]').get_attribute("class") == "on"
-    assert page.locator('#recfilter [data-cat="all"]').get_attribute("class") == "on"
+    assert page.inner_text("#rf-cat") == "Category: All"
+    assert page.get_attribute("#rf-fav", "aria-pressed") == "false"
     assert not page.locator("#recunwatched").is_checked()
-    assert page.evaluate("[localStorage.getItem('ce-rec-view'), localStorage.getItem('ce-rec-cat'), "
-                         "localStorage.getItem('ce-rec-unwatched')]") == ["airtime", "all", "0"]
+    saved = page.evaluate("[localStorage.getItem('ce-rec-view'), localStorage.getItem('ce-rec-filter')]")
+    assert saved[0] == "airtime" and '"category":"all"' in saved[1]
