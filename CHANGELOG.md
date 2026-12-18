@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.97 - 2026-12-18
+
+### Changed
+
+- **The web Guide starts at the current time**, like the iPhone and Apple TV
+  apps. It used to start 30 to 59 minutes back.
+
 ## 1.5.96 - 2026-12-18
 
 ### Changed

@@ -1155,13 +1155,13 @@
   var day = wrap.dataset.day || '';
   var anchor;
   var nowTs = Math.floor(Date.now() / 1000);
-  function backOne(ts) { return ts - (ts % SLOT) - SLOT; }
+  // Today starts at now, like the iPhone and Apple TV guides.
   if (day) {
     var p = day.split('-');
     anchor = Math.floor(new Date(+p[0], +p[1] - 1, +p[2], 0, 0, 0).getTime() / 1000);
-    if (nowTs > anchor && nowTs < anchor + 86400) anchor = backOne(nowTs);
+    if (nowTs > anchor && nowTs < anchor + 86400) anchor = nowTs;
   } else {
-    anchor = backOne(nowTs);
+    anchor = nowTs;
   }
 
   var requestEpoch = 0;

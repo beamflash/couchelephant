@@ -128,3 +128,13 @@ def test_the_legend_says_will_record_and_live(guide):
     legend = guide.locator("#g-legend").inner_text()
     assert "Will record" in legend and "Live" in legend
     assert "Plex" not in legend and "scheduled by" not in legend
+
+
+def test_today_starts_at_now_like_the_apps(guide):
+    """The web guide used to start up to 59 minutes back. The apps start at
+    now, so the web does too: the first time mark is the next half hour."""
+    first, now = guide.evaluate("""() => [
+        Math.min.apply(null, Array.from(document.querySelectorAll('.gtick'),
+                                        e => +e.dataset.t)),
+        Date.now() / 1000]""")
+    assert now - 120 <= first <= now + 1800 + 120, (first, now)
