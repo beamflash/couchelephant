@@ -685,7 +685,7 @@ def main():
     def _seed_list(rows: str = Form("[]")):
         """Test only: finished recordings as given, replacing the last list.
         `rows` is JSON: [{show, title, ago, watched, section, ptype, vcn,
-        channel}], `ago` in seconds before now. An empty list clears them."""
+        channel, position}], `ago` in seconds before now. An empty list clears them."""
         now = int(time.time())
         ids = []
         with db.tx() as c:
@@ -694,13 +694,14 @@ def main():
                 begins = now - int(r.get("ago", 3600))
                 cur = c.execute("""INSERT INTO recordings (uid, kind, state, title, show_title,
                                        section, ptype, channel_vcn, channel_title, begins_at,
-                                       ends_at, bytes, watched_through_at)
-                                   VALUES (?, 'recording', 'finished', ?, ?, ?, ?, ?, ?, ?, ?, 5, ?)""",
+                                       ends_at, bytes, watched_through_at, position)
+                                   VALUES (?, 'recording', 'finished', ?, ?, ?, ?, ?, ?, ?, ?, 5, ?, ?)""",
                                 (f"list-{i:04d}", r.get("title", ""), r.get("show", ""),
                                  r.get("section", "shows"), r.get("ptype", "episode"),
                                  r.get("vcn", "9.1"),
                                  r.get("channel", demo_guide.CHANNELS["9.1"][1]),
-                                 begins, begins + 1800, begins + 1800 if r.get("watched") else None))
+                                 begins, begins + 1800, begins + 1800 if r.get("watched") else None,
+                                 int(r.get("position", 0))))
                 ids.append(cur.lastrowid)
         return {"ok": True, "ids": ids}
 
