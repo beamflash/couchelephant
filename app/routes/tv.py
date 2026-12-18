@@ -5,6 +5,7 @@ second.
 Everything here is JSON under /api/tv, and the viewing copies under /hls.
 """
 import asyncio
+import functools
 import hashlib
 import hmac
 import ipaddress
@@ -708,6 +709,11 @@ def recording_json(request: Request, rec) -> dict:
         # What a list of recordings sorts and filters by.
         "group": rec["show_title"] or rec["title"] or "",
         "category": _category(rec),
+        # What the filter control reads: the Guide's genres, and the channel's
+        # source, M3U group and star. "group" above is the show, so the
+        # channel's group is "channel_group".
+        "genres": _genres(rec),
+        **_channel_facts(request, rec),
         "season": rec["season"], "episode": rec["episode"],
         "airing_id": rec["airing_id"],
         # The broadcast as the guide holds it now, or None once it has aged
@@ -778,6 +784,43 @@ def _category(rec) -> str:
     if rec["ptype"] == "movie":
         return "movies"
     return "sports" if rec["section"] == "sports" else "tv"
+
+
+@functools.lru_cache(maxsize=4096)
+def _raw_genre_mask(raw: str | None) -> int:
+    return guide_index.normalize_genre_mask(raw)
+
+
+def _genres(rec) -> list[str]:
+    """The Guide's curated genres for a recording, in the Guide's order. A
+    recording with no genre data still lands in Movies or Sports when it is
+    one, so those two filters never miss it."""
+    mask = _raw_genre_mask(rec["genres"])
+    cat = _category(rec)
+    if cat == "movies":
+        mask |= 4
+    elif cat == "sports":
+        mask |= 1
+    return guide_index.genre_names(mask)
+
+
+def _channel_facts(request: Request, rec) -> dict:
+    """Source, M3U group and star of the recording's channel. A list reads
+    them for every row in one question; a single recording asks for itself."""
+    vcn = rec["channel_vcn"]
+    known = getattr(getattr(request, "state", None), "ce_chans", None)
+    if known is not None:
+        ch = known.get(vcn)
+    else:
+        ch = db.one("SELECT source_kind, playlist_id, group_title, is_favorite "
+                    "FROM channels WHERE vcn = ?", (vcn,)) if vcn else None
+    if not ch:
+        return {"source": None, "channel_group": None, "favorite": False}
+    m3u = ch["source_kind"] == "m3u"
+    return {"source": (f"m3u:{ch['playlist_id']}" if m3u and ch["playlist_id"] is not None
+                       else "antenna" if not m3u else None),
+            "channel_group": (ch["group_title"] or None) if m3u else None,
+            "favorite": bool(ch["is_favorite"])}
 
 
 def _may_delete(request: Request) -> bool:
@@ -1918,7 +1961,8 @@ LIST_COLUMNS = ", ".join("r." + c for c in (
     "watched_through_at", "bytes", "error", "tried_at", "gaps", "live_height", "tuner_box",
     "source_epoch", "plex_gone", "plex_path", "plex_map", "plex_copy_state",
     "plex_switch_state", "plex_cut_uid", "library_path", "ot_state", "ot_note",
-    "view_seconds", "view_complete", "view_segments", "od_seconds", "source_found"))
+    "view_seconds", "view_complete", "view_segments", "od_seconds", "source_found",
+    "genres"))
 
 
 @router.get("/api/tv/recordings")
@@ -1961,6 +2005,10 @@ def tv_recordings(request: Request):
     where = ("r.kind = 'recording' AND r.state IN ('recording', 'finished', 'moving', "
              "'in_plex') " + _mine_unless_plex_shown().replace("recorded_by", "r.recorded_by"))
     request.state.ce_guide = _guide_airings(where.rstrip())
+    # Every listed recording's channel, in one question.
+    request.state.ce_chans = {c["vcn"]: c for c in db.query(
+        "SELECT vcn, source_kind, playlist_id, group_title, is_favorite FROM channels "
+        "WHERE vcn IN (SELECT r.channel_vcn FROM recordings r WHERE " + where.rstrip() + ")")}
     with db.settings_snapshot():
         recorded = [recording_json(request, r) for r in db.query(
             "SELECT " + LIST_COLUMNS + " FROM recordings r WHERE " + where.rstrip())
@@ -1973,6 +2021,10 @@ def tv_recordings(request: Request):
     # numbers and text already, so they go straight to JSON.
     body = jsonable_encoder({"ok": True, "now": now, "can_delete": _may_delete(request),
             "upcoming": upcoming, "recorded": [],
+            # The names of the sources a recording's "source" can be.
+            "sources": [{"id": "antenna", "name": "Antenna"}] + [
+                {"id": f"m3u:{p['id']}", "name": p["name"]} for p in db.query(
+                    "SELECT id, name FROM playlists WHERE enabled = 1 ORDER BY id")],
             "passes": _passes(),
             "networks": [r["network"] for r in db.query(
                 "SELECT DISTINCT network FROM channels WHERE network IS NOT NULL "

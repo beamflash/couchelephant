@@ -166,6 +166,11 @@ def normalize_genre_mask(genres, section: str = "", ptype: str = "") -> int:
     return mask
 
 
+def genre_names(mask: int) -> list[str]:
+    """The curated names a mask holds, in CURATED_GENRES order."""
+    return [name for bit, name in CURATED_GENRES if mask & bit]
+
+
 def _sync_channel_chunk(conn, where_clause: str, params: tuple) -> None:
     conn.execute(
         f"""
