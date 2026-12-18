@@ -134,7 +134,7 @@
     note.hidden = !d.recorder_note;
     if (d.recorder_note) note.textContent = d.recorder_note;
     elLive.innerHTML = d.live_now.length ? d.live_now.map(card).join('') +
-        (d.live_now_more ? seeAll('/recordings?view=airtime') : '')
+        (d.live_now_more ? seeAll('/recordings?view=airtime&reset=1') : '')
       : '<div class="empty tiny">Nothing is being recorded right now.</div>';
     elRecent.innerHTML = d.recent.length ? d.recent.map(card).join('') +
         (d.recent_more ? seeAll('/recordings?view=airtime&reset=1') : '')

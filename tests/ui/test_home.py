@@ -47,4 +47,27 @@ def test_recording_now_has_see_all_past_10(page, tuner):
     page.goto("/home")
     page.wait_for_selector("#tvlive .tvall", timeout=15000)
     assert page.locator("#tvlive .tvcard:not(.tvall)").count() == 10
-    assert page.get_attribute("#tvlive .tvall", "href") == "/recordings?view=airtime"
+    assert page.get_attribute("#tvlive .tvall", "href") == "/recordings?view=airtime&reset=1"
+
+
+def test_recording_now_see_all_also_resets(page, tuner):
+    from app import db
+    _fill_recordings(12)
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'recording'")
+    page.goto("/home")
+    page.evaluate("""() => {
+        localStorage.setItem('ce-rec-view', 'program');
+        localStorage.setItem('ce-rec-cat', 'sports');
+        localStorage.setItem('ce-rec-unwatched', '1');
+    }""")
+    page.reload()
+    page.wait_for_selector("#tvlive .tvall", timeout=15000)
+    page.click("#tvlive .tvall")
+    page.wait_for_selector("#recsearch")
+    page.wait_for_selector("#reclist [data-rec]", timeout=15000)
+    assert page.locator('#recview [data-v="airtime"]').get_attribute("class") == "on"
+    assert page.locator('#recfilter [data-cat="all"]').get_attribute("class") == "on"
+    assert not page.locator("#recunwatched").is_checked()
+    assert page.evaluate("[localStorage.getItem('ce-rec-view'), localStorage.getItem('ce-rec-cat'), "
+                         "localStorage.getItem('ce-rec-unwatched')]") == ["airtime", "all", "0"]
