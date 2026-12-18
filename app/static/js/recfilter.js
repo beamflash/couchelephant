@@ -192,7 +192,11 @@
       changed();
     });
     el.fav.addEventListener('click', function () { f.favorites = !f.favorites; changed(); });
-    el.clear.addEventListener('click', function () { api.clear(); });
+    // Clear in the menu keeps Favorites, like the Guide's Clear.
+    el.clear.addEventListener('click', function () {
+      var fav = f.favorites;
+      f = blank(); f.favorites = fav; el.catsearch.value = ''; shutAll(); changed();
+    });
     // A click anywhere else puts the menu away.
     document.addEventListener('click', function (e) {
       // The path is read now: a clicked choice is already gone from the page.
@@ -206,6 +210,12 @@
         rows = list;
         names = {};
         (sources || []).forEach(function (s) { if (s.id !== 'antenna') names[s.id] = s.name; });
+        // A saved source no recording has now (a playlist turned off) goes back to All.
+        if (f.source !== 'all' && rows.length && !rows.some(function (r) { return r.source === f.source; })) {
+          f.source = 'all';
+          if (f.kind === 'group') { f.category = 'all'; f.kind = ''; }
+          save();
+        }
         paint();
       },
       // Back to no filter, saved, and the list told.

@@ -170,3 +170,24 @@ def test_see_all_reset_clears_the_filter(page):
     assert len(_names(page)) == 6
     _open(page, "?view=airtime")
     assert page.inner_text("#rf-cat") == "Category: All"
+
+
+def test_clear_in_the_menu_keeps_favorites_like_the_guide(page):
+    _seed_filter_rows()
+    _open(page, "?view=airtime")
+    page.click("#rf-fav")
+    _pick(page, "Comedy")
+    page.click("#rf-clear")
+    assert page.get_attribute("#rf-fav", "aria-pressed") == "true"
+    assert sorted(_names(page)) == ["Cake", "Daily News"]
+
+
+def test_a_saved_source_that_is_gone_goes_back_to_all(page):
+    _seed_filter_rows()
+    page.goto("/home")
+    page.evaluate("() => localStorage.setItem('ce-rec-filter', JSON.stringify("
+                  "{source: 'm3u:99', category: 'US | News', kind: 'group', favorites: false}))")
+    _open(page, "?view=airtime")
+    assert len(_names(page)) == 6
+    assert page.inner_text("#rf-btn").strip() == "Filters"
+    assert "m3u:99" not in page.inner_text("#reclist")
