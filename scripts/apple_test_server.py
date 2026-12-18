@@ -685,23 +685,43 @@ def main():
     def _seed_list(rows: str = Form("[]")):
         """Test only: finished recordings as given, replacing the last list.
         `rows` is JSON: [{show, title, ago, watched, section, ptype, vcn,
-        channel, position}], `ago` in seconds before now. An empty list clears them."""
+        channel, position, genres, iptv, fav}], `ago` in seconds before now.
+        `genres` is a list of raw genre words. `vcn` starting "ft-" makes that
+        channel: `iptv` (a group title, "" for none) puts it on the test
+        playlist, else it is an antenna channel; `fav` stars it. An empty list
+        clears them all."""
         now = int(time.time())
         ids = []
+        rows_in = json.loads(rows or "[]")
         with db.tx() as c:
             c.execute("DELETE FROM recordings WHERE uid LIKE 'list-%'")
-            for i, r in enumerate(json.loads(rows or "[]")):
+            c.execute("DELETE FROM channels WHERE vcn LIKE 'ft-%'")
+            c.execute("DELETE FROM playlists WHERE id = 98")
+            if any("iptv" in r for r in rows_in):
+                c.execute("INSERT INTO playlists (id, name, location, enabled) VALUES "
+                          "(98, 'Test list', 'http://127.0.0.1:9/list.m3u', 1)")
+            for r in rows_in:
+                v = r.get("vcn", "")
+                if not v.startswith("ft-"):
+                    continue
+                m3u = "iptv" in r
+                c.execute("INSERT OR REPLACE INTO channels (vcn, title, source_kind, playlist_id, "
+                          "group_title, is_favorite) VALUES (?, ?, ?, ?, ?, ?)",
+                          (v, r.get("channel", v), "m3u" if m3u else "antenna",
+                           98 if m3u else None, r.get("iptv") or None, 1 if r.get("fav") else 0))
+            for i, r in enumerate(rows_in):
                 begins = now - int(r.get("ago", 3600))
                 cur = c.execute("""INSERT INTO recordings (uid, kind, state, title, show_title,
                                        section, ptype, channel_vcn, channel_title, begins_at,
-                                       ends_at, bytes, watched_through_at, position)
-                                   VALUES (?, 'recording', 'finished', ?, ?, ?, ?, ?, ?, ?, ?, 5, ?, ?)""",
+                                       ends_at, bytes, watched_through_at, position, genres)
+                                   VALUES (?, 'recording', 'finished', ?, ?, ?, ?, ?, ?, ?, ?, 5, ?, ?, ?)""",
                                 (f"list-{i:04d}", r.get("title", ""), r.get("show", ""),
                                  r.get("section", "shows"), r.get("ptype", "episode"),
                                  r.get("vcn", "9.1"),
                                  r.get("channel", demo_guide.CHANNELS["9.1"][1]),
                                  begins, begins + 1800, begins + 1800 if r.get("watched") else None,
-                                 int(r.get("position", 0))))
+                                 int(r.get("position", 0)),
+                                 json.dumps(r["genres"]) if r.get("genres") else None))
                 ids.append(cur.lastrowid)
         return {"ok": True, "ids": ids}
 
