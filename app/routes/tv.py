@@ -2621,12 +2621,12 @@ def tv_recording_retry(rec_id: int):
 
 # Before /api/tv/live/{vcn}, which would take "cancel" for a channel.
 @router.post("/api/tv/live/cancel")
-def live_cancel(token: str = Form("")):
+def live_cancel(request: Request, token: str = Form("")):
     """The player left before the start it named `token` played. The session
     that start made ends now, or as soon as the start lands; one another
-    player joined is never ended."""
+    player joined is never ended. A token is this device's own."""
     if token:
-        recorder.cancel_live_start(token[:100])
+        recorder.cancel_live_start(token[:100], who=_recon_client_key(request))
     return {"ok": True}
 
 
@@ -2636,8 +2636,15 @@ def live_start(request: Request, vcn: str, height: str = Form(""), token: str = 
     rounds up to 360, 540 or 720; absent or above 720 is full size. `token`
     names this start, so the player can take it back with /api/tv/live/cancel."""
     made: list[int] = []
-    out = _live_start_now(request, vcn, height, made)
-    if token and recorder.live_start_landed(token[:100], made):
+    out = None
+    try:
+        out = _live_start_now(request, vcn, height, made)
+    finally:
+        # Settled even when the start broke, so its cancel never lingers.
+        ok = out is not None and not isinstance(out, JSONResponse)
+        landed = token and recorder.live_start_landed(
+            token[:100], made, who=_recon_client_key(request), ok=ok)
+    if landed and out is not None:
         return JSONResponse({"ok": False, "error": "That start was canceled."},
                             status_code=410)
     return out

@@ -2835,9 +2835,11 @@ def stop_live(rec_id: int, who: str | None = None) -> None:
 
 # A player names each live start with a token of its own, so it can take the
 # start back when it leaves before the answer comes (POST /api/tv/live/cancel).
-# token -> (row the start made, when); token -> when it was canceled first.
-_start_rows: dict[str, tuple[int, float]] = {}
-_start_canceled: dict[str, float] = {}
+# Keyed by (device, token), so one device's cancel never reaches another's.
+# key -> (row the start made, or None for a start that made none or failed,
+# when); key -> when it was canceled first.
+_start_rows: dict[tuple[str, str], tuple[int | None, float]] = {}
+_start_canceled: dict[tuple[str, str], float] = {}
 START_TOKEN_SECONDS = 120
 START_TOKENS_MAX = 1000
 # Live rows a second start joined: a cancel by the first never ends them.
@@ -2857,36 +2859,48 @@ def _prune_start_tokens() -> None:
             d.pop(next(iter(d)))
 
 
-def _end_own_start(rec_id: int) -> None:
+def _end_own_start(rec_id: int, who: str | None = None) -> None:
     """End a row a canceled start made, unless another player joined it."""
     rec = get(rec_id)
-    if rec and rec["kind"] == "live" and rec_id not in _joined:
-        _end_live(rec)
+    if not rec or rec["kind"] != "live":
+        return
+    if rec_id in _joined:
+        _held_by_others(rec_id, who)    # this device lets go; the joiner keeps it
+        return
+    _end_live(rec)
 
 
-def live_start_landed(token: str, made: list[int]) -> bool:
-    """A start named `token` has its answer. True when its player already
-    canceled it: the row it made is gone (a joined one stays)."""
+def live_start_landed(token: str, made: list[int], who: str | None = None,
+                      ok: bool = True) -> bool:
+    """A start named `token` from device `who` has its answer. True when its
+    player already canceled it: the row it made is gone (a joined one stays).
+    A start that failed (`ok` False) settles its token too, so neither its
+    cancel nor a later one is left waiting, and a row it made is ended."""
+    key = (who or "", token)
     with _lock:
-        if _start_canceled.pop(token, None) is not None:
+        if _start_canceled.pop(key, None) is not None:
             if made:
-                _end_own_start(made[0])
+                _end_own_start(made[0], who)
             return True
-        if made:
-            _start_rows[token] = (made[0], time.monotonic())
+        if made and not ok:
+            _end_own_start(made[0], who)
+        _start_rows[key] = (made[0] if made and ok else None, time.monotonic())
         _prune_start_tokens()
         return False
 
 
-def cancel_live_start(token: str) -> None:
-    """The player left before its start named `token` played. A row that
-    start made goes now; a start still under way is ended when it lands."""
+def cancel_live_start(token: str, who: str | None = None) -> None:
+    """The player on device `who` left before its start named `token`
+    played. A row that start made goes now; a start still under way is
+    ended when it lands; a start that already failed needs nothing."""
+    key = (who or "", token)
     with _lock:
-        got = _start_rows.pop(token, None)
+        got = _start_rows.pop(key, None)
         if got:
-            _end_own_start(got[0])
+            if got[0] is not None:
+                _end_own_start(got[0], who)
         else:
-            _start_canceled[token] = time.monotonic()
+            _start_canceled[key] = time.monotonic()
         _prune_start_tokens()
 
 

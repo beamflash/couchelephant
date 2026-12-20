@@ -954,11 +954,13 @@ def test_start_tokens_are_bounded(monkeypatch):
     monkeypatch.setattr(recorder, "START_TOKENS_MAX", 5)
     for i in range(20):
         recorder.cancel_live_start(f"t{i}")
-    assert list(recorder._start_canceled) == [f"t{i}" for i in range(15, 20)]
+    assert list(recorder._start_canceled) == [("", f"t{i}") for i in range(15, 20)]
     # Two minutes on, a cancel is forgotten.
-    recorder._start_canceled["t15"] = time.monotonic() - recorder.START_TOKEN_SECONDS - 1
+    recorder._start_canceled[("", "t15")] = (time.monotonic()
+                                             - recorder.START_TOKEN_SECONDS - 1)
     recorder.cancel_live_start("last")
-    assert "t15" not in recorder._start_canceled and "last" in recorder._start_canceled
+    assert ("", "t15") not in recorder._start_canceled
+    assert ("", "last") in recorder._start_canceled
 
 
 def test_an_old_app_without_a_token_starts_as_before(client, six):
@@ -1045,3 +1047,59 @@ def test_a_stop_ends_the_row_when_the_other_device_went_quiet(client, six):
 def _key(headers):
     from app.routes.tv import _hash
     return "dev:" + _hash(headers["Authorization"][7:])[:16]
+
+
+# ---------- start tokens are each device's own ----------
+
+def test_a_cancel_from_one_device_never_takes_back_anothers_start(client, six):
+    den, kitchen = _paired(client), _paired(client)
+    # Both apps happen to name their start the same; only the den left.
+    client.post("/api/tv/live/cancel", data={"token": "tile-1"}, headers=den)
+    r = client.post("/api/tv/live/5.1", data={"token": "tile-1"}, headers=kitchen)
+    assert r.status_code == 200, r.text
+    assert _live_rows() == 1
+    # And the den's cancel of a landed start never ends the kitchen's row.
+    client.post("/api/tv/live/cancel", data={"token": "tile-1"}, headers=den)
+    assert _live_rows() == 1
+
+
+def test_a_cancel_after_a_failed_start_does_not_linger(client, six):
+    tv = _paired(client)
+    # A start refused before it made anything, then the player leaves.
+    r = client.post("/api/tv/live/5.1", data={"token": "gone", "height": "9999"},
+                    headers=tv)
+    assert r.status_code == 400
+    client.post("/api/tv/live/cancel", data={"token": "gone"}, headers=tv)
+    assert not recorder._start_canceled
+    # The same token later is a new start, not one taken back.
+    assert client.post("/api/tv/live/5.1", data={"token": "gone"},
+                       headers=tv).status_code == 200
+
+
+def test_a_start_that_breaks_clears_its_cancel_and_its_row(client, six, monkeypatch):
+    tv = _paired(client)
+    made, go = threading.Event(), threading.Event()
+    real = recorder.start_live
+
+    def start_live(*a, **k):
+        real(*a, **k)
+        made.set()
+        assert go.wait(30)
+        raise RuntimeError("broke after making its row")
+    monkeypatch.setattr(recorder, "start_live", start_live)
+    out = {}
+
+    def run():
+        try:
+            out["r"] = client.post("/api/tv/live/5.1", data={"token": "t"}, headers=tv)
+        except RuntimeError as e:
+            out["e"] = e
+    t = threading.Thread(target=run)
+    t.start()
+    assert made.wait(10)
+    client.post("/api/tv/live/cancel", data={"token": "t"}, headers=tv)
+    go.set()
+    t.join(30)
+    assert "e" in out
+    assert not recorder._start_canceled
+    assert _live_rows() == 0
