@@ -196,7 +196,8 @@ def map_breaks(rec_id: int, amap: audiomap.AudioMap) -> int:
             "INSERT INTO ad_breaks (recording_id, start_s, end_s, final) VALUES (?, ?, ?, 0)",
             [(rec_id, s, e) for s, e in mapped],
         )
-    recorder._set(rec_id, ads_final=0, ads_fails=0, ads_tried_at=0, ads_ai_state=None)
+    recorder._set(rec_id, ads_final=0, ads_fails=0, ads_tried_at=0, ads_ai_state=None,
+                  ads_ai_reason=None)
     return len(mapped)
 
 
@@ -507,4 +508,5 @@ def recheck(rec, now: int) -> None:
             ads_fails=0,
             ads_tried_at=0,
             ads_ai_state=None,
+            ads_ai_reason=None,
         )

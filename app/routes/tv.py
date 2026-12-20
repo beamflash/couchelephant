@@ -727,7 +727,40 @@ def recording_json(request: Request, rec) -> dict:
         "gaps": gaps,
         "gap_note": [f"{g['seconds']} seconds missing at {_clock(g['at'])}, "
                      "the tuner stopped answering" for g in gaps],
+        # Which detector found its ad breaks ("ai", "standard", or None when
+        # there are none), and why the last AI check failed, in plain words.
+        "ads_found_by": _ads_found_by(rec["id"], request),
+        "ads_ai_reason": _ads_ai_reason(rec),
     }
+
+
+def _ads_ai_reason(rec):
+    try:
+        return rec["ads_ai_reason"] or None
+    except (IndexError, KeyError):   # a row read without that column
+        return None
+
+
+def _ads_found_by(rec_id, request=None):
+    # A list asks for all of its rows at once (_ads_found_by_all).
+    known = getattr(getattr(request, "state", None), "ce_found_by", None)
+    if known is not None:
+        return known.get(rec_id)
+    row = db.one("SELECT MAX(COALESCE(source, 'comskip') = 'ai') AS ai, COUNT(*) AS n "
+                 "FROM ad_breaks WHERE recording_id = ?", (rec_id,))
+    if not row or not row["n"]:
+        return None
+    return "ai" if row["ai"] else "standard"
+
+
+def _ads_found_by_all(where: str) -> dict:
+    """_ads_found_by for every recording `where` picks, in one question. A
+    recording with some AI breaks says "ai"; where an AI piece failed, its
+    standard breaks stay and the reason says so."""
+    return {r["rid"]: ("ai" if r["ai"] else "standard") for r in db.query(
+        "SELECT b.recording_id AS rid, MAX(COALESCE(b.source, 'comskip') = 'ai') AS ai "
+        "FROM ad_breaks b WHERE b.recording_id IN (SELECT r.id FROM recordings r WHERE "
+        + where + ") GROUP BY b.recording_id")}
 
 
 def _guide_airing(rec, request=None):
@@ -1972,7 +2005,7 @@ LIST_COLUMNS = ", ".join("r." + c for c in (
     "source_epoch", "plex_gone", "plex_path", "plex_map", "plex_copy_state",
     "plex_switch_state", "plex_cut_uid", "library_path", "ot_state", "ot_note",
     "view_seconds", "view_complete", "view_segments", "od_seconds", "source_found",
-    "genres"))
+    "genres", "ads_ai_reason"))
 
 
 @router.get("/api/tv/recordings")
@@ -2015,6 +2048,7 @@ def tv_recordings(request: Request):
     where = ("r.kind = 'recording' AND r.state IN ('recording', 'finished', 'moving', "
              "'in_plex') " + _mine_unless_plex_shown().replace("recorded_by", "r.recorded_by"))
     request.state.ce_guide = _guide_airings(where.rstrip())
+    request.state.ce_found_by = _ads_found_by_all(where.rstrip())
     # Every listed recording's channel, in one question.
     request.state.ce_chans = {c["vcn"]: c for c in db.query(
         "SELECT vcn, source_kind, playlist_id, group_title, is_favorite FROM channels "

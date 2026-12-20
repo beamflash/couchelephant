@@ -645,20 +645,23 @@ def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: f
     win_dur = win_end - win_start
     step_s = PASS1_STEP_LONG if win_dur > LONG_RECORDING_S else PASS1_STEP_SHORT
     sheet_dur = PASS1_TILES * step_s
-    steps = {"total": 0, "failed": 0, "last": ""}
+    steps: dict[str, Any] = {"total": 0, "failed": 0, "last": "", "exc": None}
     steps_lock = threading.Lock()
 
     def _step_failed(what: str, exc: Exception) -> None:
         with steps_lock:
             steps["failed"] += 1
             steps["last"] = str(exc)
+            steps["exc"] = exc
         log.info("AI ad check, recording %s: skipped %s: %s", rec_id, what, exc)
 
     def _check_steps() -> None:
         if steps["total"] and steps["failed"] / steps["total"] > MAX_FAILED_STEP_SHARE:
+            # Chained to the last step's own error, so the reason a person
+            # reads is that one (a sign-in, the video) and not "steps".
             raise RuntimeError(
                 f"{steps['failed']} of {steps['total']} steps could not be checked; last: {steps['last']}"
-            )
+            ) from steps["exc"]
 
     def _ask(img: bytes, prompt: str) -> Any:
         return aiservices.analyze_vision(provider_id, chosen_model, img, prompt, TILES_SCHEMA, role="fast")
@@ -701,7 +704,7 @@ def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: f
         jobs.append((t0, t1, times, img, _tiles_prompt(title, section, times, step_s, hints)))
         t0 = t1
     if not jobs:
-        raise RuntimeError(steps["last"] or f"ffmpeg returned no frames for recording {rec_id}")
+        raise RuntimeError(steps["last"] or f"ffmpeg returned no frames for recording {rec_id}") from steps["exc"]
 
     max_workers = 1 if provider_id in aiservices.CLI_PROVIDERS else HTTP_WORKERS
 
@@ -924,6 +927,46 @@ def _scrub_error(exc: Exception) -> str:
     if isinstance(exc, aiservices.AIError) and exc.kind == "limit":
         return "Daily token limit reached"
     return (aiservices._scrub_text(str(exc)) or type(exc).__name__)[:200]
+
+
+# What a person reads on the recording after "AI check failed: ". Short and
+# plain: no error text, no addresses, no keys.
+_REASON_BY_KIND = {
+    "limit": "the daily token limit was reached",
+    "config": "the AI service is not set up",
+    "auth_expired": "the AI service sign-in expired",
+    "quota": "the AI service was busy or out of quota",
+    "network": "the AI service could not be reached",
+    "update_needed": "the AI service needs an update",
+}
+
+
+def plain_reason(exc: BaseException) -> str:
+    """Why an AI check failed, in words for the recording's details."""
+    seen = 0
+    while exc is not None and seen < 5:
+        seen += 1
+        text = str(exc).lower()
+        if isinstance(exc, aiservices.BadReplyError):
+            return "the AI service gave an answer that could not be read"
+        if isinstance(exc, aiservices.AIError):
+            return _REASON_BY_KIND.get(exc.kind, "the AI service returned an error")
+        if isinstance(exc, FileNotFoundError):
+            return "the recording's file was not found"
+        if isinstance(exc, sqlite3.OperationalError):
+            return "the database was busy"
+        if isinstance(exc, ValueError) and "sanity limit" in text:
+            return "the AI marked too much of it as ads"
+        # A step's error comes first when there is one (see _check_steps).
+        if exc.__cause__ is not None and not isinstance(exc.__cause__, subprocess.TimeoutExpired):
+            exc = exc.__cause__
+            continue
+        if "ffmpeg" in text or "duration" in text:
+            return "the video could not be read"
+        if "steps could not be checked" in text:
+            return "too many parts could not be checked"
+        break
+    return "something went wrong"
 
 
 def _next_finished_recording():
@@ -1153,7 +1196,8 @@ def _process_finished(rec, now: int) -> None:
                 )
                 c.execute(
                     "UPDATE recordings SET ads_ai_state = 'done', ads_ai_tried_at = ?, "
-                    "ads_ai_error = NULL, ads_final = 1, updated_at = ? WHERE id = ?",
+                    "ads_ai_error = NULL, ads_ai_reason = NULL, ads_final = 1, updated_at = ? "
+                    "WHERE id = ?",
                     (now, now, rec_id),
                 )
 
@@ -1172,11 +1216,13 @@ def _process_finished(rec, now: int) -> None:
         log.warning("AI ad detection failed for recording %s: %s", rec_id, exc)
         _note_check(rec, "recording", False, time.monotonic() - began, base, [], error=_scrub_error(exc))
         err_text = _scrub_error(exc)
+        reason = plain_reason(exc)
         _retry_locked(lambda: recorder._set(
             rec_id,
             ads_ai_state="failed",
             ads_ai_tried_at=now,
             ads_ai_error=err_text,
+            ads_ai_reason=reason,
             updated_at=now,
         ))
     try:
@@ -1235,6 +1281,13 @@ def _process_live(rec, win_start: float, win_end: float, now: int) -> None:
         _note_check(rec, rec["kind"], False, time.monotonic() - began, base, [],
                     window=(win_start, win_end), error=_scrub_error(exc))
         _set_progress(rec_id, win_end, (win_start, win_end), ok=False)
+        # The standard detector's breaks stand in that piece; the recording
+        # says why. A later piece that works does not clear it.
+        reason = plain_reason(exc)
+        try:
+            _retry_locked(lambda: recorder._set(rec_id, ads_ai_reason=reason))
+        except Exception:  # noqa: BLE001
+            log.debug("could not save why a live AI check failed", exc_info=True)
     try:
         health.refresh_ai_adskip(now)
     except Exception:  # noqa: BLE001

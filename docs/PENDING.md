@@ -134,12 +134,6 @@ iPad) and whether the server is involved; it may be all of them.
   "Clear captions" action that wipes what is on screen and starts captions
   fresh from the current point. Find out first if it is possible on each app.
 
-## Left over from 1.5.90
-
-- **Each recording shows which detector found its breaks** (standard or AI)
-  and why an AI check failed. The Settings summary line covers "is it
-  working" for now.
-
 ## Open questions (owner, 2026-12-16)
 
 - **Where Skip ad lands.** On the first AI-confirmed live skip (1.5.91,

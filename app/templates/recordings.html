@@ -137,6 +137,14 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
     return '';
   }
 
+  function adsLine(r) {
+    var bits = [];
+    if (r.ads_found_by === 'ai') bits.push('Ad breaks found by AI.');
+    else if (r.ads_found_by === 'standard') bits.push('Ad breaks found by the standard detector.');
+    if (r.ads_ai_reason) bits.push('AI check failed: ' + r.ads_ai_reason + '.');
+    return bits.join(' ');
+  }
+
   function one(r, standsForGroup) {
     var episode = r.title === r.group ? r.subtitle : r.title;
     var bits = [];
@@ -192,6 +200,10 @@ window.CE_AI_ADS = {{ 'true' if can_redetect_ads else 'false' }};
     }
     h += '</div></div>';
     if (r.end_note) h += '<div class="recin"><span class="dim tiny">' + esc(r.end_note) + '</span></div>';
+    // Which detector found its ad breaks, and why an AI check failed. Same
+    // words as the apps (Recording.adsLine).
+    var ads = adsLine(r);
+    if (ads) h += '<div class="recin adsline"><span class="dim tiny">' + esc(ads) + '</span></div>';
     if (r.handover_error) {
       // Plex has not been given this one yet. Say why, and offer to try now
       // instead of waiting for the automatic try.

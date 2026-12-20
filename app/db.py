@@ -351,6 +351,8 @@ CREATE TABLE IF NOT EXISTS recordings (
     ads_ai_state  TEXT,
     ads_ai_tried_at INTEGER,
     ads_ai_error  TEXT,
+    -- Why the last AI ad check failed, in plain words for the apps.
+    ads_ai_reason TEXT,
     -- Sports overtime (app/overtime.py): the scoreboard's game, what it last
     -- said, the stop time before any overtime, when it was asked, and a
     -- sentence for people.
@@ -1083,6 +1085,9 @@ MIGRATIONS = [
     ("recordings", "ads_ai_state", "TEXT"),
     ("recordings", "ads_ai_tried_at", "INTEGER"),
     ("recordings", "ads_ai_error", "TEXT"),
+    # Why the last AI ad check failed (whole file or a live piece), in plain
+    # words a person can read on the recording.
+    ("recordings", "ads_ai_reason", "TEXT"),
     ("ad_breaks", "source", "TEXT DEFAULT 'comskip'"),
     ("ai_providers", "cli_version", "TEXT NOT NULL DEFAULT ''"),
     ("ai_providers", "extra_json", "TEXT NOT NULL DEFAULT '{}'"),
