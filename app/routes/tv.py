@@ -2674,7 +2674,8 @@ def _live_start_now(request: Request, vcn: str, height: str, made: list[int]):
     while True:
         try:
             rec_id = recorder.start_live(vcn, title, on["channel_title"] if on else None,
-                                         height=size, made=made)
+                                         height=size, made=made,
+                                         who=_recon_client_key(request))
             break
         except recorder.NoTunerForLive as e:
             if not recorder.reclaim_silent_hold(vcn):
@@ -2687,14 +2688,15 @@ def _live_start_now(request: Request, vcn: str, height: str, made: list[int]):
 
 
 @router.post("/api/tv/live/{rec_id}/stop")
-def live_stop(rec_id: int):
-    """The player closed. Gives the tuner back without waiting out the pause limit."""
-    recorder.stop_live(rec_id)
+def live_stop(request: Request, rec_id: int):
+    """The player closed. Gives the tuner back without waiting out the pause
+    limit, unless another device joined the session and still watches it."""
+    recorder.stop_live(rec_id, who=_recon_client_key(request))
     return {"ok": True}
 
 
 @router.post("/api/tv/live/{rec_id}/keepalive")
-def live_keepalive(rec_id: int, paused: str = Form("")):
+def live_keepalive(request: Request, rec_id: int, paused: str = Form("")):
     """The player is still on this channel. `paused` is "1" when the person
     paused it, which is what holds the tuner for the pause limit; "0" while it
     plays. An app that sends neither is held as before."""
@@ -2705,7 +2707,8 @@ def live_keepalive(rec_id: int, paused: str = Form("")):
         # The server's reason when it ended the session, else the old words.
         return JSONResponse({"ok": False, "error": why or "That session has ended."},
                             status_code=404)
-    recorder.watching(rec_id, paused={"1": True, "0": False}.get(paused))
+    recorder.watching(rec_id, paused={"1": True, "0": False}.get(paused),
+                      who=_recon_client_key(request) if rec["kind"] == "live" else None)
     return {"ok": True, **_source_wait(rec_id)}
 
 

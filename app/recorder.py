@@ -2299,12 +2299,13 @@ def _no_room_for_live(vcn: str) -> bool:
 
 
 def start_live(vcn: str, title: str | None = None, channel_title: str | None = None,
-               height: int | None = None, made: list[int] | None = None) -> int:
+               height: int | None = None, made: list[int] | None = None,
+               who: str | None = None) -> int:
     """Watch a channel now, at `height` lines (None: full size). Joins, in
     order: a recording of the channel (at its own size), a live session of it
     at this size, else a live session of it at another size by following its
     capture (no tuner). Raises NoTunerForLive at once when a new session can
-    get no tuner."""
+    get no tuner. `who` is the device asking; it holds the live row it gets."""
     vcn = str(vcn)
     now = int(time.time())
     with _lock:
@@ -2319,6 +2320,7 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
                 # Its viewer left, so this start owns it alone.
                 _kept.discard(rec["id"])
                 _joined.discard(rec["id"])
+                _holders.pop(rec["id"], None)
                 job = _jobs.get(rec["id"])
                 if job:
                     job.start_converter(from_end=True)
@@ -2327,6 +2329,8 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
             elif rec and rec["kind"] == "live":
                 _joined.add(rec["id"])    # a canceled start never ends it now
         if rec:
+            if rec["kind"] == "live" and who:
+                _holders.setdefault(rec["id"], {})[who] = now
             _set(rec["id"], watched_at=now)
             return rec["id"]
         most = live_copies_max()
@@ -2347,6 +2351,8 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
                  now + LIVE_MAX_SECONDS, now, now + LIVE_MAX_SECONDS, now, now, now,
                  height, holder["id"] if holder else None))
             rec_id = cur.lastrowid
+        if who:
+            _holders[rec_id] = {who: now}
     if made is not None:
         made.append(rec_id)      # a session of its own, not a join
     tick()
@@ -2374,11 +2380,15 @@ def _last_watched(rec) -> int:
 
 
 def watching(rec_id: int, position: float | None = None,
-             paused: bool | None = None) -> None:
-    """A player says it is on this channel or recording, and where."""
+             paused: bool | None = None, who: str | None = None) -> None:
+    """A player says it is on this channel or recording, and where. `who`
+    (live keepalives) is the device, which then holds the live row."""
     now = int(time.time())
     if paused is not None:
         _live_paused[rec_id] = paused
+    if who:
+        with _lock:
+            _holders.setdefault(rec_id, {})[who] = now
     _live_seen[rec_id] = now
     cols = {"watched_at": now}
     if position is not None:
@@ -2795,11 +2805,31 @@ def reclaim_silent_hold(vcn: str) -> bool:
     return True
 
 
-def stop_live(rec_id: int) -> None:
-    """A player closed. The session ends now, and its tuner is free."""
+def _held_by_others(rec_id: int, who: str | None) -> bool:
+    """Drop `who` from the row's holders. True while another device that
+    joined the row still watches it: its keepalive is not stale by the same
+    rule the idle check uses."""
+    holders = _holders.get(rec_id)
+    if not who or not holders:
+        return False
+    holders.pop(who, None)
+    idle = (max(LIVE_IDLE_SECONDS, pause_limit())
+            if _live_paused.get(rec_id, True) else LIVE_IDLE_SECONDS)
+    fresh = int(time.time()) - idle
+    for k in [k for k, at in holders.items() if at < fresh]:
+        holders.pop(k, None)
+    return bool(holders)
+
+
+def stop_live(rec_id: int, who: str | None = None) -> None:
+    """A player closed. The session ends now, and its tuner is free, unless
+    another device joined it at the same size and still watches it. `who`
+    is the device that closed (None: an old caller, which ends it)."""
     with _lock:
         rec = get(rec_id)
         if rec and rec["kind"] == "live":
+            if _held_by_others(rec_id, who):
+                return
             _end_live(rec)
 
 
@@ -2812,6 +2842,10 @@ START_TOKEN_SECONDS = 120
 START_TOKENS_MAX = 1000
 # Live rows a second start joined: a cancel by the first never ends them.
 _joined: set[int] = set()
+# The devices watching each live row: row id -> {device key: last heard}.
+# Two devices on one channel at one size share a row; one's stop leaves it
+# to the other.
+_holders: dict[int, dict[str, int]] = {}
 
 
 def _prune_start_tokens() -> None:
@@ -2929,6 +2963,7 @@ def _end_live(rec, why: str | None = None, force: bool = False):
         forget_view(rec["uid"])
         _live_paused.pop(rec["id"], None)
         _live_seen.pop(rec["id"], None)
+        _holders.pop(rec["id"], None)
         _kept.add(rec["id"])
         if why:
             _ended_why[rec["id"]] = (why, now)
@@ -2943,6 +2978,7 @@ def _end_live(rec, why: str | None = None, force: bool = False):
         _ending.discard(rec["id"])
     _kept.discard(rec["id"])
     _joined.discard(rec["id"])
+    _holders.pop(rec["id"], None)
     _live_paused.pop(rec["id"], None)
     _live_seen.pop(rec["id"], None)
     if why:
@@ -3067,6 +3103,7 @@ def shutdown() -> None:
         _jobs.clear()
         _kept.clear()
         _joined.clear()
+        _holders.clear()
         _live_paused.clear()
         _live_seen.clear()
         _ending.clear()

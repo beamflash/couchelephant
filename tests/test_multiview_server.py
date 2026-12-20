@@ -1010,3 +1010,38 @@ def test_a_resize_survives_the_old_sizes_cancel_and_stop(client, six):
     client.post(f"/api/tv/live/{big}/stop", headers=tv)
     assert recorder.get(int(small)) is not None
     assert client.post(f"/api/tv/live/{small}/keepalive", headers=tv).status_code == 200
+
+
+# ---------- two devices on one row ----------
+
+def test_one_devices_stop_leaves_a_row_another_device_joined(client, six):
+    den, kitchen = _paired(client), _paired(client)
+    first = client.post("/api/tv/live/5.1", headers=den).json()["recording"]["id"]
+    _until(lambda: six.live == ["5.1"])
+    joined = client.post("/api/tv/live/5.1", headers=kitchen).json()["recording"]["id"]
+    assert joined == first
+    client.post(f"/api/tv/live/{first}/stop", headers=den)
+    assert recorder.get(int(first)) is not None, "the other device still watches it"
+    assert client.post(f"/api/tv/live/{first}/keepalive", data={"paused": "0"},
+                       headers=kitchen).status_code == 200
+    # The last device's stop ends it and frees the tuner.
+    client.post(f"/api/tv/live/{first}/stop", headers=kitchen)
+    assert recorder.get(int(first)) is None
+    _until(lambda: not six.live)
+
+
+def test_a_stop_ends_the_row_when_the_other_device_went_quiet(client, six):
+    den, kitchen = _paired(client), _paired(client)
+    first = client.post("/api/tv/live/5.1", headers=den).json()["recording"]["id"]
+    client.post("/api/tv/live/5.1", headers=kitchen)
+    client.post(f"/api/tv/live/{first}/keepalive", data={"paused": "0"}, headers=den)
+    # The kitchen's keepalive is stale: it left without a stop.
+    who = next(k for k in recorder._holders[int(first)] if k != _key(den))
+    recorder._holders[int(first)][who] -= recorder.LIVE_IDLE_SECONDS + 5
+    client.post(f"/api/tv/live/{first}/stop", headers=den)
+    assert recorder.get(int(first)) is None
+
+
+def _key(headers):
+    from app.routes.tv import _hash
+    return "dev:" + _hash(headers["Authorization"][7:])[:16]
