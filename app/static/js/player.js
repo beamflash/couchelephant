@@ -19,7 +19,14 @@
   var seekTo = null, seekSince = 0, lastSkipAt = 0, lastSkipTarget = 0, skipSeekPending = false;
   // The small pictures along the recording, and the track being dragged.
   var previews = null, previewsAt = 0, dragF = null;
-  var CC_KEY = 'ce.captions';
+  var CC_KEY = 'ce.captions', CC_SIZE_KEY = 'ce.captionSize';
+  // The five caption sizes, the same steps and names on every app. Default
+  // is the size captions always had; the others are a share of it.
+  var CC_SIZES = [['smallest', 'Smallest', 60], ['small', 'Small', 80], ['default', 'Default', 100],
+                  ['large', 'Large', 125], ['largest', 'Largest', 150]];
+  // Clear captions: each line it took off and the end of the run of cues
+  // that carry it, so a stuck line the source keeps sending stays off.
+  var ccCleared = null;
   // Idle hiding, small mode and the automatic ad skip.
   var idleTimer = null, idle = false, midOn = false, mini = false;
   var autoSkip = false, autoSkipped = {}, skipMsgTimer = null;
@@ -50,9 +57,112 @@
     // only the newest is the one with captions in it.
     var all = captionTracks();
     all.forEach(function (t, i) { t.mode = on && i === all.length - 1 ? 'showing' : 'hidden'; });
-    var b = el.querySelector('#tvpcc');
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    b.hidden = !captionTracks().length;
+    el.querySelector('#tvpcc').classList.toggle('ccon', on);
+    el.querySelector('#tvccbox').hidden = !captionTracks().length;
+    if (el.querySelector('#tvccbox').hidden) closeCcMenu(false);
+    else drawCcMenu();
+    var t = all[all.length - 1];
+    if (on && t) watchCleared(t);
+  }
+  function captionsShown() {
+    return el.querySelector('#tvpcc').classList.contains('ccon');
+  }
+
+  // The caption size is kept in this browser, like captions on or off.
+  function captionSize() {
+    var v = null;
+    try { v = localStorage.getItem(CC_SIZE_KEY); } catch (e) {}
+    return CC_SIZES.some(function (z) { return z[0] === v; }) ? v : 'default';
+  }
+  function setCaptionSize(v) {
+    try { localStorage.setItem(CC_SIZE_KEY, v); } catch (e) {}
+    applyCaptionSize();
+    drawCcMenu();
+  }
+  // The style sheet sizes the browser's own caption lines by this.
+  function applyCaptionSize() {
+    var v = captionSize();
+    if (v === 'default') video.removeAttribute('data-ccsize');
+    else video.setAttribute('data-ccsize', v);
+  }
+
+  // Takes the lines on screen now off, and starts captions fresh from here.
+  // A stuck line comes back cue after cue, so cues with the same words that
+  // follow on without a gap go too. A new line shows as usual.
+  function clearCaptions() {
+    var all = captionTracks(), t = all[all.length - 1];
+    if (!t || !t.cues) return;
+    var at = video.currentTime;
+    ccCleared = {};
+    Array.prototype.forEach.call(t.cues, function (c) {
+      if (c.startTime <= at && c.endTime > at) ccCleared[c.text] = c.endTime;
+    });
+    watchCleared(t);
+    sweepCleared(t);
+  }
+  function watchCleared(t) {
+    if (t.ceWatched) return;
+    t.ceWatched = true;
+    t.addEventListener('cuechange', function () { sweepCleared(t); });
+  }
+  function sweepCleared(t) {
+    if (!ccCleared || !t.cues) return;
+    var at = video.currentTime, gone = [];
+    // The list is in start order, so a run grows as it is walked.
+    Array.prototype.forEach.call(t.cues, function (c) {
+      var until = ccCleared[c.text];
+      if (until === undefined || c.endTime < at - 0.5 || c.startTime > until + 0.5) return;
+      gone.push(c);
+      ccCleared[c.text] = Math.max(until, c.endTime);
+    });
+    gone.forEach(function (c) { try { t.removeCue(c); } catch (e) {} });
+  }
+
+  // The captions menu: on or off, the size, and Clear captions.
+  function drawCcMenu() {
+    var menu = el.querySelector('#tvccmenu');
+    var on = captionsShown(), size = captionSize();
+    var html = '<div role="group" aria-label="Subtitles"><div class="tvcmhead" aria-hidden="true">Subtitles</div>' +
+      '<button type="button" role="menuitemradio" data-cc="off" aria-checked="' + !on + '">Off</button>' +
+      '<button type="button" role="menuitemradio" data-cc="on" aria-checked="' + on + '">CC</button></div>' +
+      '<div role="group" aria-label="Caption size"><div class="tvcmhead" aria-hidden="true">Caption size</div>';
+    CC_SIZES.forEach(function (z) {
+      html += '<button type="button" role="menuitemradio" data-size="' + z[0] + '" aria-checked="' +
+        (z[0] === size) + '">' + z[1] + '</button>';
+    });
+    html += '</div>';
+    if (on) html += '<button type="button" role="menuitem" data-clear="1" class="tvcmclear">Clear captions</button>';
+    if (menu.getAttribute('data-html') === html) return;
+    var had = document.activeElement && menu.contains(document.activeElement) ? document.activeElement : null;
+    var key = had && (had.getAttribute('data-cc') || had.getAttribute('data-size') || had.getAttribute('data-clear'));
+    menu.innerHTML = html;
+    menu.setAttribute('data-html', html);
+    if (key) {
+      var back = menu.querySelector('[data-cc="' + key + '"],[data-size="' + key + '"],[data-clear="' + key + '"]');
+      if (back) back.focus();
+    }
+  }
+  function setCaptionsOn(on) {
+    wantedCc = on;
+    keepCaptions(on);
+    showCaptions(on);
+  }
+  function openCcMenu() {
+    closeAudioMenu(false);
+    drawCcMenu();
+    var menu = el.querySelector('#tvccmenu');
+    menu.hidden = false;
+    el.querySelector('#tvpcc').setAttribute('aria-expanded', 'true');
+    var on = menu.querySelector('[data-cc][aria-checked="true"]') || menu.querySelector('button');
+    if (on) on.focus();
+  }
+  function closeCcMenu(refocus) {
+    if (!el) return;
+    var menu = el.querySelector('#tvccmenu');
+    if (menu.hidden) return;
+    menu.hidden = true;
+    el.querySelector('#tvpcc').setAttribute('aria-expanded', 'false');
+    if (refocus) el.querySelector('#tvpcc').focus();
   }
 
   // The row's buttons are icons, as in other players; the words stay in
@@ -97,8 +207,13 @@
         '<div class="tvptitle"><b id="tvpt"></b></div>' +
         '<button type="button" id="tvpinfo" class="tvpinfo" aria-label="About this program"' +
           ' aria-expanded="false">i</button>' +
-        '<button type="button" id="tvpcc" class="tvic" aria-pressed="false" hidden' +
-          ' aria-label="Captions" title="Captions (C)">' + ICON.cc + '</button>' +
+        // Captions: a menu with on or off, the size and Clear captions. C
+        // turns them on and off without it.
+        '<span class="tvcaudiobox" id="tvccbox" hidden>' +
+          '<button type="button" id="tvpcc" class="tvic" aria-haspopup="true" aria-expanded="false"' +
+            ' aria-label="Captions" title="Captions (C)">' + ICON.cc + '</button>' +
+          '<div class="tvcmenu" id="tvccmenu" role="menu" aria-label="Captions" hidden></div>' +
+        '</span>' +
         '<button type="button" id="tvpguide" hidden aria-expanded="false"' +
           ' title="The guide over the picture (down arrow)">Guide</button>' +
         '<button type="button" id="tvpstart">From the start</button>' +
@@ -189,11 +304,17 @@
       if (guideBox.hidden) openGuide(); else closeGuide();
     });
     el.querySelector('#tvpcc').addEventListener('click', function () {
-      var on = this.getAttribute('aria-pressed') !== 'true';
-      wantedCc = on;
-      keepCaptions(on);
-      showCaptions(on);
+      if (el.querySelector('#tvccmenu').hidden) openCcMenu(); else closeCcMenu(false);
     });
+    el.querySelector('#tvccmenu').addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-cc')) setCaptionsOn(b.getAttribute('data-cc') === 'on');
+      else if (b.hasAttribute('data-size')) setCaptionSize(b.getAttribute('data-size'));
+      else if (b.hasAttribute('data-clear')) clearCaptions();
+      closeCcMenu(true);
+    });
+    applyCaptionSize();
     el.querySelector('#tvpinfo').addEventListener('click', function () {
       var box = el.querySelector('#tvpabout');
       box.hidden = !box.hidden;
@@ -225,9 +346,9 @@
       if (mini && !el.contains(e.target)) return;
       poke();
       var typing = e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
-      var inMenu = e.target && e.target.closest && e.target.closest('#tvcmenu');
+      var inMenu = e.target && e.target.closest && e.target.closest('#tvcmenu, #tvccmenu');
       if (inMenu && /^Arrow(Up|Down)$/.test(e.key)) {
-        // Up and Down walk the audio menu; nothing else hears them.
+        // Up and Down walk the audio or captions menu; nothing else hears them.
         e.preventDefault();
         var items = Array.prototype.slice.call(inMenu.querySelectorAll('button'));
         var at = items.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1);
@@ -236,6 +357,7 @@
         e.preventDefault();
       } else if (e.key === 'Escape') {
         if (!el.querySelector('#tvcmenu').hidden) closeAudioMenu(true);
+        else if (!el.querySelector('#tvccmenu').hidden) closeCcMenu(true);
         else if (!guideBox.hidden) closeGuide(); else close();
       } else if (e.key === 'ArrowDown' && !typing && onAir() && guideBox.hidden) {
         // Down opens the guide over live TV, as on the television.
@@ -335,15 +457,15 @@
     document.addEventListener('fullscreenchange', drawRow);
     // Safari before 16.4 says it only with its prefix.
     document.addEventListener('webkitfullscreenchange', drawRow);
-    // A click anywhere but the menu and its button closes the audio menu.
+    // A click anywhere but a menu and its button closes that menu.
     document.addEventListener('click', function (e) {
-      if (!el || el.hidden || el.querySelector('#tvcmenu').hidden) return;
-      if (e.target.closest && e.target.closest('#tvcaudiobox')) return;
-      closeAudioMenu(false);
+      if (!el || el.hidden) return;
+      if (!(e.target.closest && e.target.closest('#tvcaudiobox'))) closeAudioMenu(false);
+      if (!(e.target.closest && e.target.closest('#tvccbox'))) closeCcMenu(false);
     });
     el.querySelector('#tvcaudio').addEventListener('click', function () {
       var menu = el.querySelector('#tvcmenu');
-      if (menu.hidden) openAudioMenu(); else closeAudioMenu(false);
+      if (menu.hidden) { closeCcMenu(false); openAudioMenu(); } else closeAudioMenu(false);
     });
     el.querySelector('#tvcmenu').addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('button[data-i]');
@@ -513,8 +635,8 @@
   }
 
   function currentPrefs() {
-    var ccBtn = el && el.querySelector('#tvpcc');
-    var cc = ccBtn && !ccBtn.hidden ? ccBtn.getAttribute('aria-pressed') === 'true' : wantedCc;
+    var ccBox = el && el.querySelector('#tvccbox');
+    var cc = ccBox && !ccBox.hidden ? captionsShown() : wantedCc;
     var hlsAudio = -1, hlsAudioLang = null, hlsAudioName = null;
     if (hls && hls.audioTracks && hls.audioTrack >= 0 && hls.audioTracks[hls.audioTrack]) {
       hlsAudio = hls.audioTrack;
@@ -936,7 +1058,7 @@
   function tryIdle() {
     if (!el || el.hidden) return;
     var busy = !ownRow || mini || video.paused ||
-      !el.querySelector('#tvcmenu').hidden || !guideBox.hidden ||
+      !el.querySelector('#tvcmenu').hidden || !el.querySelector('#tvccmenu').hidden || !guideBox.hidden ||
       !el.querySelector('#tvpabout').hidden ||
       el.querySelector('.tvpbar:hover, #tvscrub:hover, .tvpmid button:hover, .tvpminibar:hover');
     if (busy) { idleTimer = setTimeout(tryIdle, idleMs()); return; }
@@ -951,7 +1073,7 @@
     idle = false;
     el.classList.remove('idle');
     el.classList.toggle('mini', on);
-    if (on) { el.classList.remove('mid'); closeGuide(); closeAudioMenu(false); }
+    if (on) { el.classList.remove('mid'); closeGuide(); closeAudioMenu(false); closeCcMenu(false); }
     else poke();
     drawRow();
   }
@@ -983,7 +1105,7 @@
   }
   // Captions live in the header on a recording and in the row on live TV.
   function placeCc(inRow) {
-    var cc = el.querySelector('#tvpcc');
+    var cc = el.querySelector('#tvccbox');
     var home = inRow ? el.querySelector('#tvcslot') : el.querySelector('.tvpbar');
     if (cc.parentNode === home) return;
     if (inRow) home.appendChild(cc);
@@ -1173,8 +1295,7 @@
     } else if (k === 'f') {
       toggleFull();
     } else if (k === 'c') {
-      var cc = el.querySelector('#tvpcc');
-      if (!cc.hidden) cc.click();
+      if (!el.querySelector('#tvccbox').hidden) setCaptionsOn(!captionsShown());
     }
   }
 
@@ -1260,7 +1381,9 @@
     header(r.channel, r.title);
     el.querySelector('#tvps').textContent = r.subtitle || '';
     el.querySelector('#tvpdesc').textContent = '';
-    el.querySelector('#tvpcc').hidden = true;
+    el.querySelector('#tvccbox').hidden = true;
+    closeCcMenu(false);
+    ccCleared = null;
     el.querySelector('#tvplive').hidden = !!r.complete;
     el.querySelector('#tvpstart').hidden = r.kind === 'live';
     el.querySelector('#tvpguide').hidden = !onAir();
@@ -1326,6 +1449,7 @@
     placeCc(false);
     leaveFull();
     closeAudioMenu(false);
+    closeCcMenu(false);
     el.querySelector('#tvscrub').hidden = true;
   }
 

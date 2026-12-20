@@ -165,7 +165,8 @@ def test_switch_while_playing_keeps_the_scene(page, tmp_path, monkeypatch, plex_
     }""")
     page.locator("#tvpcc").wait_for(state="visible", timeout=5000)
     page.click("#tvpcc")
-    assert page.locator("#tvpcc").get_attribute("aria-pressed") == "true"
+    page.get_by_role("menuitemradio", name="CC", exact=True).click()
+    assert page.locator("#tvpcc.ccon").count() == 1
     _play_at(page, 100, 30.0, paused=False)
 
     with page.expect_response(
@@ -203,7 +204,7 @@ def test_switch_while_playing_keeps_the_scene(page, tmp_path, monkeypatch, plex_
 
     banner.wait_for(state="hidden", timeout=10000)
     assert page.evaluate("localStorage.getItem('ce.captions')") == "on"
-    assert page.locator("#tvpcc").get_attribute("aria-pressed") == "true"
+    assert page.locator("#tvpcc.ccon").count() == 1
     assert db.query("SELECT * FROM notices WHERE resolved_at IS NULL AND code LIKE 'plexrec_%'") == []
     assert page.csp_violations == []
 

@@ -75,7 +75,8 @@ def test_live_with_captions_on(page):
     _live_page(page)
     _captions(page)
     page.get_by_role("button", name="Captions").click()
-    assert page.get_by_role("button", name="Captions").get_attribute("aria-pressed") == "true"
+    page.get_by_role("menuitemradio", name="CC", exact=True).click()
+    assert page.locator("#tvpcc.ccon").count() == 1
     _one_bar(page, "live-captions")
 
 

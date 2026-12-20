@@ -237,7 +237,7 @@ def test_a_recording_has_our_row_too_with_its_length(page, tmp_path):
     page.wait_for_selector("#tvscrub:not([hidden])")
     assert page.evaluate("document.getElementById('tvvideo').controls") is False
     assert page.locator(".tvplayer [role=slider]:visible").count() == 1
-    assert page.evaluate("document.getElementById('tvpcc').parentNode.id") == "tvcslot"
+    assert page.evaluate("document.getElementById('tvccbox').parentNode.id") == "tvcslot"
     _media(page, tmp_path, 100)
     page.evaluate("document.getElementById('tvvideo').dispatchEvent(new Event('timeupdate'))")
     assert page.locator("#tvscrubl").inner_text() == "0:00"
@@ -455,16 +455,24 @@ def _captions(page):
     page.locator("#tvpcc").wait_for(state="visible", timeout=5000)
 
 
+def _cc_on(page):
+    """Captions are on: the button is lit and the track is showing."""
+    return page.evaluate("""() => { const v = document.getElementById('tvvideo');
+        const t = Array.from(v.textTracks).filter(t => t.kind === 'captions').pop();
+        return document.getElementById('tvpcc').classList.contains('ccon') && t.mode === 'showing'; }""")
+
+
 def test_captions_button_and_c_live_in_the_row(page):
     _live_page(page)
     _captions(page)
-    assert page.evaluate("document.getElementById('tvpcc').parentNode.parentNode.id") == "tvscrub"
-    cc = page.get_by_role("button", name="Captions")
-    assert cc.get_attribute("aria-pressed") == "false"
-    cc.click()
-    assert cc.get_attribute("aria-pressed") == "true"
+    assert page.evaluate("document.getElementById('tvccbox').parentNode.parentNode.id") == "tvscrub"
+    assert not _cc_on(page)
+    page.get_by_role("button", name="Captions").click()
+    page.get_by_role("menuitemradio", name="CC", exact=True).click()
+    assert _cc_on(page)
+    assert page.locator("#tvccmenu").is_hidden(), "a pick closes the menu"
     page.keyboard.press("c")
-    assert cc.get_attribute("aria-pressed") == "false"
+    assert not _cc_on(page)
 
 
 TWO_TRACKS = """#EXTM3U
@@ -616,7 +624,7 @@ def test_live_then_a_recording_then_live_again_restores_the_right_controls(page)
     def state():
         return page.evaluate("""() => [document.getElementById('tvvideo').controls,
             document.getElementById('tvscrub').offsetParent !== null,
-            document.getElementById('tvpcc').parentNode.className]""")
+            document.getElementById('tvccbox').parentNode.className]""")
 
     assert state()[:2] == [False, True]
     assert page.locator(".tvplayer [role=slider]:visible").count() == 1
