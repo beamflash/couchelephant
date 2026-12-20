@@ -2321,6 +2321,7 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
                 _kept.discard(rec["id"])
                 _joined.discard(rec["id"])
                 _holders.pop(rec["id"], None)
+                _claims.pop(rec["id"], None)
                 job = _jobs.get(rec["id"])
                 if job:
                     job.start_converter(from_end=True)
@@ -2331,6 +2332,7 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
         if rec:
             if rec["kind"] == "live" and who:
                 _holders.setdefault(rec["id"], {})[who] = now
+                _claim(rec["id"], who)
             _set(rec["id"], watched_at=now)
             return rec["id"]
         most = live_copies_max()
@@ -2353,6 +2355,7 @@ def start_live(vcn: str, title: str | None = None, channel_title: str | None = N
             rec_id = cur.lastrowid
         if who:
             _holders[rec_id] = {who: now}
+            _claims[rec_id] = {who: 1}
     if made is not None:
         made.append(rec_id)      # a session of its own, not a join
     tick()
@@ -2828,6 +2831,8 @@ def stop_live(rec_id: int, who: str | None = None) -> None:
     with _lock:
         rec = get(rec_id)
         if rec and rec["kind"] == "live":
+            if who:
+                _claims.get(rec_id, {}).pop(who, None)    # every tile of it closed
             if _held_by_others(rec_id, who):
                 return
             _end_live(rec)
@@ -2848,6 +2853,33 @@ _joined: set[int] = set()
 # Two devices on one channel at one size share a row; one's stop leaves it
 # to the other.
 _holders: dict[int, dict[str, int]] = {}
+# How many starts each device has on a live row (two tiles of one device can
+# share it): a canceled one lets go only when it was the device's last.
+_claims: dict[int, dict[str, int]] = {}
+
+
+def _claim(rec_id: int, who: str | None) -> None:
+    if who:
+        c = _claims.setdefault(rec_id, {})
+        c[who] = c.get(who, 0) + 1
+
+
+def _let_go(rec_id: int, who: str | None) -> None:
+    """A canceled start of `who` on a row another start joined. The device
+    lets go after its last start there, and the row ends once nobody who
+    holds it still watches; else it would sit with no owner until the pause
+    limit (review of 1.5.99)."""
+    rec = get(rec_id)
+    if not rec or rec["kind"] != "live" or who is None:
+        return
+    c = _claims.get(rec_id, {})
+    left = c.get(who, 1) - 1
+    if left > 0:
+        c[who] = left
+        return
+    c.pop(who, None)
+    if not _held_by_others(rec_id, who):
+        _end_live(rec)
 
 
 def _prune_start_tokens() -> None:
@@ -2865,26 +2897,32 @@ def _end_own_start(rec_id: int, who: str | None = None) -> None:
     if not rec or rec["kind"] != "live":
         return
     if rec_id in _joined:
-        _held_by_others(rec_id, who)    # this device lets go; the joiner keeps it
+        _let_go(rec_id, who)
         return
     _end_live(rec)
 
 
 def live_start_landed(token: str, made: list[int], who: str | None = None,
-                      ok: bool = True) -> bool:
+                      ok: bool = True, row: int | None = None) -> bool:
     """A start named `token` from device `who` has its answer. True when its
     player already canceled it: the row it made is gone (a joined one stays).
     A start that failed (`ok` False) settles its token too, so neither its
     cancel nor a later one is left waiting, and a row it made is ended."""
     key = (who or "", token)
+    # The row this start ended on: one it made (the last, after a retry that
+    # ended the first) or one it joined (`row`, with `made` empty).
+    mine = made[-1] if made else None
+    got = mine if mine is not None else (row if ok else None)
     with _lock:
         if _start_canceled.pop(key, None) is not None:
-            if made:
-                _end_own_start(made[0], who)
+            if mine is not None:
+                _end_own_start(mine, who)
+            elif got is not None:
+                _let_go(got, who)
             return True
-        if made and not ok:
-            _end_own_start(made[0], who)
-        _start_rows[key] = (made[0] if made and ok else None, time.monotonic())
+        if mine is not None and not ok:
+            _end_own_start(mine, who)
+        _start_rows[key] = (got if ok else None, time.monotonic(), mine is None)
         _prune_start_tokens()
         return False
 
@@ -2898,7 +2936,10 @@ def cancel_live_start(token: str, who: str | None = None) -> None:
         got = _start_rows.pop(key, None)
         if got:
             if got[0] is not None:
-                _end_own_start(got[0], who)
+                if got[2]:
+                    _let_go(got[0], who)    # a join: only this device lets go
+                else:
+                    _end_own_start(got[0], who)
         else:
             _start_canceled[key] = time.monotonic()
         _prune_start_tokens()
@@ -2978,6 +3019,7 @@ def _end_live(rec, why: str | None = None, force: bool = False):
         _live_paused.pop(rec["id"], None)
         _live_seen.pop(rec["id"], None)
         _holders.pop(rec["id"], None)
+        _claims.pop(rec["id"], None)
         _kept.add(rec["id"])
         if why:
             _ended_why[rec["id"]] = (why, now)
@@ -2993,6 +3035,7 @@ def _end_live(rec, why: str | None = None, force: bool = False):
     _kept.discard(rec["id"])
     _joined.discard(rec["id"])
     _holders.pop(rec["id"], None)
+    _claims.pop(rec["id"], None)
     _live_paused.pop(rec["id"], None)
     _live_seen.pop(rec["id"], None)
     if why:
@@ -3118,6 +3161,7 @@ def shutdown() -> None:
         _kept.clear()
         _joined.clear()
         _holders.clear()
+        _claims.clear()
         _live_paused.clear()
         _live_seen.clear()
         _ending.clear()

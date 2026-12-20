@@ -937,9 +937,10 @@ def test_a_cancel_never_ends_a_session_another_player_joined(client, six, monkey
     assert other.json()["recording"]["id"] == first
     client.post("/api/tv/live/cancel", data={"token": "first"}, headers=tv)
     assert _live_rows() == 1 and recorder.get(int(first)) is not None
-    # The joiner's own cancel made nothing, so it ends nothing either.
+    # Both of this device's starts canceled: nobody watches, so it ends
+    # rather than sit with no owner until the pause limit.
     client.post("/api/tv/live/cancel", data={"token": "second"}, headers=tv)
-    assert _live_rows() == 1
+    assert _live_rows() == 0
 
 
 def test_a_canceled_join_ends_nothing(client, six):
@@ -1104,3 +1105,32 @@ def test_a_start_that_breaks_clears_its_cancel_and_its_row(client, six, monkeypa
     assert "e" in out
     assert not recorder._start_canceled
     assert _live_rows() == 0
+
+
+def test_a_join_canceled_before_it_played_does_not_keep_the_row(client, six):
+    """The kitchen taps the channel the den watches and leaves before it
+    plays. Its cancel lets go of the row, so the den's Stop ends it and the
+    tuner is free at once (review of 1.5.99)."""
+    den, kitchen = _paired(client), _paired(client)
+    first = client.post("/api/tv/live/5.1", headers=den).json()["recording"]["id"]
+    _until(lambda: six.live == ["5.1"])
+    r = client.post("/api/tv/live/5.1", data={"token": "k1"}, headers=kitchen)
+    assert r.json()["recording"]["id"] == first
+    client.post("/api/tv/live/cancel", data={"token": "k1"}, headers=kitchen)
+    client.post(f"/api/tv/live/{first}/stop", headers=den)
+    assert recorder.get(int(first)) is None
+
+
+def test_the_owners_cancel_ends_a_row_its_joiner_already_left(client, six):
+    """The den starts, the kitchen joins and stops, then the den's start is
+    canceled: nobody watches, so the row ends instead of waiting out the
+    pause limit with no owner."""
+    den, kitchen = _paired(client), _paired(client)
+    first = client.post("/api/tv/live/5.1", data={"token": "d1"},
+                        headers=den).json()["recording"]["id"]
+    r = client.post("/api/tv/live/5.1", headers=kitchen)
+    assert r.json()["recording"]["id"] == first
+    client.post(f"/api/tv/live/{first}/stop", headers=kitchen)
+    assert recorder.get(int(first)) is not None       # the den still has it
+    client.post("/api/tv/live/cancel", data={"token": "d1"}, headers=den)
+    assert recorder.get(int(first)) is None

@@ -2642,8 +2642,10 @@ def live_start(request: Request, vcn: str, height: str = Form(""), token: str = 
     finally:
         # Settled even when the start broke, so its cancel never lingers.
         ok = out is not None and not isinstance(out, JSONResponse)
+        row = (out.get("recording") or {}).get("id") if ok else None
         landed = token and recorder.live_start_landed(
-            token[:100], made, who=_recon_client_key(request), ok=ok)
+            token[:100], made, who=_recon_client_key(request), ok=ok,
+            row=int(row) if row is not None else None)
     if landed and out is not None:
         return JSONResponse({"ok": False, "error": "That start was canceled."},
                             status_code=410)
