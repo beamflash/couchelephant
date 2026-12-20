@@ -1261,13 +1261,17 @@ def channel_edit(request: Request, vcn: str, number: str | None = Form(None),
 
 @router.get("/api/guide-channels")
 def guide_channels_list(request: Request, q: str = "", limit: int = 50):
-    """What a channel can be linked to: every guide channel of a source."""
+    """What a channel can be linked to: the live guide channels of the sources
+    that are on. A row the feed dropped (kept only for a hand-set link) or a row
+    of a source that is off is the same set the link pass skips, so it is not
+    offered here either."""
     if (no := _admin_only(request)):
         return no
     like = f"%{q.strip().lower()}%"
     rows = db.query(
         "SELECT g.id, g.name, g.callsign, g.ext_id, s.name AS sname FROM guide_channels g "
         "JOIN guide_sources s ON s.id = g.source_id WHERE s.kind != 'plex' AND "
+        "s.enabled = 1 AND NOT ce_kind_off(s.kind) AND g.stale = 0 AND "
         "(ulower(g.name) LIKE ? OR ulower(g.callsign) LIKE ? OR ulower(g.ext_id) LIKE ?) "
         "ORDER BY g.name LIMIT ?", (like, like, like, max(1, min(limit, 200))))
     return JSONResponse({"ok": True, "channels": [

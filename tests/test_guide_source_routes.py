@@ -325,3 +325,20 @@ def test_hiding_one_channel_keeps_airings_with_no_channel(client, no_plex, tmp_p
     client.post("/api/channels/7.1", data={"hidden": "1"})
     assert [r["id"] for r in guide_routes._airings_query("", "", 0, "Orphan", 0, 10)] \
         == [guid + "#x"]
+
+
+def test_the_guide_link_picker_lists_only_live_rows(client, no_plex, tmp_path):
+    sid = _add(client, tmp_path).json()["source"]["id"]
+    off = _add(client, tmp_path, name="Antenna").json()["source"]["id"]
+    with db.tx() as c:
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name) VALUES (?,?,?)",
+                  (sid, "live.us", "KLIV Live"))
+        # Dropped by the feed, kept only for a hand-set link.
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name, stale) "
+                  "VALUES (?,?,?,1)", (sid, "gone.us", "KGON Gone"))
+        c.execute("INSERT INTO guide_channels (source_id, ext_id, name) VALUES (?,?,?)",
+                  (off, "off.us", "KOFF Off"))
+    client.post(f"/api/guide-sources/{off}", data={"enabled": "0"})
+    names = {g["name"] for g in client.get("/api/guide-channels?limit=200").json()["channels"]}
+    assert "KLIV Live" in names
+    assert "KGON Gone" not in names and "KOFF Off" not in names
