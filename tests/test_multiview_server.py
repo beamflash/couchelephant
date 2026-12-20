@@ -8,6 +8,7 @@ Driven against the fake HDHomeRun over real HTTP, like test_recorder.py.
 import os
 import shutil
 import subprocess
+import threading
 import time
 
 import pytest
