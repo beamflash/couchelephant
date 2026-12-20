@@ -8,7 +8,6 @@ Driven against the fake HDHomeRun over real HTTP, like test_recorder.py.
 import os
 import shutil
 import subprocess
-import threading
 import time
 
 import pytest
@@ -72,9 +71,10 @@ def test_four_at_once_before_any_stream_connects_still_refuses_the_fifth(
 
 def test_a_stream_that_is_connecting_counts_until_its_tuner_is_held(
         client, six, monkeypatch):
-    """At the moment a stream connects, the capture counts as busy either as
-    connecting or as held, never as neither. CI caught a fifth start getting
-    a tuner in that gap (1.5.88)."""
+    """A starting stream is counted exactly once. It is held before the box
+    is asked, so in the moment before the box lists it a fifth start is still
+    refused (1.5.88), and once the box lists it, it is not counted twice
+    (1.5.98: a free fourth tuner was refused under load)."""
     six.silent = True
     for vcn in ("5.1", "9.1", "41.1"):
         assert client.post(f"/api/tv/live/{vcn}").status_code == 200
@@ -83,27 +83,24 @@ def test_a_stream_that_is_connecting_counts_until_its_tuner_is_held(
     real_hold = tuner_mod.hold
 
     def hold(jid, box_id, vcn):
-        # A fifth start on its own thread, asking in the gap. It read the box's
-        # status a moment before this stream reached it, so the box does not
-        # list the stream.
-        six.live.remove(vcn)
-
-        def ask():
-            try:
-                seen.append(recorder._no_room_for_live("19.1"))
-            finally:
-                six.live.append(vcn)
-
-        t = threading.Thread(target=ask)
-        t.start()
-        t.join(1)        # it may wait on this capture's lock, held here
         out = real_hold(jid, box_id, vcn)
+        # Asked right after the hold: the box has not been asked for the
+        # stream yet, so it still lists three.
+        seen.append((len(six.live), recorder._no_room_for_live("19.1")))
         return out
 
     monkeypatch.setattr(tuner_mod, "hold", hold)
     assert client.post("/api/tv/live/62.1").status_code == 200
     _until(lambda: seen)
-    assert seen[0] is True
+    assert seen[0] == (3, True)
+
+
+def test_a_stream_the_box_lists_is_not_counted_twice(client, six):
+    """Three streams up and listed by the box: the fourth tuner is free."""
+    for vcn in ("5.1", "9.1", "41.1"):
+        assert client.post(f"/api/tv/live/{vcn}").status_code == 200
+    _until(lambda: len(six.live) == 3)
+    assert recorder._no_room_for_live("62.1") is False
 
 
 def test_a_status_read_seconds_ago_does_not_hide_a_full_house(client, six, monkeypatch):

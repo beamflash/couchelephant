@@ -1497,6 +1497,16 @@ class Capture(threading.Thread):
                 self._resp = None
                 with self._write_lock:
                     tuner.release(self.job_id)
+        # Held before the box is asked, not after it answers. In between, the
+        # box already counts the stream as busy while we still counted it as
+        # connecting: one stream counted twice, and a start in that moment was
+        # refused a tuner that was free (seen under load, 2026-12-18 and -20).
+        # A held stream is counted once whether the box shows it yet or not.
+        with self._write_lock:
+            jid = self.job_id
+            rec = get(jid)
+            tuner.hold(jid, box["id"], rec["channel_vcn"] if rec else "")
+        held = True
         try:
             with httpx.stream("GET", url,
                               timeout=httpx.Timeout(10, read=NO_DATA_SECONDS)) as r:
@@ -1505,13 +1515,6 @@ class Capture(threading.Thread):
                     self.error = "Every tuner is in use."
                     return False
                 r.raise_for_status()
-                # Held before box_id is set: until then the capture counts as
-                # connecting. The other order leaves a moment when it counts as
-                # neither, and a start in that moment gets a tuner that is busy.
-                with self._write_lock:
-                    jid = self.job_id
-                    rec = get(jid)
-                    tuner.hold(jid, box["id"], rec["channel_vcn"] if rec else "")
                 self.box_id = box["id"]
                 self._fresh = True
                 held = True
