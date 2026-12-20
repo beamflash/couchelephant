@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.5.99 - 2026-12-20
+
+### Added
+
+- **Caption size and Clear captions.** The captions menu in the player has
+  five sizes (Smallest, Small, Default, Large, Largest) and Clear captions,
+  which takes a stuck caption line off the screen. Same on the web, iPhone,
+  iPad and Apple TV. Each device keeps its own size.
+- **Each recording says which detector found its ad breaks** (AI or the
+  standard detector) and, when an AI check failed, why in plain words.
+
+### Fixed
+
+- When the server ends a live session (a recording needed the tuner) or a
+  recording is deleted, the player says why and stops, instead of trying the
+  stream again forever.
+- Live TV no longer refuses a free tuner while another channel is starting.
+- Two devices on the same channel: one closing no longer ends it for the
+  other, and a canceled start no longer keeps a tuner busy.
+- The guide-link picker in Settings lists only guide rows that still exist.
+- Playlist numbering waits for a running refresh instead of skipping it, and
+  the edit card warns before a new first number renumbers the channels.
+- The short-guide check reads less of the database.
+
 ## 1.5.98 - 2026-12-20
 
 ### Fixed

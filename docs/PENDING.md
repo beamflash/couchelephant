@@ -33,10 +33,6 @@ Known gaps, small:
 - **Schedules Direct and XMLTV prune differently.** Dropping a station clears
   hand-set guide links under Schedules Direct, while XMLTV keeps a dead row for
   a hand-set link.
-- **Stale rows in the Settings guide-link picker** (`/api/guide-channels`).
-- **`/stop` ends a row another device joined** at the same size.
-- **Canceled live-start tokens** are kept server-wide, not per device key; a
-  pending cancel lingers 120 s if the start fails after making a row.
 - **One bar on live TV (1.5.64), accepted limits:** Apple TV's system bar
   does not draw a mid-program tuner hole. Scrubbing back past the program start
   on Apple TV either goes on into the earlier program (the bar re-windows) or
@@ -62,11 +58,6 @@ Known gaps, small:
   VoiceOver order and escape.
 - **Multiview tile Record on a No guide channel** says there is nothing to
   record; the by-time form is in the channel sheet.
-- **Playlist numbering:** the settings position fill skips its refresh quietly
-  when the run lock is busy, and changing "start at N" renumbers with no
-  warning in the edit card.
-- **Short-guide check:** the `MAX(ends_at)` scan is unbounded (fine hourly) and
-  the notice code lookup does not escape `_` in its `LIKE`.
 - **Live scrub:** the segment time cache is first in, first out with a 64-copy
   cap and no explicit drop of deleted copies; fuzzy-logic commercial detection
   is not benchmarked on a growing live file.
@@ -120,19 +111,6 @@ Planned features (for both BYO AI Services and the optional hosted relay):
   guide and recommends or books a clean late-night rerun so nothing gets missed.
 - **Plain-English health diagnosis:** explains why a recording, tuner, or guide
   failed in one clear sentence with the exact fix step.
-
-## Captions (owner, 2026-12-16)
-
-Look first at which apps draw captions (web player, Apple TV, iPhone and
-iPad) and whether the server is involved; it may be all of them.
-
-- **Caption size.** Today's size becomes the default (the middle step). A
-  setting gives two smaller and two larger steps, five sizes in all. Same
-  steps and names on every app.
-- **Clear stuck captions.** Some sources leave a line of caption text on
-  screen that never goes away. In the player's subtitles menu, add a
-  "Clear captions" action that wipes what is on screen and starts captions
-  fresh from the current point. Find out first if it is possible on each app.
 
 ## Open questions (owner, 2026-12-16)
 
