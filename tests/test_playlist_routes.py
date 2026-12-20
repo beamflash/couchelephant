@@ -1,6 +1,7 @@
 """Settings routes for playlists and the channel number rules around them."""
 import json
 import os
+import time
 
 from app import db, guides
 
@@ -375,6 +376,15 @@ def _nums():
         "SELECT name, vcn FROM playlist_channels WHERE enabled = 1")}
 
 
+def _wait(ok, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if ok():
+            return
+        time.sleep(0.05)
+    assert ok()
+
+
 def _https(client):
     client.headers["X-Forwarded-Proto"] = "https"
     return client
@@ -533,10 +543,11 @@ def test_turning_ignore_on_reads_the_file_order_first(client, no_plex, tmp_path)
     assert _nums() == {"Beta": "10", "Alpha": "11"}
 
 
-def test_ignore_turned_on_while_a_refresh_runs_renumbers_on_the_next_read(
+def test_ignore_turned_on_while_a_refresh_runs_renumbers_once_it_ends(
         client, no_plex, tmp_path):
     """The file order could not be read (a refresh held the lock), so the
-    numbers stand in for now and the next read puts them in file order once."""
+    numbers stand in for now, and the read waits for that refresh to end and
+    puts them in file order once. Nothing is dropped."""
     _https(client)
     f = tmp_path / "l.m3u"
     _write(f, ["Alpha", "Beta"])
@@ -548,12 +559,12 @@ def test_ignore_turned_on_while_a_refresh_runs_renumbers_on_the_next_read(
     assert guides.RUN_LOCK.acquire(blocking=False)
     try:
         client.post(f"/api/playlists/{pid}", data={"ignore_tvg_chno": "1", "number_start": "10"})
+        assert _nums() == {"Alpha": "10", "Beta": "11"}
+        assert db.one("SELECT numbers_applied FROM playlists WHERE id = ?", (pid,))[0] != "1:10"
     finally:
         guides.RUN_LOCK.release()
-    assert _nums() == {"Alpha": "10", "Beta": "11"}
-    assert db.one("SELECT numbers_applied FROM playlists WHERE id = ?", (pid,))[0] != "1:10"
-    client.post(f"/api/playlists/{pid}/refresh")
-    assert _nums() == {"Beta": "10", "Alpha": "11"}
+    # No refresh asked for: the waiting read runs as soon as the lock is free.
+    _wait(lambda: _nums() == {"Beta": "10", "Alpha": "11"})
     assert db.one("SELECT numbers_applied FROM playlists WHERE id = ?", (pid,))[0] == "1:10"
     client.post(f"/api/playlists/{pid}/refresh")
     assert _nums() == {"Beta": "10", "Alpha": "11"}

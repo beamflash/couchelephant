@@ -827,14 +827,49 @@ def _headers_json(text: str) -> str:
     return json.dumps(got)
 
 
+def _needs_positions(pid: int) -> bool:
+    return bool(db.one("SELECT 1 FROM playlist_channels WHERE playlist_id = ? AND "
+                       "enabled = 1 AND position IS NULL LIMIT 1", (pid,)))
+
+
+# Playlists whose file order is waiting on a refresh that holds the run lock.
+_fill_waiting: set[int] = set()
+_fill_waiting_lock = threading.Lock()
+
+
+def _fill_when_free(pid: int) -> None:
+    """Waits for the run going now, then reads the playlist once, which puts
+    its numbers in file order. A read the running refresh already made is
+    not made again."""
+    try:
+        with guides.RUN_LOCK:
+            with _fill_waiting_lock:
+                _fill_waiting.discard(pid)
+            if _playlist_row(pid) and _needs_positions(pid):
+                playlist.refresh(pid)
+    except Exception:
+        log.exception("playlist %s: could not read its file order", pid)
+    finally:
+        with _fill_waiting_lock:
+            _fill_waiting.discard(pid)
+
+
 def _fill_positions(pid: int) -> None:
     """Counting from N goes in file order, which a playlist that was never
-    read since this was added does not know yet: read it once first. If it
-    cannot be read, the order it was first read in stands."""
-    if not db.one("SELECT 1 FROM playlist_channels WHERE playlist_id = ? AND enabled = 1 "
-                  "AND position IS NULL LIMIT 1", (pid,)):
+    read since this was added does not know yet: read it once first. When a
+    refresh holds the lock, the read waits for it in the background and the
+    order it was first read in stands until then. If it cannot be read, that
+    order stays."""
+    if not _needs_positions(pid):
         return
     if not guides.RUN_LOCK.acquire(blocking=False):
+        with _fill_waiting_lock:
+            if pid in _fill_waiting:
+                return
+            _fill_waiting.add(pid)
+        log.info("playlist %s: a refresh is running, its file order is read after it", pid)
+        threading.Thread(target=_fill_when_free, args=(pid,), daemon=True,
+                         name=f"playlist-fill-{pid}").start()
         return
     try:
         playlist.refresh(pid)
