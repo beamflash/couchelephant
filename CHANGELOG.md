@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.98 - 2026-12-20
+
+### Fixed
+
+- **Live TV and recordings never give up when the source stops.** When an
+  IPTV channel stops sending, the player says so over a black picture and
+  plays again by itself as soon as the channel is back. It no longer stops
+  with "The video stopped". A recording keeps trying for as long as it is
+  wanted.
+- The server waits longer for an IPTV channel's first data after it connects
+  again (up to 45 s), so a slow provider or proxy is not hung up on and made
+  to start over.
+
 ## 1.5.97 - 2026-12-18
 
 ### Changed

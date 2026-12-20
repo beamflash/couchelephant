@@ -951,6 +951,14 @@ def convert_args(enc: str, out_dir: str, interlaced: bool = False, *,
 # How long a stream may send nothing before the box is given up on, and the
 # shortest hole in a recording that is worth writing down.
 NO_DATA_SECONDS = 15
+# A playlist goes through more hands (a provider, often a proxy like
+# Dispatcharr that fills its own buffer first), so it gets longer: up to 45 s
+# for the first data after a (re)connect, 25 s of quiet once it flows. Hanging
+# up sooner only makes the proxy start over.
+PLAYLIST_FIRST_DATA_SECONDS = 45
+PLAYLIST_QUIET_SECONDS = 25
+# Quiet this long and the players say the source stopped sending.
+SOURCE_WAIT_SECONDS = 6
 GAP_MIN_SECONDS = 2
 
 
@@ -1195,7 +1203,7 @@ class Capture(threading.Thread):
             if self._slow:
                 # A playlist provider bans a client that keeps knocking.
                 self._halt.wait(self._delay)
-                self._delay = min(self._delay * 2, 60)
+                self._delay = min(self._delay * 2, 30)
             else:
                 self._halt.wait(3)
 
@@ -1257,7 +1265,7 @@ class Capture(threading.Thread):
         """Read an http(s) playlist stream directly if raw MPEG-TS, else spawn ffmpeg."""
         done = threading.Event()
         feeder = streamfeed.Feeder(url, agent, headers, location, stop=done,
-                                   read_timeout=NO_DATA_SECONDS)
+                                   read_timeout=PLAYLIST_FIRST_DATA_SECONDS)
         self._resp = feeder
         buf = bytearray()
         mode = "detect"
@@ -1280,16 +1288,6 @@ class Capture(threading.Thread):
                     if line.startswith(b"Input #0"):
                         opened[0] = True
 
-            def watch():
-                while not done.wait(0.25):
-                    if time.monotonic() - last[0] > NO_DATA_SECONDS:
-                        try:
-                            proc.kill()
-                        except OSError:
-                            pass
-                        feeder.close()
-                        return
-
             def read_stdout():
                 try:
                     while not self._halt.is_set():
@@ -1308,7 +1306,6 @@ class Capture(threading.Thread):
                 finally:
                     self._close_out()
 
-            threading.Thread(target=watch, daemon=True, name="ce-capture-watch").start()
             err = threading.Thread(target=read_stderr, daemon=True, name="ce-capture-err")
             err.start()
             out_thread = threading.Thread(target=read_stdout, daemon=True, name="ce-capture-out")
@@ -1318,6 +1315,7 @@ class Capture(threading.Thread):
                 proc.stdin.flush()
 
         def write_direct(data: bytes):
+            last[0] = time.monotonic()
             if not got[0]:
                 self.box_id = box["id"]
                 self._fresh = True
@@ -1349,6 +1347,23 @@ class Capture(threading.Thread):
                 proc.stdin.write(chunk)
                 proc.stdin.flush()
 
+        def watch():
+            # One watch for both ways of reading: quiet too long and the
+            # connection is cut, so run() ends and the next round tries again.
+            while not done.wait(0.25):
+                limit = PLAYLIST_QUIET_SECONDS if got[0] else PLAYLIST_FIRST_DATA_SECONDS
+                if time.monotonic() - last[0] > limit:
+                    if not self._halt.is_set():
+                        log.warning("playlist %s: stream stopped: nothing for %d s", name, limit)
+                    if proc is not None:
+                        try:
+                            proc.kill()
+                        except OSError:
+                            pass
+                    feeder.close()
+                    return
+
+        threading.Thread(target=watch, daemon=True, name="ce-capture-watch").start()
         try:
             with streamfeed.quiet_http():
                 feeder.run(sink)
@@ -1395,7 +1410,8 @@ class Capture(threading.Thread):
         done = threading.Event()
         pump_thread = feeder = None
         if feed:
-            feeder = streamfeed.Feeder(*feed, stop=done, read_timeout=NO_DATA_SECONDS)
+            feeder = streamfeed.Feeder(*feed, stop=done,
+                                       read_timeout=PLAYLIST_FIRST_DATA_SECONDS)
 
             def pump():
                 def sink(chunk):
@@ -1426,7 +1442,10 @@ class Capture(threading.Thread):
         def watch():
             # A stream that connects and then says nothing is a dead one.
             while not done.wait(0.25):
-                if time.monotonic() - last[0] > NO_DATA_SECONDS:
+                limit = PLAYLIST_QUIET_SECONDS if got else PLAYLIST_FIRST_DATA_SECONDS
+                if time.monotonic() - last[0] > limit:
+                    if not self._halt.is_set():
+                        log.warning("playlist %s: stream stopped: nothing for %d s", name, limit)
                     try:
                         proc.kill()
                     except OSError:
@@ -1536,6 +1555,13 @@ class Capture(threading.Thread):
         if not self.connected_at:
             self.connected_at = int(time.time())
         self.error = None
+
+    def quiet_for(self) -> int:
+        """Seconds since the source last sent anything; 0 before the first
+        byte (that is a start, not a stall) and while it flows."""
+        if self._last is None or self._halt.is_set():
+            return 0
+        return int(time.monotonic() - self._last)
 
     def stop(self):
         self._halt.set()
@@ -2842,6 +2868,24 @@ WHY_LONG = "Ended: live TV stops after 12 hours."
 
 def _why_recording(title: str | None) -> str:
     return f"Ended: a recording of {title or 'another channel'} needed this tuner."
+
+
+SOURCE_WAIT_NOTE = ("The channel stopped sending. CouchElephant keeps trying "
+                    "and plays it again as soon as it comes back.")
+
+
+def source_wait(rec_id: int) -> int:
+    """How long this live session or recording's source has sent nothing,
+    in seconds, once that passes SOURCE_WAIT_SECONDS; else 0. Players show
+    SOURCE_WAIT_NOTE while it is not 0 and never give up on the stream."""
+    job = _jobs.get(rec_id)
+    while job is not None and job.capture is None and job.source is not None:
+        job = job.source
+    cap = job.capture if job is not None and job.capturing else None
+    if not isinstance(cap, Capture):
+        return 0                # none, or a Plex recording followed, not tuned
+    quiet = cap.quiet_for()
+    return quiet if quiet >= SOURCE_WAIT_SECONDS else 0
 
 
 def ended_why(rec_id: int) -> str | None:

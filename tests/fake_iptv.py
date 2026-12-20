@@ -3,6 +3,8 @@
   /live.ts          a short MPEG-TS test pattern (video and sound)
   /hls/index.m3u8   the same picture as an HLS playlist with one segment
   /odd.mkv          Matroska with PCM sound, the kind of stream a copy can choke on
+  /slow.ts          the pattern after `STATE.slow_start` seconds of nothing
+  /stall.ts         the pattern again and again; nothing while `STATE.stall` is set
   /fail             always 403
 Every request's path and headers are kept in `STATE.requests`.
 """
@@ -23,6 +25,8 @@ class State:
     def __init__(self):
         self.requests: list[tuple[str, dict]] = []
         self.times: list[float] = []
+        self.slow_start = 3.0
+        self.stall = False
 
 
 def _make(kind: str) -> bytes:
@@ -64,12 +68,32 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _drip(self, path):
+        """A live stream that never ends, like a real provider's."""
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp2t")
+        self.end_headers()
+        try:
+            if path == "/slow.ts":
+                time.sleep(self.state.slow_start)
+            for _ in range(600):
+                if self.state.stall:
+                    time.sleep(0.1)
+                    continue
+                self.wfile.write(_make("ts"))
+                self.wfile.flush()
+                time.sleep(0.3)
+        except OSError:
+            pass
+
     def do_GET(self):
         path = self.path.split("?")[0]
         self.state.times.append(time.monotonic())
         self.state.requests.append((path, {k: v for k, v in self.headers.items()}))
         if path == "/live.ts":
             return self._send(_make("ts"), "video/mp2t")
+        if path in ("/slow.ts", "/stall.ts"):
+            return self._drip(path)
         if path == "/odd.mkv":
             return self._send(_make("mkv"), "video/x-matroska")
         if path.startswith("/hls/"):

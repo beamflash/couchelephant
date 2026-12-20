@@ -23,6 +23,14 @@
   // Idle hiding, small mode and the automatic ad skip.
   var idleTimer = null, idle = false, midOn = false, mini = false;
   var autoSkip = false, autoSkipped = {}, skipMsgTimer = null;
+  // The source stopped (sourceNote, from the server) or the video failed
+  // here (failedHere). Either way the player never gives up: it says so and
+  // loads the stream again by itself, sooner each time the server says the
+  // source is back.
+  var sourceNote = null, failedHere = false, retryTimer = null, retryStep = 0;
+  var RETRY_SECONDS = [2, 4, 8, 15, 30];
+  var LIVE_NOTE = 'The channel stopped sending. CouchElephant keeps trying and plays it again as soon as it comes back.';
+  var REC_NOTE = 'This recording stopped loading. Trying again.';
 
   // Captions on or off is kept in this browser, so the next video starts the
   // way the last one was left. Storage can be missing; then they start off.
@@ -157,12 +165,14 @@
             ' title="Close">' + ICON.close + '</button>' +
         '</div>' +
         '<div class="tvpmsg" id="tvpmsg" hidden></div>' +
+        '<button type="button" class="tvpretry" id="tvpretry" hidden>Try now</button>' +
         '<button type="button" class="tvpskip" id="tvpskip" hidden>Skip ad</button>' +
         '<div class="tvpguidebox" id="tvpguidebox" hidden></div>' +
       '</div>';
     document.body.appendChild(el);
     video = el.querySelector('#tvvideo');
     msg = el.querySelector('#tvpmsg');
+    el.querySelector('#tvpretry').addEventListener('click', function () { reloadNow(); });
     banner = document.getElementById('tvpbanner');
     if (!banner) {
       banner = document.createElement('div');
@@ -197,7 +207,12 @@
     });
     // A second video on the same page reuses the track it already has, which
     // adds nothing, so the setting is laid on again once it plays.
-    video.addEventListener('playing', function () { showCaptions(wantedCc); });
+    video.addEventListener('playing', function () {
+      showCaptions(wantedCc);
+      if (failedHere) recovered();
+    });
+    // Back and ready to play (a paused player never sends 'playing').
+    video.addEventListener('canplay', function () { if (failedHere) recovered(); });
     el.querySelector('#tvpstart').addEventListener('click', function () {
       holdSeek(0); video.play().catch(function () {});
     });
@@ -352,9 +367,12 @@
       if (now && now.end_note) say(now.end_note);
     });
     video.addEventListener('error', function () {
-      if (!now || now.recorded_by !== 'plex' || playingCut || hls) return;
-      if (!video.getAttribute('src')) return;
-      recoverFrom404(true, 'playback error');
+      if (!now || hls || !video.getAttribute('src')) return;
+      if (now.recorded_by === 'plex' && !playingCut) {
+        recoverFrom404(true, 'playback error');
+        return;
+      }
+      failed();
     });
   }
 
@@ -568,7 +586,7 @@
             (isLoad404(data) || (data.fatal && isLoadError(data)))) {
           if (recoverFrom404(data.fatal, data.details)) return;
         }
-        if (data.fatal) say('The video stopped: ' + data.details + '.');
+        if (data.fatal) failed();
       });
       hls.loadSource(src);            // hls.js is told where to start above
       hls.attachMedia(video);
@@ -639,7 +657,7 @@
     fetch('/api/tv/recordings/' + asked.id).then(CE.readJson).then(function (d) {
       if (now !== asked || Number(now.epoch || 0) !== ep) return;
       if (!d || !d.ok || !d.recording) {
-        if (fatal) say((d && d.error) || 'The video stopped: ' + (details || 'error') + '.');
+        if (fatal) failed();
         return;
       }
       var rec = d.recording;
@@ -657,12 +675,58 @@
         loadStream(now.playlist, rec.position || 0, prefs);
         loadBreaks();
       } else if (fatal) {
-        say('The video stopped: ' + (details || 'error') + '.');
+        failed();
       }
     }).catch(function () {
-      if (now === asked && fatal) say('The video stopped: ' + (details || 'error') + '.');
+      if (now === asked && fatal) failed();
     });
     return true;
+  }
+
+  // The stream failed here. The picture stays black with a note, and the
+  // stream is loaded again after 2, 4, 8, 15, then every 30 seconds, for as
+  // long as the player is open.
+  function failed() {
+    if (!now) return;
+    failedHere = true;
+    say(onAir() ? (sourceNote || LIVE_NOTE) : REC_NOTE);
+    el.querySelector('#tvpretry').hidden = false;
+    clearTimeout(retryTimer);
+    var wait = RETRY_SECONDS[Math.min(retryStep, RETRY_SECONDS.length - 1)];
+    retryStep++;
+    retryTimer = setTimeout(reloadNow, wait * 1000);
+  }
+
+  function reloadNow() {
+    clearTimeout(retryTimer); retryTimer = null;
+    if (!now) return;
+    // Live picks up at the live end; a recording where it was.
+    var at = liveTune ? -1 : (video.currentTime || pendingSeek || now.position || 0);
+    var src = sameOriginHttps(playingCut ? now.cut_playlist : now.playlist);
+    if (loadStream(src, at, currentPrefs()) && failedHere) {
+      // Still failed until it plays: the next failure waits a little longer.
+      retryTimer = setTimeout(function () { if (failedHere) failed(); }, 20000);
+    }
+  }
+
+  function recovered() {
+    failedHere = false; retryStep = 0;
+    clearTimeout(retryTimer); retryTimer = null;
+    el.querySelector('#tvpretry').hidden = true;
+    say(sourceNote || '');
+  }
+
+  // What the server says about the channel's source, from every poll.
+  function noteSource(d) {
+    if (!d || !d.ok || !now) return;
+    var was = sourceNote;
+    sourceNote = d.source_wait > 0 ? (d.source_note || LIVE_NOTE) : null;
+    if (sourceNote) {
+      say(sourceNote);
+    } else if (was) {
+      if (failedHere) reloadNow();          // back: no need to wait for the next try
+      else say('');
+    }
   }
 
   // The channel, its logo and the program on screen. A live channel moves on
@@ -684,6 +748,7 @@
       .then(CE.readJson).then(function (d) {
         if (!d.ok || !now || now.id !== asked || mine < nowApplied) return;
         nowApplied = mine;
+        noteSource(d);
         // A recording's bar is its own length, never a program window.
         scrub = liveTune ? d.scrub || null : null;
         drawScrub();
@@ -1145,8 +1210,11 @@
     if (now.kind === 'live') {
       // Paused by the person holds the channel for the pause limit; playing
       // and then gone (a crashed tab, a lost connection) frees it in a minute.
+      var asked = now;
       fetch('/api/tv/live/' + now.id + '/keepalive',
-            {method: 'POST', body: new URLSearchParams({paused: video.paused ? '1' : '0'})});
+            {method: 'POST', body: new URLSearchParams({paused: video.paused ? '1' : '0'})})
+        .then(CE.readJson).then(function (d) { if (now === asked) noteSource(d); })
+        .catch(function () {});
     } else if (!playingCut) {
       var pos = pendingSeek != null && (video.currentTime || 0) < 0.5 ? pendingSeek : (video.currentTime || 0);
       postPosition(pos);
@@ -1220,7 +1288,9 @@
         video.play().catch(function () {});
       }
       // Once a minute, and every beat on live TV so the blue keeps growing.
-      if (!(beat_n = (beat_n + 1) % 6) || liveTune) whatIsOn();
+      // A recording still being made is asked every beat too, so a stalled
+      // source is said at once.
+      if (!(beat_n = (beat_n + 1) % 6) || liveTune || onAir()) whatIsOn();
       // New pictures as a recording or a channel grows.
       if (beat_n % 3 === 0 && (!previews || !previews.done)) loadPreviews();
     }, 10000);
@@ -1234,6 +1304,9 @@
       report();
     }
     clearInterval(beat); beat = null;
+    clearTimeout(retryTimer); retryTimer = null;
+    sourceNote = null; failedHere = false; retryStep = 0;
+    el.querySelector('#tvpretry').hidden = true;
     clearTimeout(breaksTimer); breaksTimer = null; breaks = []; autoSkip = false; autoSkipped = {};
     pendingSwitch = null;
     recoveredEpoch = -1;

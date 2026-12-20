@@ -53,6 +53,8 @@ def _finish(rec_id):
 def test_e2e_playlist_no_plex(fired, client, tmp_path, monkeypatch):
     monkeypatch.setenv("COUCHELEPHANT_CAPTURE_FFMPEG", _real_ffmpeg())
     monkeypatch.setattr(recorder, "NO_DATA_SECONDS", 10)
+    monkeypatch.setattr(recorder, "PLAYLIST_FIRST_DATA_SECONDS", 10)
+    monkeypatch.setattr(recorder, "PLAYLIST_QUIET_SECONDS", 10)
     db.set_setting("recorder_encoder", "software")
     # The box sends a real (small) picture, so the file can be made watchable.
     monkeypatch.setattr(fake_tuner, "VIDEO", True)

@@ -175,6 +175,8 @@ def test_a_one_connection_provider_never_sees_two_at_once(monkeypatch, tmp_path)
     monkeypatch.setenv("COUCHELEPHANT_CAPTURE_FFMPEG", SHIM)
     monkeypatch.setenv("REAL_FFMPEG", _real_ffmpeg())
     monkeypatch.setattr(recorder, "NO_DATA_SECONDS", 3)
+    monkeypatch.setattr(recorder, "PLAYLIST_FIRST_DATA_SECONDS", 3)
+    monkeypatch.setattr(recorder, "PLAYLIST_QUIET_SECONDS", 3)
     try:
         with db.tx() as c:
             pid = c.execute("INSERT INTO playlists (name, location, enabled) "

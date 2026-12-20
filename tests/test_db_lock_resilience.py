@@ -207,7 +207,7 @@ def test_live_keepalive_survives_db_lock_and_prevents_idle_reap(client, tuner, m
 
     resp = client.post(f"/api/tv/live/{rec_id}/keepalive", data={"paused": "0"})
     assert resp.status_code == 200
-    assert resp.json() == {"ok": True}
+    assert resp.json() == {"ok": True, "source_wait": 0, "source_note": None}
 
     # DB watched_at is stale by > LIVE_IDLE_SECONDS, but in-memory _live_seen is fresh.
     recorder._close_idle_live(now + recorder.LIVE_IDLE_SECONDS - 10)
@@ -219,7 +219,7 @@ def test_live_keepalive_survives_db_lock_and_prevents_idle_reap(client, tuner, m
     monkeypatch.undo()
     resp2 = client.post(f"/api/tv/live/{rec_id}/keepalive", data={"paused": "0"})
     assert resp2.status_code == 200
-    assert resp2.json() == {"ok": True}
+    assert resp2.json() == {"ok": True, "source_wait": 0, "source_note": None}
     assert recorder.get(rec_id)["watched_at"] >= now
     assert rec_id not in recorder._live_seen
 

@@ -16,6 +16,8 @@ def quick(monkeypatch):
     # A quiet stream is given up on after a second, and a one second hole is
     # worth writing down, so these tests do not wait fifteen seconds.
     monkeypatch.setattr(recorder, "NO_DATA_SECONDS", 1)
+    monkeypatch.setattr(recorder, "PLAYLIST_FIRST_DATA_SECONDS", 1)
+    monkeypatch.setattr(recorder, "PLAYLIST_QUIET_SECONDS", 1)
     monkeypatch.setattr(recorder, "GAP_MIN_SECONDS", 0.5)
 
 

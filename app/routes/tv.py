@@ -686,6 +686,8 @@ def recording_json(request: Request, rec) -> dict:
                          if rec["plex_switch_state"] == "held" and rec["plex_cut_uid"] else None),
         "epoch": rec["source_epoch"] or 0,
         "error": rec["error"] if state == "failed" else None,
+        **(_source_wait(rec["id"]) if state == "recording" else
+           {"source_wait": 0, "source_note": None}),
         # A finished recording that Plex has not been given yet, and why, and
         # how long until the automatic try. "Retry now" does not wait for it.
         "handover_error": rec["error"] if state == "finished" and rec["error"] else None,
@@ -1088,6 +1090,14 @@ def recording_preview(rec_id: int, name: str):
                         headers={"Cache-Control": "private, max-age=86400"})
 
 
+def _source_wait(rec_id: int) -> dict:
+    """source_wait: seconds the channel's source has sent nothing (0 while
+    it flows), and the words a player shows meanwhile. Players keep the
+    stream open and pick it up again by themselves."""
+    wait = recorder.source_wait(rec_id)
+    return {"source_wait": wait, "source_note": recorder.SOURCE_WAIT_NOTE if wait else None}
+
+
 @router.get("/api/tv/recordings/{rec_id}/now")
 def recording_now(request: Request, rec_id: int, seconds: float = 0, live: int = 0):
     """What is on the screen at this point of a recording or a live channel:
@@ -1147,7 +1157,7 @@ def recording_now(request: Request, rec_id: int, seconds: float = 0, live: int =
                 "season": rec["season"], "episode": rec["episode"], "year": rec["year"],
                 "rating": rec["content_rating"] or (p["content_rating"] if p else "") or ""}
     prog["channel"] = _channel(request, rec["channel_vcn"], rec["channel_title"])
-    out = {"ok": True, "program": prog}
+    out = {"ok": True, "program": prog, **_source_wait(rec_id)}
     if runs is not None:
         out["scrub"] = _live_scrub(runs, at_wall, prog["title"], a, game, own)
     return out
@@ -2662,7 +2672,7 @@ def live_keepalive(rec_id: int, paused: str = Form("")):
         return JSONResponse({"ok": False, "error": why or "That session has ended."},
                             status_code=404)
     recorder.watching(rec_id, paused={"1": True, "0": False}.get(paused))
-    return {"ok": True}
+    return {"ok": True, **_source_wait(rec_id)}
 
 
 @router.post("/api/tv/live/{rec_id}/record")

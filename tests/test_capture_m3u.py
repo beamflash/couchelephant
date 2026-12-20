@@ -33,6 +33,8 @@ def in_scratch(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def quick(monkeypatch):
     monkeypatch.setattr(recorder, "NO_DATA_SECONDS", 5)
+    monkeypatch.setattr(recorder, "PLAYLIST_FIRST_DATA_SECONDS", 5)
+    monkeypatch.setattr(recorder, "PLAYLIST_QUIET_SECONDS", 5)
 
 
 @pytest.fixture
@@ -356,3 +358,44 @@ def test_a_stream_link_ffmpeg_should_not_open_is_never_run(monkeypatch, tmp_path
     assert cap._stream_ffmpeg(box, "file:///etc/passwd") is False
     assert cap._stream_ffmpeg(box, "concat:/etc/passwd|x") is False
     assert ran == []
+
+
+def test_a_slow_first_answer_is_waited_for_not_hung_up_on(iptv, monkeypatch):
+    """A provider behind a proxy can take a while to send its first data. The
+    capture waits for it instead of hanging up and making the proxy start
+    over (2026-12-18: three hang-ups at 15 s turned a short stall into a
+    minute)."""
+    monkeypatch.setattr(recorder, "PLAYLIST_FIRST_DATA_SECONDS", 8)
+    monkeypatch.setattr(recorder, "PLAYLIST_QUIET_SECONDS", 1)
+    iptv("/slow.ts")
+    rec_id = _go()
+    _until(lambda: os.path.getsize(_broadcast(rec_id)) > 20000)
+    asked = [p for p, _ in iptv.state.requests if p == "/slow.ts"]
+    assert len(asked) == 1, asked
+
+
+def test_a_stalled_source_is_reported_and_the_recording_picks_up_again(iptv, monkeypatch):
+    """While the source sends nothing the players are told so; when it comes
+    back the same recording goes on growing. It never gives up."""
+    from app.routes import tv
+    monkeypatch.setattr(recorder, "PLAYLIST_QUIET_SECONDS", 2)
+    monkeypatch.setattr(recorder, "SOURCE_WAIT_SECONDS", 1)
+    iptv("/stall.ts")
+    rec_id = _go()
+    _until(lambda: os.path.getsize(_broadcast(rec_id)) > 20000)
+    assert recorder.source_wait(rec_id) == 0
+    assert tv._source_wait(rec_id) == {"source_wait": 0, "source_note": None}
+
+    iptv.state.stall = True
+    _until(lambda: recorder.source_wait(rec_id) >= 1, 10)
+    said = tv._source_wait(rec_id)
+    assert said["source_wait"] >= 1 and "keeps trying" in said["source_note"]
+    # Long enough that the capture hangs up and tries again.
+    _until(lambda: len([p for p, _ in iptv.state.requests if p == "/stall.ts"]) >= 2, 20)
+    assert recorder.get(rec_id)["state"] == "recording"
+
+    size = os.path.getsize(_broadcast(rec_id))
+    iptv.state.stall = False
+    _until(lambda: os.path.getsize(_broadcast(rec_id)) > size + 20000, 30)
+    _until(lambda: recorder.source_wait(rec_id) == 0, 10)
+    assert recorder.get(rec_id)["state"] == "recording"
