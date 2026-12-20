@@ -38,7 +38,9 @@
     }
     function card(p) {
       return '<div class="tbox' + (p.enabled ? '' : ' off') + '" data-id="' + p.id +
-        '" data-name="' + CE.esc(p.name) + '"><div class="tbhead"><b>' + CE.esc(p.name) +
+        '" data-name="' + CE.esc(p.name) + '" data-start="' + (p.number_start || '') +
+        '" data-ignore="' + (p.ignore_tvg_chno ? 1 : 0) + '" data-fromname="' +
+        (p.number_from_name ? 1 : 0) + '"><div class="tbhead"><b>' + CE.esc(p.name) +
         '</b> <span class="dim">' + p.channels + ' of ' + p.total + ' channels on</span>' +
         (p.enabled ? '' : '<span class="pill">off</span>') + '<span class="tbact">' +
         (p.enabled ? '<button type="button" class="tiny" data-act="pl-refresh">Refresh now</button>' : '') +
@@ -71,6 +73,7 @@
         '> Ignore playlist numbers, start at the first number</label> ' +
         '<label><input type="checkbox" class="pname-num"' + (p.number_from_name ? ' checked' : '') +
         '> Take a number from the channel name</label> ' +
+        '<div class="help plrenum" hidden>Saving gives this playlist\'s channels new numbers.</div>' +
         '<button type="button" class="tiny primary" data-act="pl-save">Save</button></details></div>';
     }
     function draw() {
@@ -130,7 +133,20 @@
       });
     }
 
+    // A new first number or numbering rule renumbers the channels: said before Save.
+    function renumberNote(e) {
+      var box = e.target.closest('.tbox');
+      if (!box || !e.target.matches('.pstart, .pignore, .pname-num')) return;
+      var d = box.dataset;
+      box.querySelector('.plrenum').hidden =
+        box.querySelector('.pstart').value.trim() === d.start &&
+        (box.querySelector('.pignore').checked ? '1' : '0') === d.ignore &&
+        (box.querySelector('.pname-num').checked ? '1' : '0') === d.fromname;
+    }
+    list.addEventListener('input', renumberNote);
+
     list.addEventListener('change', function (e) {
+      renumberNote(e);
       var box = e.target.closest('.tbox');
       if (!box) return;
       var o = null;

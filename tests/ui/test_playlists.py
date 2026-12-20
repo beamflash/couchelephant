@@ -107,3 +107,33 @@ def test_ignore_playlist_numbers_is_set_when_adding_and_edited_after(page, tmp_p
     page.wait_for_selector("#plstlist details.gsedit[open]", state="detached")
     assert nums() == {"One": "9", "Two": "8"}
     assert page.csp_violations == []
+
+
+def test_changing_the_first_number_warns_before_saving(page, tmp_path):
+    m3u = tmp_path / "list.m3u"
+    m3u.write_text("#EXTM3U\n"
+                   '#EXTINF:-1 tvg-chno="9" group-title="A",One\nhttp://s.example/1.ts\n')
+    _bare()
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="sources"]')
+    page.click('#settabs .tab[data-tab="playlists"]')
+    page.fill("#plstname", "Numbered")
+    page.fill("#plstloc", str(m3u))
+    page.check("#plstignore")
+    page.fill("#plstfirst", "400")
+    page.click("#plstadd")
+    row = page.locator("#plstlist .tbox")
+    row.wait_for()
+    row.locator("details.gsedit summary").click()
+    note = row.locator(".plrenum")
+    assert not note.is_visible(), "nothing changed yet"
+    row.locator("input.pstart").fill("500")
+    assert note.is_visible()
+    assert note.inner_text() == "Saving gives this playlist's channels new numbers."
+    # Back to the saved number: nothing to warn about.
+    row.locator("input.pstart").fill("400")
+    assert not note.is_visible()
+    row.locator("input.pignore").uncheck()
+    assert note.is_visible()
+    assert page.csp_violations == []
