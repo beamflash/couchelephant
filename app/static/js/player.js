@@ -779,7 +779,7 @@
     fetch('/api/tv/recordings/' + asked.id).then(CE.readJson).then(function (d) {
       if (now !== asked || Number(now.epoch || 0) !== ep) return;
       if (!d || !d.ok || !d.recording) {
-        if (fatal) failed();
+        if (fatal) gone(d && d.error);
         return;
       }
       var rec = d.recording;
@@ -822,13 +822,39 @@
   function reloadNow() {
     clearTimeout(retryTimer); retryTimer = null;
     if (!now) return;
-    // Live picks up at the live end; a recording where it was.
-    var at = liveTune ? -1 : (video.currentTime || pendingSeek || now.position || 0);
-    var src = sameOriginHttps(playingCut ? now.cut_playlist : now.playlist);
-    if (loadStream(src, at, currentPrefs()) && failedHere) {
-      // Still failed until it plays: the next failure waits a little longer.
-      retryTimer = setTimeout(function () { if (failedHere) failed(); }, 20000);
+    var asked = now;
+    // First ask whether it is still there: a session the server ended or a
+    // recording someone deleted says why and stops, it is never retried.
+    // A server that does not answer is retried, it may be coming back.
+    // A live session asks its keepalive, which says why the server ended it.
+    var check = asked.kind === 'live'
+      ? fetch('/api/tv/live/' + asked.id + '/keepalive',
+              {method: 'POST', body: new URLSearchParams({paused: '0'})})
+      : fetch('/api/tv/recordings/' + asked.id);
+    check.then(CE.readJson).then(function (d) {
+      if (now !== asked) return;
+      if (!d || !d.ok) { gone(d && d.error); return; }
+      if (d.recording && d.recording.state === 'failed') { gone(d.recording.error); return; }
+      load();
+    }).catch(function () { if (now === asked) load(); });
+
+    function load() {
+      // Live picks up at the live end; a recording where it was.
+      var at = liveTune ? -1 : (video.currentTime || pendingSeek || now.position || 0);
+      var src = sameOriginHttps(playingCut ? now.cut_playlist : now.playlist);
+      if (loadStream(src, at, currentPrefs()) && failedHere) {
+        // Still failed until it plays: the next failure waits a little longer.
+        retryTimer = setTimeout(function () { if (failedHere) failed(); }, 20000);
+      }
     }
+  }
+
+  // The server ended it or it is gone: its words, and no more tries.
+  function gone(text) {
+    failedHere = false; retryStep = 0; sourceNote = null;
+    clearTimeout(retryTimer); retryTimer = null;
+    el.querySelector('#tvpretry').hidden = true;
+    say(text || 'This video is no longer available.');
   }
 
   function recovered() {
@@ -1334,7 +1360,11 @@
       var asked = now;
       fetch('/api/tv/live/' + now.id + '/keepalive',
             {method: 'POST', body: new URLSearchParams({paused: video.paused ? '1' : '0'})})
-        .then(CE.readJson).then(function (d) { if (now === asked) noteSource(d); })
+        .then(CE.readJson).then(function (d) {
+          if (now !== asked) return;
+          if (d && d.ok === false && d.error) gone(d.error);   // the server ended it
+          else noteSource(d);
+        })
         .catch(function () {});
     } else if (!playingCut) {
       var pos = pendingSeek != null && (video.currentTime || 0) < 0.5 ? pendingSeek : (video.currentTime || 0);

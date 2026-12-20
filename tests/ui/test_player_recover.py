@@ -9,9 +9,13 @@ from tests.ui.test_player_guide import LIVE, _program
 NOTE = "The channel stopped sending."
 
 
-def _open(page, now_body=None, rec=LIVE):
+def _open(page, now_body=None, rec=LIVE, keepalive=None, row=None):
     asked = []
-    page.route("**/api/tv/live/**", lambda r: r.fulfill(json={"ok": True}))
+    page.route("**/api/tv/live/**", lambda r: r.fulfill(
+        **(keepalive or {"json": {"ok": True}})))
+    # The "is it still there" check before each try.
+    page.route("**/api/tv/recordings/77", lambda r: r.fulfill(
+        **(row or {"json": {"ok": True, "recording": dict(rec, state="recording")}})))
     page.route("**/api/tv/recordings/77/now**", lambda r: r.fulfill(
         json=now_body or {"ok": True, "program": _program()}))
 
@@ -69,3 +73,29 @@ def test_the_servers_word_that_the_source_stopped_is_shown(page):
                           "source_note": said})
     page.wait_for_function(
         f"document.getElementById('tvpmsg').textContent === {json.dumps(said)}", timeout=15000)
+
+
+def test_a_session_the_server_ended_says_why_and_stops_trying(page):
+    """A recording needed the tuner: the server ended the session. The player
+    says the server's words and stops; it never retries a dead stream."""
+    why = "Ended: a recording of The Game needed this tuner."
+    asked = _open(page, keepalive={"status": 404, "json": {"ok": False, "error": why}},
+                  row={"status": 404, "json": {"ok": False, "error": why}})
+    page.wait_for_function(
+        f"document.getElementById('tvpmsg').textContent === {json.dumps(why)}", timeout=20000)
+    assert page.locator("#tvpretry").is_hidden()
+    first = len(asked)
+    page.wait_for_timeout(7000)
+    assert len(asked) == first, "the player kept loading a session the server ended"
+
+
+def test_a_deleted_recording_says_so_and_stops_trying(page):
+    rec = dict(LIVE, kind="recording", complete=True)
+    asked = _open(page, rec=rec, row={"status": 404, "json": {
+        "ok": False, "error": "That recording is gone."}})
+    page.wait_for_function(
+        "document.getElementById('tvpmsg').textContent === 'That recording is gone.'",
+        timeout=20000)
+    first = len(asked)
+    page.wait_for_timeout(7000)
+    assert len(asked) == first
