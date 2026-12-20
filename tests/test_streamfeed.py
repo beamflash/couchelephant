@@ -183,7 +183,15 @@ def test_a_one_connection_provider_never_sees_two_at_once(monkeypatch, tmp_path)
                             "VALUES ('Mine', ?, 1)", (base + "/l.m3u",)).lastrowid
         box = {"id": 1, "kind": "m3u", "address": f"playlist:{pid}"}
         cap = recorder.Capture(lambda: [], str(tmp_path / "f.ts"), 1)
-        threading.Timer(1.5, cap._halt.set).start()
+        def halt_after_the_retry():
+            # Not a fixed time: a busy CI runner can take longer than 1.5 s
+            # to get to the retry.
+            end = time.time() + 15
+            while hits["/live.ts"] < 2 and time.time() < end:
+                time.sleep(0.05)
+            time.sleep(0.5)
+            cap._halt.set()
+        threading.Thread(target=halt_after_the_retry, daemon=True).start()
         cap._stream_ffmpeg(box, base + "/live.ts")
         assert hits["/live.ts"] >= 2          # the copy, then the aac retry
         assert worst[0] == 1
