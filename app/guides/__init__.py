@@ -216,10 +216,12 @@ def check_coverage(now: int | None = None) -> int:
                     "WHERE g.source_id = ? AND c.shown = 1")
             if not db.one("SELECT 1 " + link, (row["id"],)):
                 continue
+            # Each channel's last airing of this source, read backward off the
+            # (channel, begins_at) index, so the check never walks every airing.
             end = db.one(
-                "SELECT MAX(a.ends_at) m FROM airings a JOIN programs p "
-                "ON p.guid = a.program_guid WHERE p.source_id = ? AND "
-                "a.channel_vcn IN (SELECT c.vcn " + link + ")",
+                "SELECT MAX((SELECT a.ends_at FROM airings a JOIN programs p "
+                "ON p.guid = a.program_guid WHERE a.channel_vcn = c.vcn AND "
+                "p.source_id = ? ORDER BY a.begins_at DESC LIMIT 1)) m " + link,
                 (row["id"], row["id"]))["m"]
             n = health.source_short(row["name"], row["id"], end, now)
             if n:
@@ -228,8 +230,9 @@ def check_coverage(now: int | None = None) -> int:
         # notice does not outlive it.
         owns = {n["code"] for n in raised} | {
             r["code"] for r in db.query(
-                "SELECT code FROM notices WHERE resolved_at IS NULL AND code LIKE ?",
-                (health.SOURCE_SHORT_PREFIX + "%",))}
+                "SELECT code FROM notices WHERE resolved_at IS NULL "
+                "AND code LIKE ? ESCAPE '\\'",
+                (health.SOURCE_SHORT_PREFIX.replace("_", "\\_") + "%",))}
         health.record(raised, now, owns=owns)
         return len(raised)
     except Exception:

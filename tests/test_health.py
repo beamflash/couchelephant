@@ -540,3 +540,46 @@ def test_the_notice_shows_in_the_api_behind_https_and_clears(client):
     guides.check_coverage(now)
     codes = [n["code"] for n in client.get("/api/notices", headers=h).json()["notices"]]
     assert not any(c.startswith(health.SOURCE_SHORT_PREFIX) for c in codes)
+
+
+def _coverage_steps(n_old):
+    """VM steps the coverage check takes with `n_old` past airings on the one
+    linked channel."""
+    from app import guides
+    sid, now = _short_house(ends_in=4 * HOUR)
+    with db.tx() as c:
+        c.executemany("INSERT INTO airings (id, program_guid, channel_vcn, begins_at, "
+                      "ends_at) VALUES (?, 'g1', '9.1', ?, ?)",
+                      [(f"old{i}", now - HOUR - (i + 1) * 60, now - HOUR - i * 60)
+                       for i in range(n_old)])
+    steps = [0]
+
+    def count():
+        steps[0] += 1
+    conn = db.connect()
+    conn.set_progress_handler(count, 1)
+    try:
+        guides.check_coverage(now)
+    finally:
+        conn.set_progress_handler(None, 1)
+    assert _raised()[0]["code"] == f"{health.SOURCE_SHORT_PREFIX}{sid}"
+    return steps[0]
+
+
+def test_the_short_guide_check_does_not_walk_every_airing():
+    few, many = _coverage_steps(10), _coverage_steps(3000)
+    # Reading only each channel's last airing: 3000 more rows cost about nothing.
+    assert many - few < 500, (few, many)
+
+
+def test_the_short_guide_lookup_matches_only_its_own_codes():
+    from app import guides
+    _short_house(ends_in=48 * HOUR)
+    # "_" is any one letter to LIKE; a code that only looks alike stays open.
+    lookalike = "guide-source-short-9"
+    with db.tx() as c:
+        c.execute("INSERT INTO notices (code, severity, title, first_seen, last_seen) "
+                  "VALUES (?, 'warn', 'Other', 1, 1)", (lookalike,))
+    guides.check_coverage()
+    row = db.one("SELECT resolved_at FROM notices WHERE code = ?", (lookalike,))
+    assert row["resolved_at"] is None
