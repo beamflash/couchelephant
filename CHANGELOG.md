@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.101 - 2026-12-20
+
+### Fixed
+
+- A watchable copy that stops at the same place every time now waits longer
+  between tries (up to 10 minutes) instead of being made again from the start
+  over and over. A copy that gets further each time still restarts at once.
+- Schedules Direct is no longer asked for a station that dropped out of the
+  lineup and is kept only for a guide link you set.
+
 ## 1.5.100 - 2026-12-20
 
 ### Fixed

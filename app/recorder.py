@@ -61,6 +61,10 @@ CONVERT_RETRY_MAX_SECONDS = 60
 # A copy that ran this long worked: a failure after it is new trouble (a
 # source that came back changed), and gets the quick starts again.
 CONVERT_GOOD_SECONDS = 120
+# A copy that keeps stopping at the same place (no further than last time) is
+# not helped by a fast retry: each start makes it again from the beginning.
+# Its retries back off to this instead.
+CONVERT_STUCK_MAX_SECONDS = 600
 
 ACTIVE = ("scheduled", "recording")
 
@@ -1928,6 +1932,13 @@ class Job:
         self.converter: Converter | None = None
         self.convert_starts = 0
         self.convert_at = 0.0       # when the copy was last started (monotonic)
+        # How far the copy got when it last stopped (segments), and which run
+        # that was, so a run that stops at the same place again is not taken
+        # for a copy that worked.
+        self.copy_stopped_at: int | None = None
+        self.copy_judged = -1.0
+        self.copy_stuck = False
+        self.copy_stopped_time = 0.0
         self.capturing = False
         self.software = False       # the chip failed on this recording
         self.quick = True           # a quick start has not failed on it
@@ -2765,13 +2776,26 @@ def _copy_again(job: Job, conv: Converter) -> bool:
     if not job.is_growing():
         return conv.failed() and job.convert_starts <= CONVERT_RETRIES
     since = time.monotonic() - job.convert_at
-    if since >= CONVERT_GOOD_SECONDS:
-        job.convert_starts = 0      # it worked a while: this is new trouble
+    if job.copy_judged != job.convert_at:
+        # Judged once per stop. It worked only if it ran a good while AND got
+        # further than the last stop; one that dies at the same place again
+        # (a spot ffmpeg cannot take) keeps its count and backs off.
+        job.copy_judged = job.convert_at
+        job.copy_stopped_time = time.monotonic()
+        got = view_info(job.uid)["segments"]
+        further = job.copy_stopped_at is None or got > job.copy_stopped_at
+        if since >= CONVERT_GOOD_SECONDS and further:
+            job.convert_starts = 0  # it worked a while: this is new trouble
+        job.copy_stuck = not further and got > 0
+        job.copy_stopped_at = got
+    stuck = job.copy_stuck
     if job.convert_starts <= CONVERT_RETRIES:
         return True
-    pause = min(CONVERT_RETRY_MAX_SECONDS,
+    pause = min(CONVERT_STUCK_MAX_SECONDS if stuck else CONVERT_RETRY_MAX_SECONDS,
                 5 * 2 ** (job.convert_starts - CONVERT_RETRIES - 1))
-    if since < pause:
+    # Counted from when it stopped, not when it started: a copy that ran ten
+    # minutes was always "past" its pause and came back at once.
+    if time.monotonic() - job.copy_stopped_time < pause:
         return False
     log.warning("viewing copy of recording %s stopped again (%s), starting it again",
                 job.id, conv.last_words() if conv.failed() else "no error")

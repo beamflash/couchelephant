@@ -443,3 +443,21 @@ def test_pictures_handles_sd_data_error_shapes(srv, monkeypatch, payload, expect
     assert got == 0
     row = db.one("SELECT picture_due FROM sd_programs WHERE program_id = ?", (pid,))
     assert row["picture_due"] == expected_due
+
+
+def test_a_dropped_station_kept_for_a_link_is_not_asked_for(srv):
+    """A hand-set link keeps a dropped station's row, but Schedules Direct is
+    not asked for its schedule: it is in no lineup, and asking could fail the
+    whole refresh (review of 1.5.100)."""
+    sid = _source(srv)
+    _tuner()
+    _tuner("7.1")
+    with db.tx() as c:
+        gid = c.execute("INSERT INTO guide_channels (source_id, ext_id, name, lineup_id, stale) "
+                        "VALUES (?, '99999', 'Old', 'USA-KS00000-X', 1)", (sid,)).lastrowid
+        c.execute("UPDATE channels SET guide_channel_id = ?, guide_link_by = 'user' "
+                  "WHERE vcn = '7.1'", (gid,))
+    assert _run(sid)[0]
+    asked = [str(r["body"]) for r in srv.requests if r["path"].startswith("/schedules")]
+    assert asked, "the live stations were asked for"
+    assert not any("99999" in b for b in asked), asked

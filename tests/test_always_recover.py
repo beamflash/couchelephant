@@ -44,7 +44,7 @@ def test_a_copy_out_of_retries_is_started_again_while_the_recording_grows(
     _until(lambda: _size(rec_id) > grown)
     # The trouble clears; after the pause the copy is made again.
     monkeypatch.delenv("FAKE_FFMPEG_FAIL")
-    job.convert_at -= recorder.CONVERT_RETRY_MAX_SECONDS
+    job.copy_stopped_time -= recorder.CONVERT_RETRY_MAX_SECONDS
     recorder.tick()
     assert job.convert_starts == starts + 1
     uid = recorder.get(rec_id)["uid"]
@@ -178,3 +178,59 @@ def test_one_recording_that_trips_does_not_stop_the_others_being_watched(
     recorder._watch_running(int(time.time()))
     assert real_get(rec_id)["state"] == "recording"
     recorder._jobs.pop(-1, None)
+
+
+def test_a_copy_that_stops_at_the_same_place_backs_off_instead_of_storming(
+        tuner, monkeypatch):
+    """Review of 1.5.100: a copy that runs a few minutes and then dies at the
+    same spot every time was taken for one that worked, got its quick tries
+    back, and was made again from the start with no pause, forever. Only a
+    run that gets further than the last stop earns the quick tries back."""
+    rec_id, job = _recording_now()
+    clock = [1000.0]
+    monkeypatch.setattr(recorder.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(recorder, "view_info", lambda uid: {"segments": 40})
+
+    class Dead:
+        _stop = False
+        def alive(self): return False
+        def failed(self): return True
+        def last_words(self): return "x"
+
+    waits = []
+    job.convert_starts, job.convert_at = 1, clock[0]
+    for _ in range(12):
+        clock[0] = job.convert_at + 600          # it ran 10 minutes, then died
+        waited = 0
+        while not recorder._copy_again(job, Dead()):
+            clock[0] += 1
+            waited += 1
+        waits.append(waited)
+        job.convert_starts += 1
+        job.convert_at = clock[0]
+    # The first stop is new trouble; the same stop again backs off, growing.
+    assert waits[0] == 0
+    assert waits[-1] >= 300, waits
+    assert sum(1 for w in waits if w == 0) <= recorder.CONVERT_RETRIES + 1, waits
+
+
+def test_a_copy_that_gets_further_each_time_keeps_its_quick_tries(tuner, monkeypatch):
+    rec_id, job = _recording_now()
+    clock = [1000.0]
+    monkeypatch.setattr(recorder.time, "monotonic", lambda: clock[0])
+    segs = [10]
+    monkeypatch.setattr(recorder, "view_info", lambda uid: {"segments": segs[0]})
+
+    class Dead:
+        _stop = False
+        def alive(self): return False
+        def failed(self): return True
+        def last_words(self): return "x"
+
+    job.convert_starts, job.convert_at = 1, clock[0]
+    for _ in range(8):
+        clock[0] = job.convert_at + 600
+        segs[0] += 20                            # further than the last stop
+        assert recorder._copy_again(job, Dead()), "started again at once"
+        job.convert_starts += 1
+        job.convert_at = clock[0]

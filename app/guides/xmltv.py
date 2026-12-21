@@ -135,13 +135,16 @@ def _programme(el, offset_hours):
     }
 
 
-def _linked(c, source_id):
-    """ext_id of this source's channels -> the tuner channels linked to them."""
+def _linked(c, source_id, live_only=False):
+    """ext_id of this source's channels -> the tuner channels linked to them.
+    live_only leaves out rows the source dropped (kept only for a hand-set
+    link): Schedules Direct has no schedule to give for them."""
     out = {}
     for r in c.execute(
             "SELECT g.ext_id, ch.vcn, ch.call_sign, ch.identifier, ch.title FROM channels ch "
             "JOIN guide_channels g ON g.id = ch.guide_channel_id "
-            "WHERE g.source_id = ?", (source_id,)):
+            "WHERE g.source_id = ?" + (" AND COALESCE(g.stale, 0) = 0" if live_only else ""),
+            (source_id,)):
         out.setdefault(r["ext_id"], []).append(
             (r["vcn"], r["call_sign"], r["identifier"], r["title"]))
     return out

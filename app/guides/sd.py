@@ -469,7 +469,7 @@ class SdSource(Source):
         """Fetch the changed station-days and write them. Returns the program
         ids of the airings written."""
         with db.tx() as c:
-            links = _linked(c, sid)
+            links = _linked(c, sid, live_only=True)
             stamp = _stamp(c, sid, now)
         if not links:
             return []
