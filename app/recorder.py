@@ -258,6 +258,7 @@ def stored_view(rec) -> dict | None:
 def forget_view(uid: str) -> None:
     """The viewing copy is about to change: drop its kept summary, and refuse
     any save of one read before now."""
+    forget_wall_times(uid)
     with _summary_lock:
         _view_gen[uid] = _view_gen.get(uid, 0) + 1
         # Not believed until the clear is written: if it fails, it stays so.
@@ -406,6 +407,13 @@ _wall_times: dict[str, tuple[str, dict[str, float]]] = {}
 _wall_lock = threading.Lock()
 
 
+def forget_wall_times(uid: str) -> None:
+    """The copy was deleted or replaced: its segment times go, so a dead
+    copy does not hold one of the 64 places."""
+    with _wall_lock:
+        _wall_times.pop(uid, None)
+
+
 def copy_wall_map(uid: str) -> list[dict]:
     """Where the viewing copy's pictures were on the wall clock, from the
     copy itself: each segment's own write time. The copy can start from the
@@ -420,6 +428,8 @@ def copy_wall_map(uid: str) -> list[dict]:
         with open(playlist_path(uid), encoding="utf-8") as f:
             lines = f.read().splitlines()
     except OSError:
+        # No copy any more (some paths delete the folder without saying so).
+        forget_wall_times(uid)
         return []
     dur = None
     for line in lines:
@@ -2188,6 +2198,7 @@ def cancel(rec_id: int) -> None:
     from . import library
     library.remove_file(rec)        # a filed recording's file is not in rec_dir
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
+    forget_wall_times(rec["uid"])
 
 
 def cancel_if_waiting(rec_id: int) -> bool:
@@ -3044,6 +3055,7 @@ def _end_live(rec, why: str | None = None, force: bool = False):
     if job:
         job.stop()
     shutil.rmtree(rec_dir(rec["uid"]), ignore_errors=True)
+    forget_wall_times(rec["uid"])
     source = rec["live_source"]
     if source in _kept and source not in _ending and not _followers(source):
         held = get(source)

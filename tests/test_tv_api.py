@@ -1424,6 +1424,36 @@ def test_the_copy_clock_reads_each_segment_once_and_starts_over_after_a_restart(
     assert len(reads) == 21 + 21
 
 
+def test_the_copy_clock_drops_a_copy_that_is_deleted_or_replaced(client, tuner):
+    now = int(time.time())
+    uid = "7" * 32
+    rec_id = _live_session(now, 60, uid=uid)
+    recorder.copy_wall_map(uid)
+    assert uid in recorder._wall_times
+    # Replaced: the view is forgotten, so are its segment times.
+    recorder.forget_view(uid)
+    assert uid not in recorder._wall_times
+    # Deleted without a word: the next ask finds no copy and lets it go.
+    recorder.copy_wall_map(uid)
+    os.remove(recorder.playlist_path(uid))
+    assert recorder.copy_wall_map(uid) == []
+    assert uid not in recorder._wall_times
+    # The live session ends: its copy goes, and so does its entry.
+    _live_session(now, 60, uid=uid)
+    with db.tx() as c:
+        c.execute("DELETE FROM recordings WHERE id = ?", (rec_id,))
+    rec_id = db.one("SELECT id FROM recordings WHERE uid = ?", (uid,))["id"]
+    recorder.copy_wall_map(uid)
+    recorder._end_live(db.one("SELECT * FROM recordings WHERE id = ?", (rec_id,)), force=True)
+    assert uid not in recorder._wall_times
+    # The cap still holds.
+    for i in range(66):
+        other = f"{i:032x}"
+        _live_session(now, 6, uid=other)
+        recorder.copy_wall_map(other)
+    assert len(recorder._wall_times) == 64
+
+
 # ---------- a device allowing deletes for itself ----------
 
 def test_with_no_sign_in_a_paired_device_may_allow_deleting_itself(client, tuner):
