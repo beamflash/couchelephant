@@ -1162,6 +1162,9 @@ def _channel_out(r) -> dict:
             "favorite": bool(r["fav"]), "prefer": r["prefer"] or "",
             "guide_channel_id": r["guide_channel_id"], "guide_link_by": r["guide_link_by"],
             "guide_name": r["gname"], "guide_source": r["sname"],
+            # A hand-set link to a row the feed dropped: still the link, but
+            # the picker does not list that row, so it says so.
+            "guide_stale": bool(r["gstale"]),
             # The Channels table shows each channel's logo and language too.
             "network": r["network"] or "",
             "language_detected": r["language"] or "",
@@ -1172,7 +1175,7 @@ def _channel_out(r) -> dict:
             "logo_v": r["custom_logo_at"] or r["logo_fetched_at"] or 0}
 
 
-_CHANNEL_SQL = """SELECT c.*, g.name AS gname, s.name AS sname,
+_CHANNEL_SQL = """SELECT c.*, g.name AS gname, g.stale AS gstale, s.name AS sname,
        EXISTS (SELECT 1 FROM favorite_channels f WHERE f.vcn = c.vcn) AS fav,
        (SELECT p.user_number FROM playlist_channels p WHERE p.vcn = c.vcn AND p.enabled = 1
         AND c.made_by = 'm3u' LIMIT 1) AS entry_number,

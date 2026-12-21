@@ -326,13 +326,7 @@ def _prune_channels(source_id: int, ids: set) -> None:
             "SELECT id, ext_id FROM guide_channels WHERE source_id = ?",
             (source_id,)).fetchall() if r["ext_id"] not in ids]
         for gid in dead:
-            c.execute("UPDATE channels SET guide_channel_id = NULL, guide_link_by = NULL "
-                      "WHERE guide_channel_id = ? AND COALESCE(guide_link_by, '') != 'user'",
-                      (gid,))
-            c.execute("DELETE FROM guide_channels WHERE id = ? AND NOT EXISTS "
-                      "(SELECT 1 FROM channels WHERE guide_channel_id = ?)", (gid, gid))
-            # Kept for a hand-set link: no rule may pick it again.
-            c.execute("UPDATE guide_channels SET stale = 1 WHERE id = ?", (gid,))
+            linking.drop_guide_row(c, gid)
 
 
 def tidy(source_id: int, stamp: int | None = None, now: int | None = None) -> dict:

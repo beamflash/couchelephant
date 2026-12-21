@@ -243,6 +243,20 @@ def _by_name(ch, gcs):
 RULES = [("tvg-id", _by_tvg_id), ("number", _by_number), ("name", _by_name)]
 
 
+def drop_guide_row(c, gid: int) -> None:
+    """A guide channel its source no longer lists. Every source kind prunes
+    through here, so they all agree: automatic links to it are cleared (the
+    next link pass looks for a live match), and the row goes. A link the
+    person set stays, and so does its row, marked stale so no rule picks it
+    again and the picker can say it left the guide."""
+    c.execute("UPDATE channels SET guide_channel_id = NULL, guide_link_by = NULL "
+              "WHERE guide_channel_id = ? AND COALESCE(guide_link_by, '') != 'user'",
+              (gid,))
+    c.execute("DELETE FROM guide_channels WHERE id = ? AND NOT EXISTS "
+              "(SELECT 1 FROM channels WHERE guide_channel_id = ?)", (gid, gid))
+    c.execute("UPDATE guide_channels SET stale = 1 WHERE id = ?", (gid,))
+
+
 def link_all(source_id: int | None = None) -> dict:
     """Derive links for channels that have none. A working automatic link is
     kept while its guide channel and enabled source still exist. Every guide

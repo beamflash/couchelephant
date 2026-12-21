@@ -455,15 +455,14 @@ class SdSource(Source):
                 "logo_url, lineup_id) VALUES (?,?,?,?,?,?,?) "
                 "ON CONFLICT(source_id, ext_id) DO UPDATE SET name=excluded.name, "
                 "callsign=excluded.callsign, number_hint=excluded.number_hint, "
-                "logo_url=excluded.logo_url, lineup_id=excluded.lineup_id", rows)
-            # A lineup that was removed takes its stations, and every link to
-            # them, a user's too, with it. The channel then shows no guide.
+                "logo_url=excluded.logo_url, lineup_id=excluded.lineup_id, stale=0", rows)
+            # A station no lineup lists any more (or a removed lineup's) goes
+            # the same way as an XMLTV channel the file dropped: a hand-set
+            # link to it stays, on a stale row.
             for g in c.execute("SELECT id, ext_id, lineup_id FROM guide_channels "
                                "WHERE source_id = ?", (sid,)).fetchall():
                 if g["ext_id"] not in ids and g["lineup_id"] not in skipped:
-                    c.execute("UPDATE channels SET guide_channel_id = NULL, "
-                              "guide_link_by = NULL WHERE guide_channel_id = ?", (g["id"],))
-                    c.execute("DELETE FROM guide_channels WHERE id = ?", (g["id"],))
+                    linking.drop_guide_row(c, g["id"])
         return len(ids)
 
     def _airings(self, client, sid, now, rebuild_index: bool = True) -> list:

@@ -344,19 +344,40 @@ def test_pictures_stopped_by_the_daily_limit_come_back(srv):
     assert db.one("SELECT COUNT(*) n FROM sd_images")["n"] == 2
 
 
-def test_a_vanished_lineup_clears_the_links_to_its_channels(srv):
+def test_a_dropped_station_keeps_a_hand_set_link_on_a_stale_row(srv):
+    # Same as XMLTV: an automatic link to a dropped station is cleared and its
+    # row goes, but the person's own link stays, on a row marked stale.
     sid = _source(srv)
     _tuner()
     _tuner("7.1")
+    _tuner("8.1")
     with db.tx() as c:
         gid = c.execute("INSERT INTO guide_channels (source_id, ext_id, name, lineup_id) "
                         "VALUES (?, '99999', 'Old', 'USA-KS00000-X')", (sid,)).lastrowid
+        auto = c.execute("INSERT INTO guide_channels (source_id, ext_id, name, lineup_id) "
+                         "VALUES (?, '88888', 'Gone', 'USA-KS00000-X')", (sid,)).lastrowid
         c.execute("UPDATE channels SET guide_channel_id = ?, guide_link_by = 'user' "
                   "WHERE vcn = '7.1'", (gid,))
+        c.execute("UPDATE channels SET guide_channel_id = ?, guide_link_by = 'name' "
+                  "WHERE vcn = '8.1'", (auto,))
     assert _run(sid)[0]
-    assert db.one("SELECT 1 FROM guide_channels WHERE id = ?", (gid,)) is None
+    assert db.one("SELECT stale FROM guide_channels WHERE id = ?", (gid,))["stale"] == 1
     ch = db.one("SELECT guide_channel_id g, guide_link_by b FROM channels WHERE vcn = '7.1'")
-    assert ch["g"] is None and ch["b"] is None
+    assert (ch["g"], ch["b"]) == (gid, "user")
+    assert db.one("SELECT 1 FROM guide_channels WHERE id = ?", (auto,)) is None
+    ch = db.one("SELECT guide_channel_id g FROM channels WHERE vcn = '8.1'")
+    assert ch["g"] != auto
+
+
+def test_a_station_back_in_the_lineup_is_live_again(srv):
+    sid = _source(srv)
+    _tuner()
+    assert _run(sid)[0]
+    with db.tx() as c:
+        c.execute("UPDATE guide_channels SET stale = 1 WHERE source_id = ?", (sid,))
+    _later(sid)
+    assert _run(sid)[0]
+    assert db.one("SELECT stale FROM guide_channels WHERE source_id = ?", (sid,))["stale"] == 0
 
 
 def test_one_bad_lineup_map_skips_that_lineup_only(srv):

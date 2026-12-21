@@ -342,3 +342,22 @@ def test_the_guide_link_picker_lists_only_live_rows(client, no_plex, tmp_path):
     names = {g["name"] for g in client.get("/api/guide-channels?limit=200").json()["channels"]}
     assert "KLIV Live" in names
     assert "KGON Gone" not in names and "KOFF Off" not in names
+
+
+def test_a_hand_set_link_to_a_dropped_row_still_shows_and_can_move(client, no_plex, tmp_path):
+    sid = _add(client, tmp_path).json()["source"]["id"]
+    with db.tx() as c:
+        gone = c.execute("INSERT INTO guide_channels (source_id, ext_id, name, stale) "
+                         "VALUES (?,?,?,1)", (sid, "gone.us", "KGON Gone")).lastrowid
+        live = c.execute("INSERT INTO guide_channels (source_id, ext_id, name) VALUES (?,?,?)",
+                         (sid, "live.us", "KLIV Live")).lastrowid
+        c.execute("INSERT OR REPLACE INTO channels (vcn, title) VALUES ('7.1', 'Seven')")
+        c.execute("UPDATE channels SET guide_channel_id = ?, guide_link_by = 'user' "
+                  "WHERE vcn = '7.1'", (gone,))
+    ch = next(c for c in client.get("/api/channels?q=7.1").json()["channels"]
+              if c["vcn"] == "7.1")
+    assert ch["guide_channel_id"] == gone and ch["guide_name"] == "KGON Gone"
+    assert ch["guide_stale"] is True and ch["guide_link_by"] == "user"
+    got = client.post("/api/channels/7.1", data={"guide_channel_id": str(live)}).json()
+    assert got["channel"]["guide_channel_id"] == live
+    assert got["channel"]["guide_stale"] is False

@@ -1944,7 +1944,7 @@ window.wireSettings = function (root) {
       return fetch('/api/channels?q=' + encodeURIComponent(q)).then(CE.readJson).then(function (d) {
         if (!d.ok || seq !== cnseq) return;
         cnlist.innerHTML = d.channels.map(function (c) {
-          var link = c.guide_name ? c.guide_name + ' (' + c.guide_source + ')' :
+          var link = c.guide_name ? c.guide_name + ' (' + (c.guide_stale ? 'no longer in the guide' : c.guide_source) + ')' :
             (c.guide_link_by === 'user' ? 'No guide' : 'Automatic');
           var v = CE.esc(c.vcn);
           var det = c.language_detected && langs[c.language_detected] ? langs[c.language_detected][1] : '';
@@ -1954,7 +1954,9 @@ window.wireSettings = function (root) {
               return '<option value="' + code + '"' + (code === c.language_override ? ' selected' : '') +
                 '>' + CE.esc(langs[code][0]) + '</option>';
             }).join('') + '</select>';
-          return '<div class="chrow cnrow" data-vcn="' + v + '">' +
+          var stale = c.guide_stale && c.guide_channel_id ? ' data-stale-id="' + CE.esc(c.guide_channel_id) +
+            '" data-stale-name="' + CE.esc(c.guide_name || '') + '"' : '';
+          return '<div class="chrow cnrow" data-vcn="' + v + '"' + stale + '>' +
             '<img class="chart" alt="" src="/logo/' + encodeURIComponent(c.vcn) + '?v=' + CE.esc(c.logo_v) + '">' +
             '<div class="chmeta"><b>' + CE.esc(c.vcn + ' ' + c.call_sign) + '</b> ' +
             '<span class="dim tiny">' + CE.esc(c.network) + '</span> ' +
@@ -2046,9 +2048,15 @@ window.wireSettings = function (root) {
       }
       var btn = e.target.closest('.cnpick');
       if (!btn) return;
-      var host = btn.closest('.cnrow').querySelector('.cnpicker');
+      var prow = btn.closest('.cnrow');
+      var host = prow.querySelector('.cnpicker');
       fetch('/api/guide-channels?limit=200').then(CE.readJson).then(function (d) {
-        host.innerHTML = '<select class="cnsel" aria-label="Guide listing"><option value="">Automatic</option>' +
+        // A hand-set link to a dropped row is not in the list: it is shown
+        // first, picked, so the choice is not lost by opening the picker.
+        var kept = prow.dataset.staleId ? '<option value="' + CE.esc(prow.dataset.staleId) + '" selected>' +
+          CE.esc(prow.dataset.staleName + ' (no longer in the guide)') + '</option>' : '';
+        host.innerHTML = '<select class="cnsel" aria-label="Guide listing">' + kept +
+          '<option value="">Automatic</option>' +
           '<option value="none">No guide</option>' + (d.channels || []).map(function (g) {
             return '<option value="' + g.id + '">' + CE.esc(g.name + ' (' + g.source + ')') + '</option>';
           }).join('') + '</select>';
