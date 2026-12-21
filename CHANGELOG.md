@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.100 - 2026-12-20
+
+### Fixed
+
+- **A recording never stops for good while its channel can come back.** The
+  watchable copy is started again for as long as the recording runs (it used
+  to stop after a few reconnects), a capture that trips on a busy database
+  tries again instead of going quiet, and one failing step no longer holds up
+  every other recording.
+- An IPTV live channel gets up to two minutes to start before it is called
+  failed (an antenna channel keeps one minute).
+- Schedules Direct keeps a guide link you set when its station drops out,
+  like XMLTV does, and Settings shows it as no longer in the guide.
+- Live TV's scrub bar forgets a copy that was deleted or replaced.
+
 ## 1.5.99 - 2026-12-20
 
 ### Added
