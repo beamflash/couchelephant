@@ -52,8 +52,15 @@ FAILED_LIVE_SECONDS = 12
 LIVE_START_FAIL_SECONDS = 60
 # The longest a live session may hold a tuner without a recording behind it.
 LIVE_MAX_SECONDS = 12 * 3600
-# How many times the viewing copy is started again for one recording.
+# How many times the viewing copy is started again at once for one recording.
+# While the recording is still being made, a copy that keeps failing is
+# started again after that too, at most CONVERT_RETRY_MAX_SECONDS apart: the
+# recording grows either way, and the copy is what people watch.
 CONVERT_RETRIES = 3
+CONVERT_RETRY_MAX_SECONDS = 60
+# A copy that ran this long worked: a failure after it is new trouble (a
+# source that came back changed), and gets the quick starts again.
+CONVERT_GOOD_SECONDS = 120
 
 ACTIVE = ("scheduled", "recording")
 
@@ -967,6 +974,11 @@ NO_DATA_SECONDS = 15
 # up sooner only makes the proxy start over.
 PLAYLIST_FIRST_DATA_SECONDS = 45
 PLAYLIST_QUIET_SECONDS = 25
+# A live start on a playlist gets two whole first-data waits, and the pause
+# between them, before it is called failed. One minute ended a start whose
+# proxy came back at about a minute, right after our hang-up made it start
+# over. An antenna box keeps LIVE_START_FAIL_SECONDS.
+LIVE_START_FAIL_PLAYLIST_SECONDS = 2 * PLAYLIST_FIRST_DATA_SECONDS + 30
 # Quiet this long and the players say the source stopped sending.
 SOURCE_WAIT_SECONDS = 6
 GAP_MIN_SECONDS = 2
@@ -1118,6 +1130,7 @@ class Capture(threading.Thread):
         self._delay = 3             # seconds to wait after a failed playlist round
         self._slow = False          # the last failure was a playlist's
         self._aac: set[int] = set() # playlists whose stream needed its sound re-encoded
+        self.on_playlist = False    # the box tried last is a playlist
         self._halt = threading.Event()
         self._resp = None
         self._write_lock = threading.Lock()
@@ -1170,52 +1183,73 @@ class Capture(threading.Thread):
             tuner.transfer(old_job_id, new_job_id)
 
     def run(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
         failed: set[int] = set()    # boxes that failed in this round
         while not self._halt.is_set():
             try:
-                options = [(b, u) for b, u in self.picker() if b["id"] not in failed]
-                # A recording stays on one kind of tuner: HDHomeRun boxes fail
-                # over to each other, playlists to each other, never across.
-                if self._kind:
-                    options = [(b, u) for b, u in options if tunerbox.is_m3u(b) == self._kind[0]]
-            except Exception as e:
-                # A box turned off or removed leaves nothing to pick for a
-                # moment; say so and ask again.
-                options = []
-                self.error = _busy_words(self._vcn()) if isinstance(
-                    e, tuner.NoTunerFree) else str(e)
-            if options:
-                box, url = options[0]
-                if tunerbox.is_m3u(box):
-                    with self._write_lock:
-                        jid = self.job_id
-                        rec = get(jid)
-                        reserved = tuner.reserve(
-                            jid, box, rec["channel_vcn"] if rec else "")
-                    if not reserved:
-                        failed.add(box["id"])       # another job took the last stream
-                        self.error = "Every stream of this playlist is in use."
-                        continue
-                if self._stream(box, url):
-                    if not self._kind:
-                        self._kind = (tunerbox.is_m3u(box),)
-                    self._delay, self._slow = 3, False
-                    failed.clear()
-                elif tunerbox.is_m3u(box):
-                    self._slow = True
-                failed.add(box["id"])
-                continue
-            # The whole list failed. A dropped stream is tried again for as
-            # long as the recording is wanted: a gap in a game is better than
-            # half a game.
-            failed.clear()
-            if self._slow:
-                # A playlist provider bans a client that keeps knocking.
-                self._halt.wait(self._delay)
-                self._delay = min(self._delay * 2, 30)
-            else:
+                self._round(failed)
+            except Exception as e:  # noqa: BLE001
+                # Nothing may end a capture but stop(): a slip here (the
+                # database busy, a disk that went away) used to end the
+                # thread, and the recording stopped growing with no word.
+                if self._halt.is_set():
+                    break
+                said = f"The tuner stream stopped: {_why(e)}"
+                if said != self.error:      # once, not every 3 s
+                    # The kind of slip only: a playlist's words can carry its address.
+                    log.warning("capture of recording %s slipped (%s), trying again",
+                                self.job_id, _why(e))
+                self.error = said
+                failed.clear()
                 self._halt.wait(3)
+
+    def _round(self, failed: set[int]) -> None:
+        """One try: the next box, read until it stops, or a pause when the
+        whole list failed."""
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        try:
+            options = [(b, u) for b, u in self.picker() if b["id"] not in failed]
+            # A recording stays on one kind of tuner: HDHomeRun boxes fail
+            # over to each other, playlists to each other, never across.
+            if self._kind:
+                options = [(b, u) for b, u in options if tunerbox.is_m3u(b) == self._kind[0]]
+        except Exception as e:
+            # A box turned off or removed leaves nothing to pick for a
+            # moment; say so and ask again.
+            options = []
+            self.error = _busy_words(self._vcn()) if isinstance(
+                e, tuner.NoTunerFree) else str(e)
+        if options:
+            box, url = options[0]
+            self.on_playlist = tunerbox.is_m3u(box)
+            if self.on_playlist:
+                with self._write_lock:
+                    jid = self.job_id
+                    rec = get(jid)
+                    reserved = tuner.reserve(
+                        jid, box, rec["channel_vcn"] if rec else "")
+                if not reserved:
+                    failed.add(box["id"])       # another job took the last stream
+                    self.error = "Every stream of this playlist is in use."
+                    return
+            if self._stream(box, url):
+                if not self._kind:
+                    self._kind = (tunerbox.is_m3u(box),)
+                self._delay, self._slow = 3, False
+                failed.clear()
+            elif tunerbox.is_m3u(box):
+                self._slow = True
+            failed.add(box["id"])
+            return
+        # The whole list failed. A dropped stream is tried again for as
+        # long as the recording is wanted: a gap in a game is better than
+        # half a game.
+        failed.clear()
+        if self._slow:
+            # A playlist provider bans a client that keeps knocking.
+            self._halt.wait(self._delay)
+            self._delay = min(self._delay * 2, 30)
+        else:
+            self._halt.wait(3)
 
     def _vcn(self) -> str:
         with self._write_lock:
@@ -1788,7 +1822,13 @@ class Converter:
             if self._stop or not self.growing():
                 return
             time.sleep(0.02)
-        if not self._launch():
+        try:
+            launched = self._launch()
+        except Exception as e:  # noqa: BLE001
+            # Said here; the recorder's tick starts the copy again.
+            log.warning("viewing copy of %s did not start: %s", self.src, type(e).__name__)
+            return
+        if not launched:
             return
         proc = self.proc
         try:
@@ -1887,6 +1927,7 @@ class Job:
         self.capture: Capture | None = None
         self.converter: Converter | None = None
         self.convert_starts = 0
+        self.convert_at = 0.0       # when the copy was last started (monotonic)
         self.capturing = False
         self.software = False       # the chip failed on this recording
         self.quick = True           # a quick start has not failed on it
@@ -1932,6 +1973,7 @@ class Job:
                             "for it: %s", self.id, said)
                 self.software = True
         self.convert_starts += 1
+        self.convert_at = time.monotonic()
         if self.source:
             source = self.source
             self.converter = Converter(broadcast_path(source.uid), view_dir(self.uid),
@@ -2484,13 +2526,15 @@ def tick(now: int | None = None) -> None:
         except Exception:  # noqa: BLE001
             log.exception("keep rules failed")
     with _lock:
-        _follow_guide(now)
-        _close_idle_live(now)
-        _stop_due(now)
-        _watch_running(now)
-        _fail_silent_live(now)
-        _start_due(now)
-        _give_up_on_missed(now)
+        # Each step on its own: one that trips (a recording disk gone for a
+        # moment) used to skip every step after it, so nothing new started
+        # and no stopped copy was started again until it cleared.
+        for step in (_follow_guide, _close_idle_live, _stop_due, _watch_running,
+                     _fail_silent_live, _start_due, _give_up_on_missed):
+            try:
+                step(now)
+            except Exception:  # noqa: BLE001
+                log.exception("recorder %s failed", step.__name__.strip("_"))
 
 
 def _follow_guide(now):
@@ -2670,32 +2714,68 @@ def _make_room(now, vcn, title: str | None = None):
 
 def _watch_running(now):
     for rec_id, job in list(_jobs.items()):
-        rec = get(rec_id)
-        if not rec:
-            job.stop()
-            _jobs.pop(rec_id, None)
-            continue
-        cap = job.capture
-        if cap and job.capturing:
-            # Never lower it: a restarted capture counts from zero, and a row
-            # that had media must keep saying so until the new one has some.
-            cols = {"bytes": max(cap.bytes, rec["bytes"] or 0), "error": cap.error,
-                    "gaps": json.dumps(cap.gaps)}
-            if cap.box_id is not None:
-                cols["tuner_box"] = str(cap.box_id)
-            if cap.connected_at and rec["state"] == "scheduled":
-                cols.update(state="recording", started_at=cap.connected_at)
-            _set(rec_id, **cols)
-        if job.source and rec["state"] == "scheduled" and job.source.capture \
-                and job.source.capture.connected_at:
-            _set(rec_id, state="recording", started_at=job.source.capture.connected_at)
+        try:
+            _watch_one(rec_id, job)
+        except Exception:  # noqa: BLE001
+            # One recording that trips must not stop the others being watched.
+            log.exception("recorder: watching recording %s failed", rec_id)
+
+
+def _watch_one(rec_id: int, job: Job) -> None:
+    rec = get(rec_id)
+    if not rec:
+        job.stop()
+        _jobs.pop(rec_id, None)
+        return
+    cap = job.capture
+    if cap and job.capturing:
+        # Never lower it: a restarted capture counts from zero, and a row
+        # that had media must keep saying so until the new one has some.
+        cols = {"bytes": max(cap.bytes, rec["bytes"] or 0), "error": cap.error,
+                "gaps": json.dumps(cap.gaps)}
+        if cap.box_id is not None:
+            cols["tuner_box"] = str(cap.box_id)
+        if cap.connected_at and rec["state"] == "scheduled":
+            cols.update(state="recording", started_at=cap.connected_at)
+        _set(rec_id, **cols)
+    if job.source and rec["state"] == "scheduled" and job.source.capture \
+            and job.source.capture.connected_at:
+        _set(rec_id, state="recording", started_at=job.source.capture.connected_at)
+    conv = job.converter
+    if conv and _copy_again(job, conv):
+        job.start_converter(from_end=bool(job.source))
         conv = job.converter
-        if conv and conv.failed() and job.convert_starts <= CONVERT_RETRIES:
-            job.start_converter(from_end=bool(job.source))
-        if not job.is_growing() and conv and not conv.alive():
-            # Capture ended earlier and the copy has now caught up and closed.
-            _jobs.pop(rec_id, None)
-            _quietly(view_changed, job.uid)
+    if not job.is_growing() and conv and not conv.alive():
+        # Capture ended earlier and the copy has now caught up and closed.
+        _jobs.pop(rec_id, None)
+        _quietly(view_changed, job.uid)
+
+
+def _copy_again(job: Job, conv: Converter) -> bool:
+    """Should this job's viewing copy be started again now?
+
+    A finished recording's copy gets CONVERT_RETRIES more tries; a player
+    asking later makes it again (ensure_view). While the recording is still
+    being made, a copy that stopped is never left stopped: after the quick
+    tries it is started again at most CONVERT_RETRY_MAX_SECONDS apart. That
+    counts a copy that ended with no error too (a slip before ffmpeg ran),
+    which used to sit dead for the rest of the recording."""
+    if conv.alive() or conv._stop:
+        return False
+    if not job.is_growing():
+        return conv.failed() and job.convert_starts <= CONVERT_RETRIES
+    since = time.monotonic() - job.convert_at
+    if since >= CONVERT_GOOD_SECONDS:
+        job.convert_starts = 0      # it worked a while: this is new trouble
+    if job.convert_starts <= CONVERT_RETRIES:
+        return True
+    pause = min(CONVERT_RETRY_MAX_SECONDS,
+                5 * 2 ** (job.convert_starts - CONVERT_RETRIES - 1))
+    if since < pause:
+        return False
+    log.warning("viewing copy of recording %s stopped again (%s), starting it again",
+                job.id, conv.last_words() if conv.failed() else "no error")
+    return True
 
 
 def _stop_due(now):
@@ -2727,10 +2807,11 @@ def _stop_due(now):
 
 
 def _fail_silent_live(now):
-    """A live session that saved no media in the first minute failed to start.
-    It becomes 'failed' with the capture's own words, so every player ends its
-    wait at once instead of spinning. The tuner goes back now. The row stays
-    for the players to read; closing the player (or going idle) removes it."""
+    """A live session that saved no media in the first minute (two on a
+    playlist) failed to start. It becomes 'failed' with the capture's own
+    words, so every player ends its wait at once instead of spinning. The
+    tuner goes back now. The row stays for the players to read; closing the
+    player (or going idle) removes it."""
     for rec_id, job in list(_jobs.items()):
         rec = get(rec_id)
         if (not rec or rec["kind"] != "live" or rec["state"] == "failed"
@@ -2740,7 +2821,9 @@ def _fail_silent_live(now):
             job.had_media = True
         if job.had_media:
             continue                # media came, now or before a restart: slow, not failed
-        if now - job.started_at < LIVE_START_FAIL_SECONDS:
+        limit = (LIVE_START_FAIL_PLAYLIST_SECONDS
+                 if getattr(job.capture, "on_playlist", False) else LIVE_START_FAIL_SECONDS)
+        if now - job.started_at < limit:
             continue
         why = job.capture.error or "The channel sent nothing. Try again in a moment."
         for row in [rec, *_followers(rec_id)]:

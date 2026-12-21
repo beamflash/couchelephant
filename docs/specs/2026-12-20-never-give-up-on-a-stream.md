@@ -38,3 +38,20 @@ Apple TV player had already given up and showed a dead-end note.
    button loads at once and does not stop the automatic tries.
 4. A channel that never sends anything at the start still says it could not
    start (mine): there is nothing yet to recover.
+
+## Audit of the server paths that could still stop (mine)
+
+5. **The viewing copy is never left stopped while a recording is made.**
+   After its three quick restarts, a copy that keeps failing is started again
+   5, 10, 20, 40, then every 60 s, for as long as the capture runs. A copy
+   that worked for 2 minutes gets its quick restarts back (a source that came
+   back changed is new trouble). A copy that died with no exit code (a slip
+   before ffmpeg ran) counts as stopped too. A finished recording keeps the
+   old three tries; a player asking later makes it again.
+6. **A capture slip is not the end of the capture.** Anything unexpected in a
+   capture round (the database busy, a disk gone for a moment) is said on the
+   recording and tried again after 3 s; it used to end the thread silently.
+7. **A live start on a playlist gets two first-data waits** (120 s) before it
+   is called failed; an antenna box keeps one minute.
+8. **One recorder step that trips no longer skips the others**, and one
+   recording that trips no longer stops the others being watched.
