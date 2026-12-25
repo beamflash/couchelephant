@@ -354,8 +354,8 @@ def cards():
           <div data-a style="--w:100%;position:absolute;left:0;top:0;bottom:0;border-radius:11px;
             background:linear-gradient(90deg,#10594f,var(--accent));animation-name:grow;animation-duration:3.2s;animation-delay:.5s;animation-timing-function:linear"></div></div>
         <div style="position:relative;height:150px">
-          <div {au(("up", .5, 1.0))} style="position:absolute;left:0;top:18px"><div class="chip hot" style="font-size:25px;padding:10px 20px">Start from beginning</div>
-            <div class="dim" style="font-size:22px;margin-top:8px">the whole game, from the first play</div></div>
+          <div {au(("up", .5, 1.0))} style="position:absolute;left:0;top:18px"><div class="chip hot" style="font-size:24px;padding:10px 16px">Start from beginning</div>
+            <div class="dim" style="font-size:22px;margin-top:8px">from the first play</div></div>
           <div {au(("up", .5, 1.8))} style="position:absolute;right:0;top:18px;text-align:right"><div class="chip" style="font-size:25px;padding:10px 20px;border-color:var(--accent)">Join live</div>
             <div class="dim" style="font-size:22px;margin-top:8px">right where it is now</div></div>
         </div>
@@ -521,7 +521,7 @@ def build():
     webm = os.path.join(SITE, "promo.webm")
     sh("ffmpeg", "-v", "error", "-y", "-i", master, "-an", "-c:v", "libvpx-vp9", "-b:v", "0",
        "-crf", os.environ.get("PROMO_VP9_CRF", "33"), "-row-mt", "1", "-pix_fmt", "yuv420p", webm)
-    poster_at = float(os.environ.get("PROMO_POSTER_AT", "21"))
+    poster_at = float(os.environ.get("PROMO_POSTER_AT", "11"))
     sh("ffmpeg", "-v", "error", "-y", "-ss", str(poster_at), "-i", master, "-frames:v", "1",
        "-q:v", "3", os.path.join(SITE, "promo-poster.jpg"))
     for f in ("promo.mp4", "promo.webm", "promo-poster.jpg"):

@@ -177,7 +177,9 @@ runs only while someone uses the demo, so an idle server earns its credits back.
 To update, get the new code (`git pull`, or unpack a `git archive` of the new
 version over the folder), then run `docker compose build` and
 `docker compose up -d` in `deploy/demo`. Never run them in the repository root:
-that folder's `docker-compose.yml` is the normal server, not the demo.
+that folder's `docker-compose.yml` is the normal server, not the demo. If the
+`art` folder was replaced, run `docker restart couchelephant-caddy` too, or the
+show pictures answer 404.
 
 ## Resetting
 

@@ -141,7 +141,7 @@ def test_promo_video_has_both_sources_and_autoplays(browser):
     # A "?v=" stamp may follow, so a new video is not served from a cache.
     assert [s.split("?")[0] for s in srcs] == ["promo.mp4", "promo.webm"]
     assert video.get_attribute("aria-label")
-    assert video.get_attribute("poster") == "promo-poster.jpg"
+    assert video.get_attribute("poster").split("?")[0] == "promo-poster.jpg"
     assert video.evaluate("v => v.autoplay && v.muted && v.loop") is True
     # Under the tagline, above the download card.
     order = page.evaluate("""() => {
