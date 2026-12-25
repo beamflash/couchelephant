@@ -365,7 +365,7 @@ def _no(error: str, code: int = 400):
     return JSONResponse({"ok": False, "error": error}, status_code=code)
 
 
-_PLAYLIST_ROW = "Change playlists in Settings, Playlists."
+_PLAYLIST_ROW = "Change playlists in Settings, Channel sources, IPTV playlists."
 
 
 @router.get("/api/tv/tuners")
@@ -719,7 +719,7 @@ def guide_source_edit(request: Request, source_id: int, name: str | None = Form(
         sets["name"] = name.strip()[:80]
     if enabled is not None:
         if row["kind"] == "plex":
-            return _no("Plex stays on. Turn it off in Settings, Plex.")
+            return _no("Plex stays on. Turn it off in Settings, Channel sources, Plex server.")
         sets["enabled"] = 1 if enabled in ("1", "true", "on") else 0
     if row["kind"] == "xmltv":
         st = _settings_of(row)
@@ -1325,7 +1325,7 @@ def guide_source_preview(request: Request, source_id: int):
     if not row:
         return _no("No such guide source.", 404)
     if row["kind"] == "plex":
-        return _no("Plex is removed from Settings, Plex")
+        return _no("Plex is removed in Settings, Channel sources, Plex server")
     return JSONResponse({"ok": True, **purge.preview(row)})
 
 
@@ -1337,7 +1337,7 @@ def guide_source_remove(request: Request, source_id: int, confirm: str = Form(""
     if not row:
         return _no("No such guide source.", 404)
     if row["kind"] == "plex":
-        return _no("Plex is removed from Settings, Plex")
+        return _no("Plex is removed in Settings, Channel sources, Plex server")
     if confirm != "1":
         return _no("Removing a guide source needs confirm=1.")
     try:

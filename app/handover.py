@@ -60,11 +60,11 @@ def why_unavailable(rec=None) -> str | None:
         folder = (db.get_setting(f"recorder_{k}_folder") or "").strip()
         if not LIB_DIR and folder and not os.path.isabs(folder):
             return (f"The {word} library folder needs its full path, such as "
-                    "/home/you/Movies. Choose it in Settings, Recording, Who records.")
+                    "/home/you/Movies. Choose it in Settings, Recording, Plex.")
         if not (db.get_setting(f"recorder_{k}_folder") or "").strip():
-            return f"No library folder is chosen for {word}. Choose one in Settings, Recording, Who records."
+            return f"No library folder is chosen for {word}. Choose one in Settings, Recording, Plex."
         if not (db.get_setting(f"recorder_{k}_section") or "").strip():
-            return f"No Plex library is chosen for {word}. Choose one in Settings, Recording, Who records."
+            return f"No Plex library is chosen for {word}. Choose one in Settings, Recording, Plex."
     return None
 
 

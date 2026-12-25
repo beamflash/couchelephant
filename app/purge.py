@@ -158,7 +158,7 @@ def purge(row) -> dict:
     then every row goes in one transaction, then files, which can fail
     without undoing anything."""
     if row["kind"] == "plex":
-        raise Refused("Plex is removed from Settings, Plex")
+        raise Refused("Plex is removed in Settings, Channel sources, Plex server")
     sid = row["id"]
     now = int(time.time())
     before = counts(row, now)

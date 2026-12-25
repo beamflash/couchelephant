@@ -1401,7 +1401,7 @@ window.wireSettings = function (root) {
           if (b.kind === 'm3u') {
             h += '<div class="tbox' + (b.enabled ? '' : ' off') + '" data-id="' + b.id + '">' +
               '<div class="tbhead"><b>' + CE.esc(b.name) + '</b> <span class="dim">Playlist</span></div>' +
-              '<div class="dim tbmeta">Change it in Settings, Sources, Playlists.' +
+              '<div class="dim tbmeta">Change it in Settings, Channel sources, IPTV playlists.' +
               (b.enabled ? '' : ' / turned off') + '</div>' +
               b.tuners.map(function (t, i) {
                 return '<div class="tline ' + t.state + '">Stream ' + (i + 1) + ': ' +

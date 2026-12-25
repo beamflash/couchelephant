@@ -67,8 +67,9 @@ Known gaps, small:
 
 ## Android apps: Google TV, tablets, phones, foldables (owner, 2026-12-12)
 
-Future; nothing built until the owner says go (the first Apple App Store
-release it waited for is out). One native Android app with the same experience as the Apple apps,
+Started 2026-12-25 on the owner's go, in the private repository
+`couchelephant-android` (cloned at `clients/android`; its `docs/DESIGN.md` has the
+decisions). One native Android app with the same experience as the Apple apps,
 own player controls on Media3. Plan, test approach and risks:
 `docs/specs/2026-12-12-android-apps-plan.md`.
 

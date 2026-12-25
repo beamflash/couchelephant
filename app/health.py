@@ -199,7 +199,7 @@ def source_short(name: str, source_id: int, ends_at: int | None,
         "title": f"The {name} guide is running out",
         "detail": detail,
         "hint": "The service behind it has probably stopped refreshing. Press "
-                "Refresh now on this source in Settings, then Sources, and "
+                "Refresh now on this source in Settings, Channel sources, and "
                 "check its address or login if it fails.",
     }
 
@@ -247,7 +247,7 @@ _AI_ADSKIP_KINDS = {
         "warn",
         "{label} reached its daily token limit",
         "{label} hit its daily token limit and paused until midnight. Commercials are still found the standard way.",
-        "It resets automatically at midnight, or you can raise or reset today's limit in Settings, then AI services.",
+        "It resets automatically at midnight, or you can raise or reset today's limit in Settings, AI Services.",
     ),
     "error": (
         AI_ADSKIP_ERROR,
@@ -458,7 +458,7 @@ def keys_tip(has_tmdb: bool, has_sportsdb: bool,
         "detail": ("CouchElephant already looks past the end of the Plex guide "
                    "using TVmaze, which needs no key and is always on. Also "
                    "useful here: " + "; ".join(wants) + "."),
-        "hint": "Settings, then Sources. Both are free, and neither is required.",
+        "hint": "Add them in Settings, Channel sources, Program info. Both are free, and neither is required.",
     }]
 
 

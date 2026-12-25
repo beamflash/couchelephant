@@ -213,7 +213,7 @@ def test_plex_cannot_be_removed_this_way(client):
     for r in (client.get(f"/api/guide-sources/{sid}/remove-preview"),
               _del(client, sid)):
         assert r.status_code == 400
-        assert r.json()["error"] == "Plex is removed from Settings, Plex"
+        assert r.json()["error"] == "Plex is removed in Settings, Channel sources, Plex server"
     assert _row(sid)
 
 

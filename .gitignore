@@ -23,6 +23,9 @@ site/brand/
 # The Apple apps live in their own private repository, cloned here for builds.
 clients/apple/
 
+# The Android app, the same way.
+clients/android/
+
 # Rules test dependencies.
 tests/firestore_rules/node_modules/
 firestore-debug.log

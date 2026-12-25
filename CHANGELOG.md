@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.102 - 2026-12-25
+
+### Fixed
+
+- Messages that send you to a place in Settings now use the names Settings
+  has today (for example "Settings, Recording, Plex" and "Settings, Channel
+  sources, Program info"). A test keeps them right.
+- The iPhone, iPad and Apple TV apps use the same Settings names as the web
+  page: Default DVR, Video conversion, Notifications.
+
 ## 1.5.101 - 2026-12-20
 
 ### Fixed

@@ -149,7 +149,7 @@ def test_the_tv_api_will_not_toggle_or_remove_a_playlist_row(client, no_plex):
     for r in (client.post(f"/api/tv/tuners/{bid}", data={"enabled": "0"}),
               client.delete(f"/api/tv/tuners/{bid}")):
         assert r.status_code == 400
-        assert r.json()["error"] == "Change playlists in Settings, Playlists."
+        assert r.json()["error"] == "Change playlists in Settings, Channel sources, IPTV playlists."
     assert "added by address" not in json.dumps(client.get("/api/tv/tuners").json())
     box = client.get("/api/tv/tuners").json()["boxes"][0]
     assert box["kind"] == "m3u" and box["address"] == ""

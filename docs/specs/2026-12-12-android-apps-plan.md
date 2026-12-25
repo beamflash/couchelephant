@@ -1,7 +1,7 @@
 # Android apps: future plan (owner, 2026-12-12)
 
-Status: **future, not started.** Owner asked for the plan only; nothing is built
-until the owner says go, after the first Apple App Store release.
+Status: **started 2026-12-25** on the owner's go. The decisions are in the private
+`couchelephant-android` repository, `docs/DESIGN.md`. Below is the first plan.
 
 ## Goal
 
