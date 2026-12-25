@@ -354,6 +354,9 @@ def build_nav(sidebar: str, pages: list[Page], warnings: list[str] | None = None
     by_key = {p.key: p for p in pages}
 
     def file_of(name):
+        # A link off the wiki, such as the support address, goes in as it is.
+        if name.startswith(("https://", "mailto:")):
+            return name
         page = by_key.get(key(name.split("#")[0]))
         return page.out if page else None
 

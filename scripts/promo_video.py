@@ -146,7 +146,7 @@ def record():
 
         # ---- a sports pass: follow a team ----
         ctx, page = clip(browser, base, "sports", work)
-        page.goto("/recordings")
+        page.goto("/schedules")
         page.wait_for_selector(".agrow", timeout=20000)
         a = Actor(page)
         page.wait_for_timeout(500)
@@ -164,7 +164,7 @@ def record():
 
         # ---- the smart filter builder ----
         ctx, page = clip(browser, base, "filter", work)
-        page.goto("/recordings")
+        page.goto("/schedules")
         page.wait_for_selector(".agrow", timeout=20000)
         a = Actor(page)
         page.wait_for_timeout(400)

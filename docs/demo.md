@@ -37,7 +37,7 @@ What is in it:
 | Six finished recordings | Home, Recent, and the Recordings tab |
 | One 20 minute recording ("The Long Way Home") with three ad breaks, left at 0:55 | Home, Recent: it resumes, and Skip ad shows at 1:10 |
 | One film left part way through ("Bend in the Willow") | Home, Recent |
-| Two one-off bookings and a season pass ("Marrowbrook") | Recordings, Set to record |
+| Two one-off bookings and a season pass ("Marrowbrook") | Schedules tab |
 
 ## How the reviewer signs in
 
@@ -103,8 +103,7 @@ Things to try:
 - Guide: look through the next day, open a program, and record it.
 - Home: "The Long Way Home" is left at 0:55. Play it: it resumes, and a "Skip ad"
   button shows at 1:10.
-- Recordings: Set to record has the scheduled recordings and a season pass
-  ("Marrowbrook").
+- Schedules: the scheduled recordings and a season pass ("Marrowbrook").
 - Search: the magnifier in the Guide (try "lantern" or a channel number).
 - Settings: Report an issue opens the report screen as in the shipping app.
 
@@ -175,7 +174,10 @@ runs only while someone uses the demo, so an idle server earns its credits back.
    `hello` should say `"pairing_required": true`. Then do the reviewer's steps
    yourself from a phone, once, before submitting.
 
-To update: `git pull`, then `docker compose up -d --build` again.
+To update, get the new code (`git pull`, or unpack a `git archive` of the new
+version over the folder), then run `docker compose build` and
+`docker compose up -d` in `deploy/demo`. Never run them in the repository root:
+that folder's `docker-compose.yml` is the normal server, not the demo.
 
 ## Resetting
 

@@ -11,6 +11,7 @@ never show one person's television.
 The alternative was photographing a live install, which is what produced the
 first set. Those went stale within a day, and nobody could remake them.
 """
+import datetime
 import os
 import shutil
 import socket
@@ -116,23 +117,16 @@ def _seed_expectations():
     the month-only one goes in the band under the grid, since a cell IS a day
     and putting a month in one states a broadcast date nobody published.
 
-    Fixed days rather than offsets from today, so the docs image is the same
-    picture every time it is remade. All of them sit past where any guide
+    All of them are more than two weeks from today, past where any guide
     reaches, which is exactly why an expectation exists at all.
     """
-    import datetime
-
     now = datetime.datetime.now(datetime.UTC)
 
-    def day_of_this_month(day, hour):
-        return int(datetime.datetime(now.year, now.month, day, hour, 0,
-                                     tzinfo=datetime.UTC).timestamp())
-
-    def next_month(day, hour):
-        year, month = (now.year + 1, 1) if now.month == 12 else (now.year,
-                                                                 now.month + 1)
-        return int(datetime.datetime(year, month, day, hour, 0,
-                                     tzinfo=datetime.UTC).timestamp())
+    def ahead(days, hour):
+        """`hour` o'clock on the day that many days from now."""
+        d = (now + datetime.timedelta(days=days)).replace(
+            hour=hour, minute=0, second=0, microsecond=0)
+        return int(d.timestamp())
 
     pid = db.one("SELECT id FROM passes WHERE kind = 'team'")["id"]
     # A SEASON, not two rows. Following a team fills this with its whole
@@ -144,21 +138,21 @@ def _seed_expectations():
     # second letter, so nothing here is a real station.
     rows = [
         ("demo-exp-1", "Chiefs at Chargers", "KQAADT",
-         day_of_this_month(8, 19), "day"),
+         ahead(15, 19), "day"),
         ("demo-exp-2", "Chiefs at Broncos", "WQBBDT",
-         day_of_this_month(15, 12), "day"),
+         ahead(22, 12), "day"),
         ("demo-exp-3", "Chiefs at Raiders", "KQCCDT",
-         day_of_this_month(22, 20), "day"),
+         ahead(29, 20), "day"),
         ("demo-exp-4", "Chiefs at Chargers", "WQDDDT",
-         day_of_this_month(29, 12), "day"),
+         ahead(36, 12), "day"),
         ("demo-exp-5", "Chiefs at Broncos", "KQEEDT",
-         next_month(6, 19), "day"),
+         ahead(43, 19), "day"),
         ("demo-exp-6", "Chiefs at Raiders", "WQFFDT",
-         next_month(13, 12), "day"),
+         ahead(50, 12), "day"),
         # The one nobody has dated to a day. It cannot go in a calendar cell
         # without inventing a broadcast date, so it proves the band instead.
         ("demo-exp-7", "Chiefs at Bills", "KQGGDT",
-         day_of_this_month(26, 12), "month"),
+         ahead(22, 12), "month"),
     ]
     with db.tx() as c:
         for sid, title, network, when, precision in rows:
@@ -288,12 +282,17 @@ def main():
         page.click("#ovlx")
 
         # ---- the schedule ----
-        page.goto("/recordings")
+        page.goto("/schedules")
         page.wait_for_selector(".agrow", timeout=20000)
         page.wait_for_timeout(1000)
         shot(page, "schedule-agenda")
         page.click('[data-view="calendar"]')
         page.wait_for_selector("#calgrid .calday", timeout=20000)
+        # The month the sample season is in, which is often the next one.
+        now = datetime.datetime.now(datetime.UTC)
+        if (now + datetime.timedelta(days=22)).month != now.month:
+            page.click("#calnext")
+            page.wait_for_timeout(600)
         # The one shot that needs a taller frame. It has to show three things at
         # once: the legend that names the third color, the grid cell holding a
         # dated expectation, and the band under the grid holding a month-only
@@ -352,6 +351,9 @@ def main():
         # The tab underline sparkles for 700ms after a change of tab. A shot
         # inside that window shows dots over "Guide".
         page.wait_for_timeout(900)
+        page.click('.nav-item[data-sec="sources"]')
+        page.click('#settabs .tab[data-tab="server"]')
+        page.wait_for_timeout(400)
         shot(page, "settings-plex")
         page.click('.nav-item[data-sec="recording"]')
         page.click('#settabs .tab[data-tab="recorder"]')
@@ -365,8 +367,8 @@ def main():
         page.wait_for_timeout(300)
         shot(page, "settings-accounts")
         page.click('.nav-item[data-sec="guide"]')
-        page.click('#settabs .tab[data-tab="art"]')
-        page.wait_for_selector("#chlist .chrow", timeout=20000)
+        page.click('#settabs .tab[data-tab="numbers"]')
+        page.wait_for_selector("#cnlist .chrow", timeout=20000)
         shot(page, "settings-artwork")
         page.click('.nav-item[data-sec="data"]')
         page.wait_for_timeout(400)
@@ -409,9 +411,11 @@ def main():
         pp.wait_for_selector(".gprog", timeout=20000)
         pp.wait_for_timeout(700)
         shot(pp, "mobile-guide")
-        pp.goto("/recordings")
+        pp.goto("/schedules")
         pp.wait_for_selector(".agrow", timeout=20000)
-        shot(pp, "mobile-recordings")
+        # Past the tab underline's sparkle, as in the settings shot.
+        pp.wait_for_timeout(900)
+        shot(pp, "mobile-schedules")
         phone.close()
 
         desk.close()

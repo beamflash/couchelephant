@@ -30,15 +30,7 @@ Owner to decide:
 
 Known gaps, small:
 
-- **Schedules Direct and XMLTV prune differently.** Dropping a station clears
-  hand-set guide links under Schedules Direct, while XMLTV keeps a dead row for
-  a hand-set link.
-- **One bar on live TV (1.5.64), accepted limits:** Apple TV's system bar
-  does not draw a mid-program tuner hole. Scrubbing back past the program start
-  on Apple TV either goes on into the earlier program (the bar re-windows) or
-  stops at the start, depending on timing; the picture keeps playing either
-  way. A scrub that ends outside the window leaves Apple TV paused until the
-  bar hides (about 5 s). Needs a real-device check: captions over our bar in
+- **One bar on live TV.** Needs a real-device check: captions over our bar in
   landscape on iPad and iPhone, the AirPlay picker opening, the Picture in
   Picture restore button. iPad and iPhone show the Picture in Picture button
   only with Background play on.
@@ -58,9 +50,8 @@ Known gaps, small:
   VoiceOver order and escape.
 - **Multiview tile Record on a No guide channel** says there is nothing to
   record; the by-time form is in the channel sheet.
-- **Live scrub:** the segment time cache is first in, first out with a 64-copy
-  cap and no explicit drop of deleted copies; fuzzy-logic commercial detection
-  is not benchmarked on a growing live file.
+- **Live scrub:** fuzzy-logic commercial detection is not benchmarked on a
+  growing live file.
 - **Apple UI tests:** a few tests dismiss a menu with a blind coordinate tap,
   assert only `>=` on a brush-off, or may wait out 170 s if the controls hide.
 - **Apple TV search:** the open-search wait is loose (focus or keyboard).
@@ -76,8 +67,8 @@ Known gaps, small:
 
 ## Android apps: Google TV, tablets, phones, foldables (owner, 2026-12-12)
 
-Future, after the first Apple App Store release; nothing built until the owner
-says go. One native Android app with the same experience as the Apple apps,
+Future; nothing built until the owner says go (the first Apple App Store
+release it waited for is out). One native Android app with the same experience as the Apple apps,
 own player controls on Media3. Plan, test approach and risks:
 `docs/specs/2026-12-12-android-apps-plan.md`.
 
@@ -92,7 +83,7 @@ Beamflash relay over Gemini Flash / Flash-Lite with fair-use throttling past
 ~300 hrs/mo to protect margin.
 
 Planned features (for both BYO AI Services and the optional hosted relay):
-- **AI-assisted ad detection** (building now in the server AI Services layer).
+- **AI-assisted ad detection** (built, Beta, in the server's AI Services).
 - **Tonight's picks (recommendations):** matches the 14-day guide against watch
   history and passes (text-only, fractions of a cent).
 - **Natural-language recording passes:** turns plain requests like "record any
@@ -118,14 +109,10 @@ Planned features (for both BYO AI Services and the optional hosted relay):
   Robin Hood: Men in Tights) it landed 3 to 5 seconds before the end of the
   last ad. The owner may like that small lead-in; undecided. Options: leave
   it, land exactly on the show, or a setting.
-- **Faster Skip ad on live TV.** The button came about 8 minutes after the
-  break ended (it waits for the next 6-minute AI check to see the show). A
-  short 2-minute follow-up check would cut that to about 3. Owner: it
-  "worked really well"; not asked for yet.
 
 ## Future features (owner, 2026-12-16)
 
-Not for 1.5.90. Brainstorm with the owner before building.
+Brainstorm with the owner before building.
 
 - **Ad break cover on live TV.** When playback reaches a detected ad break
   (in the buffer while watching behind live, or as a break is detected while

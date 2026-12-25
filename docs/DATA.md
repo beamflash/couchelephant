@@ -16,9 +16,10 @@ What cannot be rebuilt is what you decided:
 | Favorite channels | the channels you starred, one list for the whole house |
 | Settings | server address, timezone, sync interval, preview mode |
 | Accounts | local users, their preferences, and Cloudflare identities |
+| Multiview layouts | the saved household layouts |
 | Notifications | where notifications go, and which events each one carries |
 
-Three ways to protect it, under **Settings, Backup and restore**. They guard
+Three ways to protect it, under **Settings, Backup**. They guard
 against different accidents, so having more than one is not redundant.
 
 | | Saves you from |
@@ -32,7 +33,7 @@ mistake. That is what scheduled backups are for.
 
 ## Export and import
 
-**Settings, Backup and restore, Export and import.** One file, downloaded in
+**Settings, Backup, Export & import.** One file, downloaded in
 your browser.
 
 It is an ordinary zip, and what is inside is readable JSON on purpose:
@@ -68,7 +69,7 @@ Either way it tells you what is in the file before writing anything.
 
 ## Scheduled backups
 
-**Settings, Backup and restore, Scheduled backups.** A job says what to keep, where to
+**Settings, Backup, Scheduled backups.** A job says what to keep, where to
 put it, how often, and how many to keep.
 
 Each run writes one zip: the export, plus the database files themselves if you
@@ -89,7 +90,7 @@ takes a copy of what is here now, into `before-restore/`.
 
 ## Database copy
 
-**Settings, Backup and restore, Database copy.** Point CouchElephant at another
+**Settings, Backup, Database copy.** Point CouchElephant at another
 database and it keeps that database and this one in step, both ways.
 
 | Backend | Needs |
@@ -132,7 +133,7 @@ costs one more click.
 
 ### Restoring is a pull, never a sync
 
-**Settings, Backup and restore, Database copy, Restore from the copy.**
+**Settings, Backup, Database copy, Restore from the copy.**
 
 An ordinary reconcile would be wrong here. Restoring onto an empty machine, the
 merge reads every missing row as a local delete and erases the very copy you
@@ -185,8 +186,8 @@ same way the guide rebuilds from Plex.
 
 Added so a house can run with no Plex. The guide itself rebuilds from your
 sources. **The sources and playlists themselves are not in an export or a
-two-way database copy**: after a move, add them again under
-Settings, Channel sources (or Plex, Sources). A scheduled backup that includes the
+two-way database copy** (multiview layouts, listed below, are): after a move,
+add them again under Settings, Channel sources. A scheduled backup that includes the
 database files does carry them. Without "Include passwords and keys", it blanks a
 playlist's address and headers, an XMLTV address, and a Schedules Direct
 login in the copy. Channel numbers and keep rules are in the database files
@@ -262,6 +263,9 @@ rebuild automatically on startup or guide sync:
 Nine indexes accelerate keyset pagination, metadata counts, call-sign prefix lookup, and airing window fetches: `idx_channels_shown_order`, `idx_channels_source_order`, `idx_channels_group_order`, `idx_channels_all_group_order`, `idx_channels_fav_order`, `idx_channels_meta_counts`, `idx_channels_callsign_lower`, `idx_airings_ch_window`, and `idx_airings_ends_at`.
 
 ## What is not covered
+
+AI service keys and commercial fingerprints are not in an export or the
+database copy.
 
 Recordings themselves. Those are files in your recordings folder or your Plex
 library, and nothing here reads or writes your media. Back up that folder

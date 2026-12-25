@@ -24,12 +24,12 @@ cp .env.example .env      # then fill in COUCHELEPHANT_HOST
 ```
 
 `.env` is git ignored. Nothing about one person's network belongs in the repo,
-so `deploy.sh` has no default host.
+so `deploy.sh` has no default host. It does nothing while the server is
+recording or playing live TV, unless you set `COUCHELEPHANT_DEPLOY_ANYWAY=1`.
 
 It recreates rather than restarts on purpose. `docker restart` keeps a
 container pinned to the image it was created with, so a rebuilt image is
-silently ignored and you spend twenty minutes debugging code that is not
-running.
+silently ignored.
 
 ## Conventions
 
@@ -77,7 +77,7 @@ body does. A careless replace over the whole file puts your script in the
 `asset_v` is the version plus the newest modification time under `app/`. Drop
 the query and a deploy stops reaching the browser: the server has the new file,
 the browser keeps yesterday's, and a fix you have shipped and tested looks like
-it was never made. That is a real afternoon, spent.
+it was never made.
 
 `test_conventions.py` fails if a script or the stylesheet is asked for without one.
 
@@ -170,9 +170,8 @@ and gives every browser context `timezone_id="UTC"`.
 
 That is a real limitation of the page, not only of the test. It shows up when
 the machine running the browser is in a different zone from the one configured
-in Settings, and the guide happens to straddle midnight in one of them. Worth
-fixing properly one day; noted here so the next person does not spend an
-evening on it, as this one did.
+in Settings, and the guide happens to straddle midnight in one of them. This is
+not fixed.
 
 ### What is covered
 

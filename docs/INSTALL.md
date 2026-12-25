@@ -4,8 +4,7 @@
 
 - A tuner: an HDHomeRun box, an emulator such as Threadfin or Dispatcharr, or
   an M3U playlist from your own IPTV provider. Any number of each.
-- A guide: an XMLTV file or link. Schedules Direct support is built and stays
-  switched off until Schedules Direct approves CouchElephant.
+- A guide: an XMLTV file or link, or your own Schedules Direct account.
 - Either the installer for your system from [couchelephant.app](https://couchelephant.app), or Docker.
 
 **Plex is not required.** If you already run Plex's DVR, you can use Plex as
@@ -55,8 +54,8 @@ There is a `docker-compose.yml` in the repository that does the same thing.
 container cannot announce itself on your home network, so the apps will not
 list it; it says so once in its log. Add `-e COUCHELEPHANT_ADDRESS=192.168.1.20`
 (this machine's address), or type it in **Address the apps use** under
-**Settings, Devices and remote access, Devices**, so the Welcome page and the QR code show the right
-address, and type that address in the app. See
+**Settings, Devices and remote access, Devices**, so the Welcome page and the
+QR code show the right address. Type that address in the app. See
 [Can't find the server?](https://couchelephant.app/wiki/cant-find-the-server/).
 
 ### On Unraid
@@ -64,7 +63,8 @@ address, and type that address in the app. See
 Search for **CouchElephant** in **Apps**. The template sets the port to 8710
 and the appdata path to `/mnt/user/appdata/couchelephant`, which is all it
 needs. For the apps to list it by name, set **Network Type** to **Host**;
-on the default bridge, type its address in the app. Everything else is configured in the app itself.
+on the default bridge, type its address in the app. You configure everything
+else in the app.
 
 If CouchElephant DVR moves recordings into a Plex library, add two variables, **PUID** and **PGID**, and set
 them to the user and group Plex runs as (on Unraid usually `99` and `100`).
@@ -102,11 +102,12 @@ up.
 | `COUCHELEPHANT_DB` | `/data/couchelephant.db` | The main database |
 | `COUCHELEPHANT_AUTH_DB` | next to the main one | Accounts and sessions |
 | `COUCHELEPHANT_LOGOS` | `/data/logos` | Cached channel artwork |
-| `COUCHELEPHANT_RECORDINGS` | `/recordings` | Where CouchElephant DVR keeps its files. It is off unless this folder exists. **Settings, Recording, Storage** can pick another folder later, and the choice there wins |
-| `COUCHELEPHANT_LIBRARY` | `/library` | Plex houses only: the Plex library folder a finished recording is moved into. With no Plex, finished recordings go to `library/` inside the recordings folder |
+| `COUCHELEPHANT_RECORDINGS` | `/recordings` in Docker; `recordings` in the data folder for the installers | Where CouchElephant DVR keeps its files. It is off unless this folder exists. **Settings, Recording, Storage** can pick another folder later, and the choice there wins |
+| `COUCHELEPHANT_LIBRARY` | `/library` in Docker | Plex houses only: the Plex library folder a finished recording is moved into. With no Plex, finished recordings go to `library/` inside the recordings folder |
 | `COUCHELEPHANT_ADDRESS` | none | The address of this machine on your home network, such as `192.168.1.20`. The QR code under Settings carries it. Set it when the container is on Docker's bridge network, where it cannot see that address itself. **Address the apps use** in **Settings, Devices and remote access, Devices** does the same and wins over this. With **Allow access from outside your home network** on, the QR code is an `https://` address |
-| `PUID`, `PGID` | none | Docker only. Run CouchElephant as this user and group, so it can write the folders Plex makes in your library. Set them to the user Plex runs as (on Unraid, usually `99` and `100`). Without them the container runs as root, as before. `PGID` defaults to `PUID`. The user keeps the group of every `/dev/dri` device, so hardware encoding still works CouchElephant takes over only `/data` and `/recordings`, never the library |
-| `COUCHELEPHANT_FFMPEG`, `COUCHELEPHANT_FFPROBE`, `COUCHELEPHANT_COMSKIP` | the bundled copy, else `PATH` | Use this program instead |
+| `PUID`, `PGID` | none | Docker only. Run CouchElephant as this user and group, so it can write the folders Plex makes in your library. Set them to the user Plex runs as (on Unraid, usually `99` and `100`). Without them the container runs as root, as before. `PGID` defaults to `PUID`. The user keeps the group of every `/dev/dri` device, so hardware encoding still works. CouchElephant takes over only `/data` and `/recordings`, never the library |
+| `COUCHELEPHANT_FFMPEG`, `COUCHELEPHANT_FFPROBE`, `COUCHELEPHANT_COMSKIP`, `COUCHELEPHANT_FPCALC` | the bundled copy, else `PATH` | Use this program instead |
+| `COUCHELEPHANT_RECON_URL` | `https://recon.couchelephant.app` | The hub for [commercial fingerprints](../deploy/recon-worker/README.md) |
 | `TZ` | `UTC` | The container's clock |
 
 Everything else is a setting in the app, not an environment variable, because
@@ -165,8 +166,9 @@ The container must be able to write to both folders.
 Then open **Settings, Recording, Recording**. It says whether the recorder
 can run and why not. In a Plex house, **Settings, Recording, Plex** asks two things for the
 move into Plex: which folder inside `/library` takes shows and which takes
-films, and which Plex library each belongs to. In a Plex house the tuner
-address is read from Plex. Type one only if that fails.
+films, and which Plex library each belongs to. CouchElephant finds the tuners
+Plex uses by itself. If one is missing, add it by address under **Settings,
+Channel sources, Tuners**.
 
 A station sends MPEG-2 video, which a television app and most browsers cannot
 play. So each recording has two files: the broadcast, untouched, which is what
@@ -178,7 +180,10 @@ for two days after Plex has the recording and is made again on demand.
 
 The Apple TV app and the iPhone and iPad app play what CouchElephant
 records, tune live channels, show the guide, and record from it. They are
-not in this repository; they come from Apple's TestFlight for now.
+free to download from the
+[App Store](https://apps.apple.com/app/id6835290009) (all countries except
+China mainland; the EU is waiting on Apple's trader review). They have a
+30-day free trial, then a one-time unlock.
 The first run lists every CouchElephant on your home network by name; pick
 yours. If none shows after a few seconds, or the app was not allowed to look
 for devices on your network, type the address instead. You can also scan the

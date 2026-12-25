@@ -19,17 +19,16 @@ server.
 
 - **Free and complete.** The server is MIT licensed. Every feature works from
   its own web pages. Nothing on the server is locked or paid.
-- **Bring your own guide.** An XMLTV file or link, or your Plex DVR's guide.
-  Schedules Direct support (with your own Schedules Direct account) is built
-  and stays switched off until Schedules Direct approves CouchElephant.
+- **Bring your own guide.** Your own Schedules Direct account, an XMLTV file or
+  link, or your Plex DVR's guide.
 - **Bring your own tuners.** HDHomeRun boxes and emulators, and M3U playlists,
   as many of each as you like. CouchElephant ships no channel lists and no
   stream links.
-- **Optional apps.** Apple TV, iPhone and iPad apps are separate, optional
-  viewers of the server you run. The server never needs them. On Apple TV
-  and iPad, multiview plays up to 9 live channels at once (up to 4 on older
-  Apple TVs and iPads), each on its own tuner, with the sound on the one in
-  focus.
+- **Optional apps.** The iPhone, iPad and Apple TV apps are on the
+  [App Store](https://apps.apple.com/app/id6835290009). They are free for 30
+  days, then one purchase unlocks them for good. The server never needs them.
+  On Apple TV and iPad, multiview plays up to 9 live channels at once (up to 4
+  on older models), with the sound on the one in focus.
 
 Latest version and downloads: [releases](https://github.com/beamflash/couchelephant/releases/latest).
 Setup guides and help: the [CouchElephant wiki](https://couchelephant.app/wiki/).
@@ -39,69 +38,52 @@ Community and support: [CouchElephant Discord](https://discord.gg/BYN5ymSXc7).
 
 ## What it does
 
-- **Always take the live broadcast**, for every game a team plays, without you
-  looking at the guide. Follow any of about 1,300 pro and college teams.
-- **Record by conditions rather than by name.** A smart filter is a nested
-  tree: "comedy or sci-fi, not rated TV-MA, first shown after 2015, in HD".
-- **Limit a rule to several networks or channels**, such as "only ABC, CBS and
+- **Records the live broadcast** of every game your teams play. Follow any of
+  about 1,300 pro and college teams.
+- **Records by conditions, not only by name.** A smart filter can say "comedy or
+  sci-fi, not rated TV-MA, first shown after 2015, in HD".
+- **Limits a rule to some networks or channels**, such as "only ABC, CBS and
   FOX".
-- **Follow something the guide has not heard of yet.** Guides reach about two
-  weeks ahead, because no broadcaster has decided further out. So a series
-  announced for next spring, or the rest of your team's season, has no row to
-  match. CouchElephant holds the intention instead. It shows what it is
-  waiting for, and the moment the guide carries a real airing it becomes an
-  ordinary recording. Nothing outside the guide ever books anything, because
-  only the guide knows the channel.
-- **Record from several tuners at once**: antenna boxes and playlist channels
-  side by side in one guide. A game on two channels is booked once.
-- **Watch live and play recordings** in the browser, from the start, while
-  they still record. Skip ads in a finished recording.
-- **Local and opt-in anonymous commercial fingerprints.** Learns non-invertible audio
-  fingerprints from verified commercial breaks on your standalone or
-  Plex-optional server to sharpen standard ad skipping, save AI tokens, and
-  optionally share zero-PII signatures (off by default).
-- **Optional AI-assisted commercial detection (Beta).** Off by default behind
-  the advanced toggle in Settings. Connect an API service (Anthropic, OpenAI,
-  Google Gemini, or OpenAI-compatible / Ollama) or a local CLI tool to snap ad
-  break edges on finished or live recordings, with automatic fallback to
-  standard detection.
-- **Play Plex DVR recordings too (optional).** If you connect Plex and let
-  Plex make the recordings, CouchElephant lists and plays them in its web pages
-  and apps (even while Plex is still recording, from a temporary read-only
-  copy), matches edits by sound when Plex finishes, and syncs watch positions
-  both ways without ever writing to Plex's folders.
-- **Keep or tidy recordings** with keep rules per pass: all, the newest N, or
-  some days after you watch them.
-- **Keep your decisions somewhere else.** Export them to a file, back them up
-  on a schedule, or keep a live two-way copy in PostgreSQL, MySQL or another
-  SQLite file.
-- **Say it somewhere you will actually see it.** Notifications go out to Discord,
-  Telegram, Notifiarr or a relay on your own network, and you choose which
-  events reach which channel.
+- **Waits for shows and games the guide does not list yet.** Guides reach about
+  two weeks ahead. CouchElephant shows what it is waiting for, and books it when
+  the guide lists a real airing.
+- **Records from several tuners at once.** Antenna and playlist channels share
+  one guide. A game on two channels is booked once.
+- **Plays live TV and recordings in the browser**, from the start, even while
+  they still record.
+- **Skips ads.** Press **Skip ad**, or turn on automatic skipping. CouchElephant
+  finds the breaks itself and learns the sound of commercials it has seen
+  before.
+- **Can use an AI service to find ad breaks more exactly (Beta).** Off at first.
+  It works with Anthropic, OpenAI, Google Gemini, OpenRouter, any
+  OpenAI-compatible service such as Ollama, or a command line tool on the
+  server.
+- **Plays Plex DVR recordings too**, if you connect Plex, even while Plex is
+  still recording. Watch positions sync both ways.
+- **Keeps or deletes recordings by your rules**: all, the newest few, or some
+  days after you watch them.
+- **Backs up your rules and settings** to a file, on a schedule, or as a live
+  copy in PostgreSQL, MySQL or SQLite.
+- **Sends alerts** to Discord, Telegram, Notifiarr or your own webhook.
 
 ## If you use Plex's DVR
 
 Connecting Plex is optional. If you do, CouchElephant also fixes a Plex bug.
 
-Plex's guide already flags the live airing as a premiere. Plex ignores that
-flag and breaks the tie on the lowest channel number. This is a
+Plex's guide marks the live airing as a premiere. Plex ignores that mark and
+picks the lowest channel number, so it can record a repeat instead. This is a
 [known bug](https://forums.plex.tv/t/dvr-scheduling-wrong-airing-of-mlb-baseball-games/910902),
-reported in March 2025 and still open.
+reported in March 2025.
 
-CouchElephant reads the flag, chooses the airing, and creates a one-shot
-recording pinned with `lineupChannel` and `startTimeslot`, so Plex has nothing
-left to choose. Every decision it makes, including the ones it declines, is
-written down and shown to you. A Plex rule takes one channel or none, and no
-conditions, so CouchElephant keeps those rules itself and books each airing
-as it comes.
+CouchElephant reads the mark, chooses the airing, and books that one airing in
+Plex by channel and time, so Plex has nothing left to choose. It shows you every
+choice it made and why. Plex rules cannot hold conditions, so CouchElephant
+keeps those rules itself and books each airing as it comes.
 
-It also tells you when Plex stops keeping its own guide up to date. When that
-happens nothing breaks: passes keep running, and the guide gets a day shorter
-every day until what you wanted is past the end of it. CouchElephant checks
-every sync and badges the sync button instead.
+It also tells you when Plex stops updating its guide.
 
-A Plex house can also add an XMLTV guide or a playlist. Plex channels stay
-with Plex.
+You can add an XMLTV guide or a playlist next to Plex. Plex channels stay with
+Plex.
 
 ## What it looks like
 
@@ -115,9 +97,8 @@ being made.
 
 ### The guide
 
-A real two-axis guide. Channels down, time across, both loading more as you
-reach the edge. Teal means CouchElephant scheduled it. In a Plex house,
-blue-gray means Plex did.
+Channels down, time across. Both load more as you reach the edge. Bright teal
+means the program will record. Faded teal means it is a live broadcast.
 
 | Dark | Light |
 | --- | --- |
@@ -125,10 +106,9 @@ blue-gray means Plex did.
 
 ### Choosing what to record
 
-Press record and you get CouchElephant's options. In a Plex house you also get
-Plex's own options, read from Plex rather than copied here. Each row is marked
-with whose feature it is, and a bar across the top says which of the two will
-end up owning the recording.
+Press **Record** to see the options. In a Plex house you also get Plex's own
+options. Each option is marked with whose it is, and the bar at the top says
+whether CouchElephant or Plex will make the recording.
 
 ![Record options](docs/images/record-options.png)
 
@@ -139,12 +119,9 @@ being recorded if it already is.
 
 ### The schedule
 
-What will actually record. In a Plex house that includes Plex's own grab
-list. Two views over the same data, and every entry says who booked it and
-why.
-
-It reads outward from now. What is still to come comes first, soonest at the
-top. What already aired follows, most recent first.
+The **Schedules** page lists what will record, soonest first, and says who
+booked each one and why. In a Plex house it includes Plex's own bookings. See it
+as a list or a calendar. Finished recordings are on the **Recordings** page.
 
 | Agenda | Calendar |
 | --- | --- |
@@ -160,27 +137,17 @@ are listed here too, in the other color.
 
 ### Waiting for the guide
 
-A pass can follow something the guide has not reached. Those show as plans
-rather than bookings, with the date at exactly the precision the source gave
-it: a kickoff if the league published one, only a month if that is all anyone
-has announced. None of them are booked. Each becomes a real recording the
-moment the guide carries an airing for it, and if the guide runs past
-the date with no match, you are told which one.
+A pass can follow something the guide does not list yet. It shows as a plan, not
+a recording. The date is only as exact as the source gives it: a day, or only a
+month. A plan becomes a recording when the guide lists the airing. If the date
+passes with no match, CouchElephant tells you.
 
-Follow a team and this fills with its whole published season, seventeen games
-for an NFL side, months before any broadcaster is named. No key is needed. The
-card opens showing the next three and expands on request, and the calendar
-draws all of them: a dated fixture in its own day, and anything known only to a
-month in a band under the grid, because a calendar cell is a day and a month is
-not.
+Follow a team and its whole published season shows as plans. No key is needed.
 
-A game the guide carries without naming it is booked anyway. Broadcasters
-often list a regional game as a bare "NFL Football" until the week of the
-game. When the league's schedule puts your team's kickoff in exactly that
-slot, CouchElephant books the slot as a stand-in. The schedule shows the
-matchup, the guide's generic name under it, and an info icon that explains the
-difference. When the guide names the game, the recording moves onto the named
-listing, so the recording gets the real title too.
+Stations often list a regional game only as "NFL Football" until the week of the
+game. When the league's schedule puts your team in that slot, CouchElephant books
+it as a stand-in and marks it with an info icon. When the guide names the game,
+the recording takes the real title.
 
 ### Adding a schedule
 
@@ -191,9 +158,9 @@ a program with no source limit becomes an ordinary Plex rule.
 
 ### Smart filters
 
-A nested tree: every group matches all, any or none of what it holds, and
-groups nest as deep as you like. It counts what it would record, and shows the
-first matches, before you create it.
+Each group matches all, any or none of what it holds, and groups can sit inside
+groups. Before you create the filter, it shows how many programs match and lists
+the first few.
 
 ![Smart filter](docs/images/smart-filter.png)
 
@@ -202,34 +169,22 @@ are there too, with Plex's own explanation of each one a hover away.
 
 ### When the guide is the problem
 
-A pass can only record what the guide carries, so CouchElephant checks that
-the guide keeps moving. In a Plex house it checks that Plex is doing its own
-job. Every sync it asks Plex how often it intends to
-refresh the guide, when it last did, and how far ahead the guide now reaches.
-A problem badges the sync button, because a guide that has stopped moving is a
-sync problem. A notice says what is wrong and what to do, clears itself when
-the condition clears, and cannot be dismissed.
+A pass can only record what the guide lists, so every sync checks how far ahead
+the guide reaches. In a Plex house it also checks that Plex still updates its
+guide. A problem puts a badge on the sync button and shows a notice that says
+what is wrong and what to do. The notice goes away when the problem is fixed.
 
 ### Telling you about it
 
-A notice on a page nobody has open is a notice nobody reads. So the same checks
-send.
+Add as many notifications as you like. Each has its own name and its own list of
+events, so problems can go to one channel and recordings to another.
 
-Add as many notifications as you like. Each one is named, and each carries its
-own list of events, so faults can go to one channel and recordings to another.
-
-- **Discord needs no bot.** A webhook URL from your own channel settings is the
-  whole integration.
-- **Telegram needs a token but no running bot.** One outgoing message at a time.
-  It finds your chat id for you rather than making you hunt for a number.
-- **Notifiarr**, if you already run it. One bot in one channel, and everything
-  you own arrives through it instead of through a webhook set up per
-  application.
-- **A JSON webhook**, for your own script, relay, Home Assistant or n8n. It
-  names no channel: it is handed the severity and decides for itself, so a
-  fault lands in the channel you watch while a recording that started lands in
-  the one you read later. It gets one POST per message, with an optional bearer
-  token:
+- **Discord** needs only a webhook URL from your channel's settings. A bot also
+  works.
+- **Telegram** needs a bot token. CouchElephant finds your chat ID for you.
+- **Notifiarr** works if you already use it.
+- **A JSON webhook** works with your own script, Home Assistant or n8n. It gets
+  one POST per message, with an optional bearer token:
 
   ```json
   {"source": "couchelephant", "severity": "bad", "title": "Plex has not refreshed its guide", "body": "Plex last refreshed 5 days ago.", "event": "epg_stale", "sent_at": "2026-11-20T15:04:05Z"}
@@ -238,33 +193,30 @@ own list of events, so faults can go to one channel and recordings to another.
   Severity is `ok`, `warn` or `bad`. Any 2xx answer counts as delivered,
   unless the reply is JSON with `"ok": false`.
 
-A fault reports its whole life: once when it opens, a reminder on the interval
-you pick while it stays open, and once when it clears. A one-off event, like a
-pass booking something, is said exactly once. A notification added today is not sent
-a backlog of what is already open.
+A problem sends one alert when it starts, a reminder as often as you choose, and
+one alert when it is fixed. An event, such as a finished recording, sends one
+alert.
 
 ![Notifications](docs/images/settings-notifications.png)
 
 ### Settings
 
-Sections down the left, sub-tabs inside each, and a search that reads all of
+Sections are on the left, with tabs inside each. The search box searches all of
 them.
 
-A **Channel sources** section holds your guide data and IPTV playlists. Its
-**Program info** tab looks past the end of the guide.
-TVmaze covers announced series and needs no key and no account, so that works
-out of the box. Two optional free keys widen it: TheSportsDB for a team's
-published season, and TMDB for films. Neither is required, and you are only
-told about one if it would add something to what you already follow.
+**Channel sources** holds your tuners, guide data and IPTV playlists. Its
+**Program info** tab finds air dates past the end of the guide. TVmaze covers
+series and TheSportsDB covers team seasons, both without a key. A free TMDB key
+adds movies.
 
-| Plex | Remote access | Channels |
+| Plex server | Devices | Channels |
 | --- | --- | --- |
-| ![Settings, Plex](docs/images/settings-plex.png) | ![Settings, accounts](docs/images/settings-accounts.png) | ![Settings, artwork](docs/images/settings-artwork.png) |
+| ![Settings, Plex](docs/images/settings-plex.png) | ![Settings, devices](docs/images/settings-accounts.png) | ![Settings, channels](docs/images/settings-artwork.png) |
 
-### Getting your decisions out, and back
+### Backups
 
-Export them to a file, back them up on a schedule, or keep a live two-way copy
-in another database.
+Export your rules and settings to a file, back them up on a schedule, or keep a
+live two-way copy in another database.
 
 | Export and import | Database copy |
 | --- | --- |
@@ -272,51 +224,52 @@ in another database.
 
 ### First run
 
-It asks whether you use Plex. With no Plex, it finds your tuners, takes a
-playlist if you have one, and asks for a guide. With Plex, it signs in to
-Plex. Either way it tests each step before saving and tells you what you can
-leave for later.
+The setup page asks whether you use Plex. With no Plex, it finds your tuners,
+takes a playlist if you have one, and asks for a guide. With Plex, you sign in to
+Plex. It tests each step and tells you what can wait.
 
 ![First run](docs/images/first-run.png)
 
-### CouchElephant DVR settings
+### Recording settings
 
-Settings, Recording, Recording says whether the recorder can run and, in a
-Plex house, which DVR is the default for new recordings (**Default DVR**).
+**Settings, Recording, Recording** sets the padding, what happens when a game runs
+long, and, in a Plex house, which DVR makes new recordings (**Default DVR**).
 
-![CouchElephant DVR settings](docs/images/settings-recorder.png)
+![Recording settings](docs/images/settings-recorder.png)
 
 ### On a phone
 
-| Guide | Recordings |
+| Guide | Schedules |
 | --- | --- |
-| ![Mobile guide](docs/images/mobile-guide.png) | ![Mobile recordings](docs/images/mobile-recordings.png) |
+| ![Mobile guide](docs/images/mobile-guide.png) | ![Mobile schedules](docs/images/mobile-schedules.png) |
 
 ## Getting started
 
-You need a tuner (an HDHomeRun, an emulator such as Threadfin or
-Dispatcharr, or an M3U playlist) and a guide (an XMLTV file or link). Or, if
-you already run Plex's DVR, just Plex. The easiest way in is the download
-page at [couchelephant.app](https://couchelephant.app): one installer for
-Windows, macOS and Linux. On Linux, one line does it:
+You need a tuner (an HDHomeRun, an emulator such as Threadfin or Dispatcharr,
+or an M3U playlist) and a guide (a Schedules Direct account, or an XMLTV file or
+link). If you already run Plex's DVR, Plex is enough.
+
+The easiest way to install is the download page at
+[couchelephant.app](https://couchelephant.app), with installers for Windows,
+macOS and Linux. On Linux, one line does it:
 
 ```bash
 curl -fsSL https://couchelephant.app/install.sh | sudo sh
 ```
 
-The second way is Docker.
+Or use Docker. The recordings folder turns the recorder on:
 
 ```bash
 docker run -d --name couchelephant --restart unless-stopped \
   --network host \
   -v /opt/couchelephant/data:/data \
+  -v /opt/couchelephant/recordings:/recordings \
   -e TZ=UTC \
   ghcr.io/beamflash/couchelephant:latest
 ```
 
-The same image is on Docker Hub as `datbird/couchelephant`, if you would
-rather pull from there. There is a `docker-compose.yml` in the repository if
-you would rather use that.
+The same image is on Docker Hub as `datbird/couchelephant`. The repository also
+has a `docker-compose.yml`.
 
 **On Unraid**, search for CouchElephant in **Apps**. The template fills in the
 port and the appdata path for you.
@@ -327,7 +280,8 @@ and run `docker build -t couchelephant .`
 Open `http://your-host:8710`. The Welcome page asks whether you use Plex.
 
 - **No Plex:** CouchElephant finds HDHomeRun boxes on your network, or takes
-  one by address. Add a playlist if you have one, then an XMLTV guide.
+  one by address. Add a playlist if you have one, then a Schedules Direct or XMLTV
+  guide.
 - **Plex:** sign in with Plex, or put in your server address and token. The
   address has to work from inside the container, so `127.0.0.1` only works if
   Plex runs in it too.
@@ -336,17 +290,16 @@ Host networking lets the apps and the server find each other, and lets the
 server find your tuners. If you must use Docker's bridge network, use
 `-p 8710:8710` instead, set this machine's address in **Settings, Devices and
 remote access, Devices** (or `COUCHELEPHANT_ADDRESS`), and type that address in
-the app. With no Plex, mount a folder for recordings
-too (see [docs/INSTALL.md](docs/INSTALL.md)).
+the app.
 
 **In a Plex house, preview mode is on for a new install.** Rules work out
 which airing they would choose and show it, but nothing is written to your
 Plex DVR. Turn it off under **Settings, Recording, Plex** once the choices look
-right. With no Plex there is nothing to preview against, so it is off.
+right. With no Plex, there is no preview mode.
 
 **Nobody is asked to sign in** on a new install, which suits a box on your own
 network. Turn on local accounts or Cloudflare Access under **Settings,
-Devices and remote access, Remote access** before this is reachable from anywhere else.
+Devices and remote access, Remote access** before you open the server to the internet.
 
 Full instructions are in [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -356,24 +309,19 @@ Full instructions are in [docs/INSTALL.md](docs/INSTALL.md).
 ./scripts/test.sh
 ```
 
-More than 2,600 checks: the airing choice, the pin, the smart filter compiler, the
-three-way merge behind the database copy, the Plex client and the three notification
-services against fake servers that reproduce the real ones' quirks, every
-endpoint, and a browser suite that drives the guide, the record panel, the
-recordings page, the smart filter builder, backup and restore, settings, the
-phone layout and first run. It refuses to start unless every path it would
-write to is scratch, and no test may reach Plex, Discord, Telegram or
-Notifiarr. See [docs/DEVELOPING.md](docs/DEVELOPING.md).
+More than 3,500 tests cover the server, its web pages, and the services it talks
+to. The services are fakes, so no test reaches a real Plex, Discord, Telegram or
+Notifiarr. Every file a test writes goes to a scratch folder. See
+[docs/DEVELOPING.md](docs/DEVELOPING.md).
 
-Every picture above is made by `scripts/test.sh --shots`, from an invented
-guide in `tests/demo_guide.py`. None of them shows anybody's real television,
-and they can be remade whenever the interface changes.
+`scripts/test.sh --shots` makes every picture above from an invented guide, so
+none of them shows anybody's real television.
 
 ## Documentation
 
 | | |
 | --- | --- |
-| [**Help and guides (the wiki)**](https://couchelephant.app/wiki/) | Setup, recording your teams, the apps, and fixes, in plain words |
+| [**Help and guides (the wiki)**](https://couchelephant.app/wiki/) | Setup, recording your teams, the apps, and fixes |
 | [Install and configure](docs/INSTALL.md) | Docker, volumes, environment, tuners, guides, and Plex if you use it |
 | [How recording works](docs/RECORDING.md) | Choosing the airing, passes, source limits, who owns a rule |
 | [Architecture](docs/ARCHITECTURE.md) | Modules, the database, the sync loop |
@@ -382,7 +330,7 @@ and they can be remade whenever the interface changes.
 | [Your data](docs/DATA.md) | Export and import, scheduled backups, and a two-way database copy |
 | [Developing](docs/DEVELOPING.md) | Running it locally, the test suite, the deploy script |
 | [Releasing](docs/RELEASING.md) | Tagging a version, the published image, Unraid Community Applications |
-| [Plex API notes](docs/PLEX-NOTES.md) | For Plex houses: what Plex really returns, and the traps in it |
+| [Plex API notes](docs/PLEX-NOTES.md) | For Plex houses: how Plex's DVR API really behaves |
 
 ## License
 

@@ -2,7 +2,7 @@
 
 A free, open source DVR server. Plex is optional.
 
-One container, one process, one SQLite file. Python 3.12, FastAPI, Jinja2 and
+One container, one process, SQLite. Python 3.12, FastAPI, Jinja2 and
 httpx. No build step, no client framework, no message queue.
 
 The pages are server rendered and the interactive parts are plain JavaScript in
@@ -14,6 +14,7 @@ readable by whoever inherits it.
 | File | What it owns |
 | --- | --- |
 | `app/db.py` | The schema, migrations, settings, and the two query helpers |
+| `app/paths.py` | Where data, recordings and the bundled programs are, per system |
 | `app/plex.py` | The Plex client. Every request to Plex goes through here |
 | `app/sync.py` | Pulling the guide and Plex's recordings into SQLite, and caching logos |
 | `app/passes.py` | **Choosing which airing to record.** The heart of the app |
@@ -35,7 +36,10 @@ readable by whoever inherits it.
 | `app/library.py` | CouchElephant's own library folder, for a house with no Plex |
 | `app/overtime.py` | Sports overtime: keep recording a game that runs long |
 | `app/adskip.py` | Finding the ad breaks in a recording (comskip), so a player can offer to skip them |
+| `app/advision.py`, `app/aiservices.py`, `app/aimodels.py` | The optional AI ad check: its queue, the AI services (HTTP APIs and command-line tools), and model choice |
+| `app/adrecon.py` | Commercial fingerprints: learning from skips, and optional anonymous sharing |
 | `app/recart.py` | The picture a recording keeps, so it stays after the show has aired |
+| `app/thumbs.py` | The preview pictures over a player's scrub bar |
 | `app/ondemand.py`, `app/tsstart.py` | The viewing copy: segments made when a player asks, and where a stream can start |
 | `app/expectations.py`, `app/sources/` | Looking past the end of the guide, see below |
 | `app/exposure.py`, `app/tls.py`, `app/acme_tls.py`, `app/oneport.py`, `app/ratelimit.py` | Allow access from outside your home network: who is at home, the server's certificate, a Let's Encrypt certificate, one port for HTTP and HTTPS, sign-in limits |
@@ -67,6 +71,7 @@ readable by whoever inherits it.
 | `app/routes/tv_settings.py` | The settings the apps read and change |
 | `app/routes/art.py` | Pictures for recordings and programs |
 | `app/routes/notices.py`, `report.py`, `update.py` | Notices, issue reports, and update checks |
+| `app/routes/ai.py`, `aiterm.py`, `adrecon.py` | AI services and ad-check settings, the admin terminal, and fingerprint settings |
 | `app/routes/tv.py` | What a television client reads, pairing one, live viewing, the video itself, and the Home page |
 
 `dbstore.py`, `portable.py`, `backups.py` and `backingstore.py` are explained
@@ -112,7 +117,8 @@ followers together, and `_ended_why` keeps the reason for ten minutes so a
 player's keepalive can say it. `start_live` refuses at once (`NoTunerForLive`)
 when the boxes, read fresh, have no free tuner left after our own captures
 still connecting. The apps' multiview (`clients/apple`, `Shared/Multiview*.swift`)
-is built from these generic pieces; the server has no multiview route.
+is built from these generic pieces. The server has no multiview stream route;
+it only stores saved layouts (`/api/tv/multiview/layouts`).
 
 `folders.py` warns before that copy can fail. Plex makes a show's folder as
 its own user, and CouchElephant, another user (or root squashed over NFS),
@@ -137,7 +143,7 @@ relies on: grow a playlist while stdin is open, close it when stdin closes.
 
 ### Plex recordings (`app/plexrec/`)
 
-When Plex is connected and **Who makes a new recording** is **Plex** (Mode 1,
+When Plex is connected and **Default DVR** is **Plex DVR** (Mode 1,
 `plexrec.mode() == 1`), `app/plexrec/` lets CouchElephant list and play Plex
 DVR recordings alongside its own, without ever writing to Plex's folders. In
 Mode 2 (CouchElephant records), it stays off and raises only `plex_dvr_rules`
@@ -215,6 +221,9 @@ take the other with it.
 | `playlists`, `playlist_channels` | M3U playlists and their entries |
 | `sd_days`, `sd_programs`, `sd_images` | What was read from Schedules Direct |
 | `expectations` | What a pass is still waiting for, see below |
+| `multiview_layouts` | Saved household multiview layouts |
+| `ai_providers`, `ai_usage_daily` | Configured AI services and their daily token use |
+| `ad_recon_signatures`, `ad_recon_feedback`, `ad_recon_outbox` | Commercial fingerprints, what skips and rewinds said about breaks, and what waits to be shared |
 | `report_queue`, `report_sent` | Issue reports waiting to send, and how many went today |
 | `plex_subscriptions` | Mirror of Plex's own rules |
 | `plex_grabs` | Mirror of Plex's own scheduled recordings |
@@ -247,7 +256,7 @@ install. The list is the mechanism, not a convenience.
 ## The sync loop
 
 A background task started at boot. Each guide source (Plex, an XMLTV file or
-link) is a row in `guide_sources` with its own interval, and `guides.run_due`
+link, or Schedules Direct) is a row in `guide_sources` with its own interval, and `guides.run_due`
 runs the ones that are due, one at a time, and refreshes playlists that are
 due. An XMLTV source reads its file, writes guide channels, programs and
 airings, and the linker then ties each tuner channel to a guide channel. With
@@ -644,8 +653,8 @@ would mean auditing all of those queries, forever, for a flag they could forget.
 
 ## Issue reports
 
-A person can send the owner a report from the web app (and, later, from the
-Apple apps). Only the owner can read it.
+A person can send the owner a report from the web app or the Apple apps. Only
+the owner can read it.
 
 - **Sealed.** `app/reportbuild.py` builds the report as JSON, gzips it and
   seals it (`app/sealing.py`, a libsodium sealed box: X25519 and

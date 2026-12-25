@@ -98,7 +98,7 @@ All of these need an administrator. A failure is `{ok: false, error}`.
 
 ### Schedules Direct
 
-Disabled in public demo mode or when `SD_ENABLED` is set false in `app/guides/sd.py`, in which case each of these answers
+Disabled in public demo mode (or if `SD_ENABLED` in `app/guides/sd.py` is false), where each of these answers
 `{ok: false, error: "Schedules Direct is not available in this version. Use XMLTV."}`.
 
 | | |
@@ -131,7 +131,7 @@ Recorded list.
 | `GET /api/tv/recordings/{id}/breaks` | Where the ads are, for a Skip button. Ask again every half minute while `growing` is true |
 | `GET /api/tv/recordings/{id}/previews` | The small pictures along a recording or a live channel, for the preview over a scrub bar: `every` (seconds between pictures, 10), `count` (made so far), `done`, and `url` with `{n}` for picture n, which is at n times `every` seconds of player time. Ask again every 20 seconds or so until `done` |
 | `GET /api/tv/recordings/{id}/previews/{n}.jpg` | One picture, 320 pixels wide. 404 while it is not made yet: show the time alone. Never made on the request |
-| `GET /api/tv/recordings/{id}/now` | The guide program on screen at `seconds` into a recording or a live channel. For a live session (`kind` `live`), and for a recording a live tune joined when asked with `live=1`, the answer also has `scrub`, what the bottom bar draws: the program's own window, where the player is in it, and which slices the live copy holds. It comes from the copy itself (each segment's write time), not from the session's start, so it stays right after the copy restarts from the broadcast's end or the tuner stalls. Ask again every 10 seconds so `captured` keeps growing, and at once when the position passes `duration` or goes below 0. Every field but the epoch ones is seconds from the program's start. `fallback` (bool): the guide has no program, so the window is the time on the channel (`begins_at` the oldest captured picture, `ends_at` the newest, and it grows). `title`. `begins_at`, `ends_at` (epoch seconds), `duration`. `position`: where `seconds` is. `captured`: `[[start, end], ...]`, the unbroken slices the copy holds, clipped to the program. `player_captured`: the same slices in player time, one to one with `captured`; program position = `captured[i][0] + (t - player_captured[i][0])`, and the player seeks to `player_captured[i][0] + (p - captured[i][0])`. A hole means the tuner sent nothing there; the copy has no hole, so player time is continuous across it. `player_offset`: program seconds at player time 0 by the newest slice, a single-number shortcut when there is one slice. `started_at`: epoch at player time 0 by the newest slice. `live_edge`: the newest captured second. Past a program's end, asking with the new `seconds` returns the next program with its own window. Who reads what: the web, iPad and iPhone draw their bar from the whole `scrub`; Apple TV reads only `scrub.begins_at`, `scrub.ends_at`, `scrub.title` and `scrub.fallback` and hands the two dates to the system bar (no dates when `fallback` is true or `scrub` is missing). Example: `{"fallback": false, "title": "News at Ten", "begins_at": 1800000000, "ends_at": 1800001800, "duration": 1800, "position": 540, "player_offset": 480, "started_at": 1799999520, "captured": [[480.0, 520.0], [540.0, 600.0]], "player_captured": [[0.0, 40.0], [40.0, 100.0]], "live_edge": 600.0}` |
+| `GET /api/tv/recordings/{id}/now` | The guide program on screen at `seconds` into a recording or a live channel. For a live session (`kind` `live`), and for a recording a live tune joined when asked with `live=1`, the answer also has `scrub`, what the bottom bar draws: the program's own window, where the player is in it, and which slices the live copy holds. It comes from the copy itself (each segment's write time), not from the session's start, so it stays right after the copy restarts from the broadcast's end or the tuner stalls. Ask again every 10 seconds so `captured` keeps growing, and at once when the position passes `duration` or goes below 0. Every field but the epoch ones is seconds from the program's start. `fallback` (bool): the guide has no program, so the window is the time on the channel (`begins_at` the oldest captured picture, `ends_at` the newest, and it grows). `title`. `begins_at`, `ends_at` (epoch seconds), `duration`. `position`: where `seconds` is. `captured`: `[[start, end], ...]`, the unbroken slices the copy holds, clipped to the program. `player_captured`: the same slices in player time, one to one with `captured`; program position = `captured[i][0] + (t - player_captured[i][0])`, and the player seeks to `player_captured[i][0] + (p - captured[i][0])`. A hole means the tuner sent nothing there; the copy has no hole, so player time is continuous across it. `player_offset`: program seconds at player time 0 by the newest slice, a single-number shortcut when there is one slice. `started_at`: epoch at player time 0 by the newest slice. `live_edge`: the newest captured second. Past a program's end, asking with the new `seconds` returns the next program with its own window. The web, iPad, iPhone and Apple TV players all draw their own bar from `scrub`. Example: `{"fallback": false, "title": "News at Ten", "begins_at": 1800000000, "ends_at": 1800001800, "duration": 1800, "position": 540, "player_offset": 480, "started_at": 1799999520, "captured": [[480.0, 520.0], [540.0, 600.0]], "player_captured": [[0.0, 40.0], [40.0, 100.0]], "live_edge": 600.0}` |
 | `POST /api/tv/recordings/{id}/position` | `seconds`. Where the player is. Also the "somebody is watching" signal that holds back the move to Plex. Optional `epoch` form field (defaults to `-1`): for Plex rows, maps `seconds` from that epoch to the current one and returns `{"ok": true, "switch": {"epoch": n, "position": q, "removed_break": bool, "banner": "..."}}` when a newer epoch is active. Sending `cut=1` or `uid=<cut_uid>` marks a held cut version as played without storing a resume position |
 | `POST /api/tv/live/{vcn}` | Watch a channel now. Joins a recording of that channel if there is one (at the recording's own size), or a live session of it at the same size, so no second tuner is used. `height` (240 to 1080) asks for a smaller copy: it rounds up to 360, 540 or 720, and above 720 is full size, as is no `height`. A second size of a channel already on follows that session's capture and takes no tuner. `409 {"ok": false, "no_tuner": true, "error": "No free tuner for 41.1. Every tuner is in use."}` at once when no tuner is free and nothing can be joined; `409 {"ok": false, "no_tuner": false, "error": "This server is already making N live channels. Remove a tile first."}` past the `live_copies_max` setting (a join never counts); `400` for a bad `height` or a channel that cannot be watched. A recording in the answer carries `height` (lines high, `null` for full size). An optional `token` (any text of the app's own, new for each start) names the start so it can be taken back with `/api/tv/live/cancel`; a start canceled before it answered says `410 {"ok": false, "error": "That start was canceled."}` |
 | `POST /api/tv/live/cancel` | The player left before the start it named with `token` played. The session that start made ends at once, or as soon as the start finishes when it is still under way (a cancel is remembered for two minutes). A session another player joined is never ended by it, and a start that only joined something is left alone. Always `{ok: true}`; an older server answers `404` or refuses it, which an app can ignore |
@@ -149,6 +149,8 @@ Recorded list.
 | `GET /api/tv/guide/jump` | Jump directly to `vcn` (also checks `<n>.1` when no dot is given; `404` if not shown). Takes `source`, `category`, `category_kind`, `favorites`, `start`, `hours` (default 6), `limit` (default 60), `f`, `x`. Answers `target_vcn`, `filter_cleared`, `cleared_reason`, and `window` centered around the channel, temporarily clearing active filters if the channel is outside them |
 | `GET /api/tv/guide/search` | Split `Channels \| Programs` search: `q`, `source`, `category`, `category_kind`, `favorites`, `scope` (`filtered` or `all`, default `filtered`), `ch_limit`, `ch_offset`, `prog_limit`, `prog_offset` (1 to 100, default 50). Answers `default_tab` (`channels` or `programs`), `channels_count`, `programs_count`, `recordings_count`, `programs_total`, `channels_has_more`, `programs_has_more`, `channels` (with `on_now`), `airings`, and `recordings` (unscoped across all recordings) |
 | `GET /api/tv/search?q=` | Legacy guide search: `airings` whose title, show, description or channel match, soonest first, then `recordings` whose title matches. `limit` caps the airings (60), and `tab` narrows airings and recordings. Uses FTS5 for queries of 3 or more characters |
+| `GET /api/tv/guide/facets` | The `/api/facets` counts, for paired apps |
+| `GET /api/tv/device/can-delete` and `POST` | A paired device reads or sets its own Allow delete (`allow`). With sign-in on, only a signed-in administrator may change it |
 | `GET /api/tv/favorites` | The favorite channels, one list for the whole house |
 | `POST /api/tv/favorites/add` | `vcn`. Star a channel. Answers the list. `404` for a channel not in the guide |
 | `POST /api/tv/favorites/remove` | `vcn`. Take the star off. Answers the list |
@@ -175,6 +177,7 @@ Recorded list.
 | `GET /hls/{uid}/index.m3u8` | The viewing copy, as an HLS playlist. `?start=0` marks it to open at its first second, which is how a player starts a recording that is still growing from the beginning. `?e=<epoch>` checks `source_epoch` on Plex rows (or rows with `source_epoch > 0`) and returns `404` on mismatch |
 | `GET /hls/{uid}/master.m3u8` | The same, as a master playlist (carries `?e=<epoch>` when present) |
 | `GET /hls/{uid}/seg00000.ts` ... | Its segments (inherit `?e=<epoch>` from the playlist) |
+| `GET /hlsk/{pass}/{uid}/...` | The same playlists and segments with a video pass in the path, for AirPlay |
 | `GET /api/recorder/library-suggest` | TV and Movies folders read from the Plex libraries, each with `writable` and `why`. Administrators only. Nothing is saved |
 | `GET /api/recorder/status` | What the Recording settings show: can it run, the tuner, the library folders and Plex libraries to choose from |
 | `POST /settings/recorder` | Save the Recording settings |
@@ -185,7 +188,14 @@ opens `/api/tv/` (not the device list), `/hls/` and `/logo/`, and nothing
 else. It is stored hashed.
 
 Each recording object in `/api/tv/home`, `/api/tv/recordings` and
-`/api/tv/recordings/{id}` includes:
+`/api/tv/recordings/{id}` includes, among others:
+
+- `genres`, for filters. In the `/api/tv/recordings` list also the channel's
+  `source`, `channel_group` and `favorite`.
+- `ads_found_by` and `ads_ai_reason`: which detector found the ad breaks, and
+  why an AI check failed.
+- `source_wait` and `source_note`: seconds the channel's source has sent
+  nothing, and the words to show meanwhile.
 
 - `recorded_by`: `"couchelephant"` or `"plex"`.
 - `locked`: `true` when a Plex recording's file is not in a readable local
@@ -246,7 +256,8 @@ sync fills in its games.
 | `GET /home` | Home: recording now, recent recordings, on now |
 | `GET /guide` | The guide |
 | `GET /live`, `GET /passes` | Permanent redirects, to `/home` and `/recordings`. Both pages were renamed |
-| `GET /recordings` | Recordings: Scheduled, Sports pass, Season pass and Recorded. All fetched from the API above |
+| `GET /recordings` | Recorded and recording now, fetched from the API above |
+| `GET /schedules` | Scheduled, Sports pass and Season pass |
 | `GET /settings` | The settings window, on its own page |
 | `GET /search` | Guide search results |
 | `GET /partial/settings` | Just the settings window, for the gear to open in place |
@@ -262,6 +273,36 @@ sync fills in its games.
 | `GET /api/series?q=` | Programs still to air, grouped by show |
 | `GET /api/sources` | Networks and channels a rule can be limited to |
 
+## Storage
+
+All but the first need an administrator.
+
+| | |
+| --- | --- |
+| `GET /api/tv/storage` | For the storage bar, open to anyone signed in: `show`, `used_percent`, `free`, `total`, `low`. `show` is false when the setting is off |
+| `GET /api/storage` | The recordings folder, older folders, free space, whether it is writable, and the library folder |
+| `GET /api/storage/biggest` | The 20 largest recordings on CouchElephant's own disk, biggest first |
+| `GET /api/storage/browse?path=` | The folders inside one folder, for the folder picker |
+| `POST /api/storage/recordings` | Form `folder`: where new recordings go. Blank goes back to the standard folder. In Docker a folder that is not on a mounted disk is refused |
+
+## AI ad detection and fingerprints
+
+Administrators only, at home only, and off in the public demo.
+
+| | |
+| --- | --- |
+| `GET /api/ai/status` | The AI services, the ad-check settings and how checks are going |
+| `POST /settings/ai-advanced` | Show or hide advanced settings (`show_advanced_settings`) |
+| `POST /settings/ai-services/{provider}` | Save one service. `action=disconnect` removes it |
+| `POST /settings/ai-services/{provider}/test`, `/models`, `/reset-usage` | Test it, refresh its model list, or reset today's token count |
+| `POST /settings/ai-ads` | Save the ad-check settings (`adskip_ai_*`) |
+| `POST /settings/ai-ads/backfill` | `scope`: `existing`, `failed` or `dismiss_onboard` |
+| `POST /api/recordings/{id}/redetect-ads` | Check one recording again |
+| `WS /ws/settings/ai-terminal` | The terminal for installing and signing in to AI command-line tools |
+| `GET /api/adrecon/status` | Commercial fingerprint settings and counts |
+| `POST /settings/adrecon` | `adrecon_enabled`, `adrecon_share` |
+| `POST /settings/adrecon/sync`, `/clear` | Sync with the hub now, or forget the local fingerprints |
+
 ## Away from home
 
 With **Allow access from outside your home network** on, a request from outside the home network
@@ -271,7 +312,10 @@ else answers 401 (API paths) or redirects to `/login`. `/setup`, `/welcome`,
 `/settings`, `/partial/settings`, `/api/away`, `/docs`, `/openapi.json` and
 `/redoc` answer 404 from outside, signed in or not, and so do the admin APIs:
 `/api/import`, `/api/export`, `/api/backups`, `/api/backingstore`,
-`/api/update/apply`, `/api/tv/devices` and `/api/connect.svg`. `/api/tv/settings`
+`/api/update/apply`, `/api/tv/devices`, `/api/connect.svg`,
+`/api/recorder/library-suggest`, `/api/playlists`, `/api/guide-sources`,
+`/api/guide-channels`, `/api/sd`, `/api/library-folder`, `/api/ai`,
+`/api/adrecon`, `/api/recordings` and `/ws/settings`. `/api/tv/settings`
 from outside is for a paired device with its key only. A request with no `Host`
 header from outside answers 400. `/api/tv/pair` and
 `/api/tv/pair/poll` answer 403 "Pair this device at home first." from outside,
@@ -303,6 +347,11 @@ and `tls=0` otherwise. `GET /api/tv/hello` has no new fields.
 | `GET /api/away/check` | The self-check in plain words: a list of `{name, ok, say}`, with an Encryption item |
 | `POST /settings/away/account` | `username`, `password`. Turns on Local accounts and makes the first administrator, the fix for a switch with no sign-in |
 | `POST /settings/away/password` | `uid`, `password`. Sets a password for an account that has none |
+| `POST /settings/users` | Add an account: `username`, `password`, `role` (`user` or `admin`) |
+| `POST /settings/users/{id}` | Change an account's `password` or `role` |
+| `POST /settings/plex-library` | "Also send recordings to Plex": `on`, `plex_url`, `plex_token` |
+| `POST /settings/app-address` | `address`: what the apps and the QR code use. Blank finds it |
+| `GET /api/server-log` | The recent server log. `lines`, `download=1`. Administrators |
 | `POST /settings/logos` | Re-fetch every channel logo |
 | `POST /settings/channels/{vcn}/logo` | Upload your own logo for a channel. Multipart, field `logo` |
 | `POST /settings/channels/{vcn}/logo/reset` | Go back to the guide's logo |
@@ -326,6 +375,7 @@ and `tls=0` otherwise. `GET /api/tv/hello` has no new fields.
 | `POST /settings/recorder/pause` | `on` is `1` or `0`. Stop CouchElephant's recorder starting anything new. A running recording finishes |
 | `POST /settings/away/proxies` | `proxies`. Trusted proxies, the addresses of a reverse proxy or tunnel in front of the server |
 | `GET /api/update` and `POST /api/update/apply` | Whether a newer version exists, and (administrators) apply it |
+| `POST /api/update/check` | Look for a new version now. Administrators |
 
 ## Sign-in
 
@@ -336,6 +386,9 @@ and `tls=0` otherwise. `GET /api/tv/hello` has no new fields.
 | `GET`/`POST` `/setup` | Create the first account, when sign-in has just been turned on |
 | `GET`/`POST` `/login` | Sign in |
 | `POST /logout` | Sign out |
+
+The public demo adds `GET /demo`, `POST /demo/pair` and `POST /api/tv/pair/code`
+(see [demo.md](demo.md)). All three answer 404 on a normal server.
 
 ## Issue reports
 

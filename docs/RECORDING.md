@@ -274,8 +274,9 @@ permission itself: only the folder's owner, or root on the machine that holds
 the disk, can.
 
 **Deleting.** CouchElephant deletes a recording only when a person asks it
-to, from a television whose own **Allow delete** setting is on (Settings,
-Devices and remote access), or from the web app as an administrator. Before the
+to, from a device whose own **Allow delete** setting is on (on the device, or
+under Settings, Devices and remote access, Devices), or from the web app as an
+administrator. Before the
 move to Plex that removes CouchElephant's files. After it, Plex is asked to
 delete its library entry and the file is removed from the library folder. If
 Plex does not answer, nothing is deleted.
@@ -376,12 +377,11 @@ strictly read-only.
 
 **The bar on live TV.** On a live channel the one bar under the picture
 spans the program on now, start to end, with the recorded part filled and the
-playhead where you are; when the program ends it moves on to the next. Apple
-TV puts the program's start and end times on the system bar (its name shows
-once, in the channel header above), iPad, iPhone and the web draw
-their own controls in its place (one bar, never two). Recordings, including a
-Plex recording in progress, keep the normal controls. With no guide data the
-bar shows the time on the channel instead.
+playhead where you are; when the program ends it moves on to the next. The
+web, Apple TV, iPad and iPhone players each draw their own controls in place
+of the system's, so there is one bar. Recordings, including a
+Plex recording in progress, use the same controls with the recording's own
+length. With no guide data the bar shows the time on the channel instead.
 
 **Live TV at several sizes (multiview).** A player can ask for a live
 channel at a smaller size (360, 540 or 720 lines), which the encoder scales
@@ -421,11 +421,14 @@ college football and basketball, MLS, NWSL, USL, and the Premier League, La
 Liga, Bundesliga, Serie A, Ligue 1 and Liga MX. A recording Plex makes cannot
 be moved while it runs, so this is for CouchElephant DVR only.
 
-**Skipping ads.** CouchElephant's players (the web page, the Apple TV and the
-iPhone) show a **Skip ad** button during an ad break. comskip finds the breaks
-while the recording is made and again from the whole file once it ends.
-Nothing is skipped unless you press it. Both are settings under
-**Settings, Recording, Commercials** (**Skip ad button**: **In finished recordings** and **In live TV and recordings still in progress**), on by default. The file Plex receives is never changed.
+**Skipping ads.** The web, Apple TV, iPhone and iPad players show a **Skip
+ad** button during an ad break. comskip finds the breaks while the recording is
+made and again from the whole file once it ends. An optional AI check (Beta,
+with your own AI service) can improve them. The settings are under **Settings,
+Recording, Commercials**. **In finished recordings** and **In live TV and
+recordings still in progress** are on by default. **Skip ads automatically** is
+off by default, so nothing is skipped unless you press the button. The file
+Plex receives is never changed.
 
 ## Keeping and tidying
 
@@ -501,7 +504,7 @@ its program, which is why recording either of them counts as covering it.
 ## Following something the guide has not reached
 
 Plex's guide reaches about twelve days ahead. **No guide source anywhere
-reaches much further.** Schedules Direct (built, switched off for now) is the licensed Gracenote reseller and
+reaches much further.** Schedules Direct is the licensed Gracenote reseller and
 accepts a request for at most 21 days; free XMLTV feeds do 7 to 14. This is not
 a licensing problem to spend money on: in August no broadcaster has decided
 what airs next March, so there is nothing to sell.

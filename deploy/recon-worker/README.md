@@ -7,7 +7,8 @@ Reference Cloudflare Worker + R2 template for hosting an anonymous Chromaprint a
 - Only non-invertible 64-frame Chromaprint signatures (`sig_id`, `fp_b64`, `duration_s`, `kind`, `votes_pos`, `votes_neg`) are accepted.
 - Any request payload item containing unexpected keys or invalid dimensions is rejected.
 - Client IP addresses, headers, filenames, show titles, and viewing history are never read or stored.
-- CouchElephant servers keep sharing switched off by default and work standalone without any hub connection.
+- A server with commercial fingerprints on (the default) downloads the bundle. It uploads only if sharing is on, which is off by default.
+- A server works without any hub.
 
 ## Deploy
 

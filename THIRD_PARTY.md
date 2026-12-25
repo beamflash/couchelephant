@@ -97,6 +97,13 @@ The source for the exact build is at the commit above.
 - **License:** Apache-2.0. It bundles libsodium, licensed ISC.
 - **Use:** sealed boxes for issue reports (`app/sealing.py`).
 
+## Libraries in the Apple apps
+
+- **swift-sodium** 0.11.0 (https://github.com/jedisct1/swift-sodium), ISC
+  License. It carries libsodium, also ISC. Seals issue reports.
+- **Firebase Apple SDK** 13.2.0, App Check only
+  (https://github.com/firebase/firebase-ios-sdk), Apache License 2.0.
+
 ## Programs bundled in the installers
 
 The Windows, macOS and Linux installers carry four programs, each run as a
@@ -105,10 +112,10 @@ pinned by URL and SHA-256 in `packaging/tools.json`. Their licenses sit in the
 install folder's `bin/` as `LICENSE-ffmpeg.txt`, `LICENSE-comskip.txt` and
 `LICENSE-chromaprint.txt` (copies are kept in `packaging/licenses/`).
 
-- **ffmpeg and ffprobe**, FFmpeg 9.x static builds, GNU General Public
-  License, version 3 (the GPL builds, which include x264 and x265).
+- **ffmpeg and ffprobe**, static builds, GNU General Public License, version 3
+  (the GPL builds, which include x264 and x265).
   Windows and Linux: BtbN's FFmpeg-Builds, release
-  `autobuild-2026-11-18-12-39`, https://github.com/BtbN/FFmpeg-Builds .
+  `autobuild-2026-11-30-12-45` (FFmpeg development build N-129410-g7deb6639f9), https://github.com/BtbN/FFmpeg-Builds .
   macOS: Martin Riedl's build server, version 9.0.2,
   https://ffmpeg.martin-riedl.de . Copyright (c) the FFmpeg developers,
   https://ffmpeg.org/legal.html .

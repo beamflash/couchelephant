@@ -285,7 +285,7 @@ URL = re.compile(r"https?://([A-Za-z0-9.-]+)")
 OK_HOSTS = ("example.com", "example.org", "example.net", "your-computer", "localhost",
             "couchelephant.app", "github.com", "ghcr.io", "hub.docker.com", "schedulesdirect.org",
             "www.schedulesdirect.org", "json.schedulesdirect.org", "plex.tv", "app.plex.tv",
-            "www.plex.tv", "discord.com", "docs.docker.com", "apps.apple.com")
+            "www.plex.tv", "claude.ai", "antigravity.google", "discord.com", "docs.docker.com", "apps.apple.com")
 
 
 def wiki_text(name):
@@ -359,14 +359,14 @@ MULTIVIEW_WORDS = [
     "Multiview sessions",
     "Save this multiview...",
     "**Record**", "**Focus view**", "**Return to regular view**",
-    "**Subtitles on other tiles**", "**Always**", "**Never**",
+    "Captions on the smaller tiles", "**Always**", "**Never**",
     "**Only when I have subtitles on**",
     "Ended: a recording of Chiefs at Bills needed this tuner.",
     "The server ended this channel.",
     "**Tuning**", "**Buffering**", "**Paused**", "**Try again**", "**Remove**",
     "**Full screen**", "**Swap with...**", "**Change channel**", "**Closed captions**",
     "**On screen**", "**Recording, no extra tuner**", "**No free tuner**",
-    "Most live channels at once (0 for no limit)",
+    "Maximum live streams at once",
 ]
 
 

@@ -9,8 +9,8 @@ git tag v1.0.0 && git push origin v1.0.0
 ```
 
 `.github/workflows/release.yml` first checks the tag matches `VERSION` in
-`app/version.py` (`scripts/check_tag_version.sh`), then runs the whole suite,
-then builds `linux/amd64` and `linux/arm64` and pushes to
+`app/version.py` (`scripts/check_tag_version.sh`), then runs the whole suite
+(skipped when CI already passed for that commit), then builds `linux/amd64` and `linux/arm64` and pushes to
 `ghcr.io/beamflash/couchelephant` tagged `1.0.0`, `1.0`, `1` and `latest`. An
 image that fails its own tests is never published: the release workflow calls
 the CI workflow and waits for it.
@@ -39,7 +39,9 @@ address can lock everyone else out.
 Docker Hub carries the same image, at `datbird/couchelephant`. It is where
 people browse and search, which GHCR has no page for. The release workflow
 pushes to both, and (when the variable `GHCR_LEGACY_IMAGE` is set) copies the
-image to the old `ghcr.io/datbird/couchelephant` address, driven by two secrets and one variable on the repository:
+image to the old `ghcr.io/datbird/couchelephant` address with the
+`GHCR_LEGACY_TOKEN` secret. Docker Hub needs one variable and two secrets on the
+repository:
 
 | Where | Name | Value |
 | --- | --- | --- |
@@ -94,15 +96,3 @@ Anything needing a human takes a few business days.
 
 Changing a template afterwards needs no resubmission. CA re-reads each file
 from its own `TemplateURL` on every build, so a push is the whole procedure.
-
-## Order of operations for the first release
-
-1. Make this repository public. The template's `Project`, `Support` and
-   `ReadMe` links point here, and a listing whose links 404 is worse than no
-   listing.
-2. Tag `v1.0.0` and let the release workflow publish the image.
-3. Make the GHCR package public, as above.
-4. Make `datbird/unraid-templates` public.
-5. Submit that repository at <https://ca.unraid.net/submit>.
-
-Steps 3 and 4 cannot be undone, so they come after the image is proven.

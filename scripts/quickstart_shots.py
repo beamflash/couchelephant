@@ -169,10 +169,14 @@ def main():
         page.click('.nav-item[data-sec="recording"]')
         page.click('#settabs .tab[data-tab="recorder"]')
         page.wait_for_selector("#recform", state="visible", timeout=20000)
+        page.select_option("#recdef", "couchelephant")
+        with page.expect_response(lambda r: "/settings/recorder" in r.url):
+            page.click("#recform button.primary")
+        page.click('#settabs .tab[data-tab="plex"]')
+        page.wait_for_selector("#handoverform", state="visible", timeout=20000)
         page.wait_for_function("() => document.querySelectorAll('#recss option').length > 0"
                                " && document.querySelectorAll('#recsf option').length > 0",
                                timeout=20000)
-        page.select_option("#recdef", "couchelephant")
         for sel, want in (("#recsf", "tv"), ("#recmf", "films"),
                           ("#recss", None), ("#recms", None)):
             opts = page.locator(f"{sel} option")
@@ -182,7 +186,7 @@ def main():
             if pick:
                 page.select_option(sel, pick)
         with page.expect_response(lambda r: "/settings/recorder" in r.url):
-            page.click("#recform button.primary")
+            page.click("#handoverform button.primary:text-is('Save')")
         page.evaluate("document.getElementById('tunersay') &&"
                       " (document.getElementById('tunersay').textContent = '')")
         page.locator("#recsf").scroll_into_view_if_needed()
@@ -242,6 +246,8 @@ def main():
         page.set_viewport_size({"width": 1280, "height": 1100})
         page.goto("/settings")
         page.wait_for_selector("#setnav .nav-item", timeout=20000)
+        # With no Plex the switch is on the Recording tab. Once saved, it and the
+        # folders are on the Plex tab.
         page.click('.nav-item[data-sec="recording"]')
         page.click("#plexlibon")
         page.fill("#plexliburl", plex_url)
@@ -254,7 +260,7 @@ def main():
         for sel, value in (("#recsf", "tv"), ("#recss", "2"), ("#recmf", "films"), ("#recms", "1")):
             page.select_option(sel, value)
         with page.expect_response(lambda r: "/settings/recorder" in r.url):
-            page.click("#recform button.primary")
+            page.click("#handoverform button.primary:text-is('Save')")
         # The picture shows an invented address, not the fake's.
         page.evaluate("document.querySelector('#plexlibon-say b').textContent ="
                       " 'http://192.168.1.10:32400'")

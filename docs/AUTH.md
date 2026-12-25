@@ -84,7 +84,8 @@ once it holds a real certificate (see below).
 
 The admin tools behind Settings stay home only too: import and export,
 backups, the database copy, updates, the device list, the connect QR code and
-the library folder suggestions. `/api/tv/settings` answers from outside only to
+the library folder suggestions, playlists, guide sources, AI services and
+commercial fingerprints. `/api/tv/settings` answers from outside only to
 a paired device with its key. The two reads an issue report needs
 (`/api/report/server` and `/api/report/email`) follow the same rule.
 

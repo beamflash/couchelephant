@@ -57,14 +57,14 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
 </div>
 <main id="page">
 <h1>Privacy</h1>
-<p class="sub">Effective December 12, 2026. CouchElephant is made by Beamflash. This page covers the CouchElephant apps for iPhone, iPad, Apple TV and Mac, the CouchElephant server, and this website.</p>
+<p class="sub">Effective December 25, 2026. CouchElephant is made by Beamflash. This page covers the CouchElephant apps for iPhone, iPad, Apple TV and Mac, the CouchElephant server, and this website.</p>
 
 <section class="card">
   <h2>The short version</h2>
   <ul>
     <li>No ads, no tracking, no analytics, and no account with us.</li>
     <li>Your server runs on your own computer. Your guide, recordings and settings stay there.</li>
-    <li>We only get something when you choose to send it: a problem report, or an email to support.</li>
+    <li>We only receive your information when you choose to send it: a problem report, or an email to support.</li>
   </ul>
 </section>
 
@@ -72,19 +72,23 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
   <h2>The apps</h2>
   <p>The apps talk to your own CouchElephant server, on your network or at the address you give them. What you watch, your recordings and your guide pass between the app and your server, not through us.</p>
   <p>The apps keep their settings on the device: the server address, a sign-in key for your server, and your choices. Deleting the app deletes them.</p>
-  <p><b>Problem reports.</b> When you press Report a problem, or say yes after a crash, the app sends a report. It holds your message, the reply email if you type one, the app and system versions, the device model, and recent logs from the app and your server. Before it leaves your device, the report is encrypted so only we can read it. It is stored in Google Cloud (Firestore), which Google runs for us. Nothing is sent unless you send it.</p>
+  <p><b>Problem reports.</b> When you send a report from Report an issue or Report a problem, or say yes after a crash, the app sends a report. It holds your message, the reply email if you type one, the app and system versions, the device model, and recent logs from the app and your server. Before it leaves your device, the report is encrypted so only we can read it. It is stored in Google Cloud (Firestore), which Google runs for us. Nothing is sent unless you send it.</p>
   <p><b>Purchases.</b> The free trial and the unlock are handled by Apple through the App Store. We do not see your name, card or Apple Account. Apple tells the app only whether it is unlocked.</p>
 </section>
 
 <section class="card">
   <h2>The server</h2>
-  <p>The server is free, open source software that runs on your computer. It sends nothing to us. It connects only to the services you set it up to use:</p>
+  <p>The server is free, open source software that runs on your computer. It has no analytics and does not tell us what you watch or record. It connects to the services you set up, and to a few public ones it needs to do its job. Each service can see your server's internet address.</p>
   <ul>
     <li>Your tuners, your IPTV provider, and Plex if you connect it.</li>
     <li>Schedules Direct, if you use it for the guide, with the account you give it.</li>
     <li>Discord, Telegram, Notifiarr or your own webhook, if you set up alerts.</li>
-    <li>ESPN's public schedule, to see when a game runs over time. No information about you is sent.</li>
-    <li>GitHub, to check for a new version. Only your server's internet address is seen.</li>
+    <li>ESPN's public schedule, to see when a game runs over time.</li>
+    <li>TVmaze and TheSportsDB, to find air dates for shows and teams you follow, and TMDB if you add a key. They receive the name of the show, team or movie.</li>
+    <li>An AI service, only if you set one up for ad detection. It receives still pictures and the program title from what you record or watch live, under your own account with that service.</li>
+    <li>GitHub, to check for a new version.</li>
+    <li>recon.couchelephant.app, our address for a shared list of commercial sound fingerprints. The server checks it once a day for a new list. It sends fingerprints only if you turn on sharing, which is off at first. A fingerprint holds the sound pattern of a commercial and nothing about you or what you watch. To stop the daily check, turn off <b>Use commercial fingerprints to find breaks</b> in Settings.</li>
+    <li>Let's Encrypt, only if you ask it for a certificate for your own domain name.</li>
   </ul>
   <p>Problem reports from the server's web pages work the same way as in the apps: only when you send one, and encrypted first.</p>
 </section>
