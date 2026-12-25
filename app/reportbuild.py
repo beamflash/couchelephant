@@ -23,7 +23,7 @@ from .reportscrub import (
 )
 from .version import VERSION
 
-SOURCES = ("web", "ios", "ipados", "tvos", "server")
+SOURCES = ("web", "ios", "ipados", "tvos", "android", "androidtv", "server")
 
 
 def _process_start() -> float:

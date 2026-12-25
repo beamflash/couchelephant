@@ -128,7 +128,7 @@ def test_report_id_is_32_hex_and_random():
 
 def test_bad_source_refused():
     with pytest.raises(ValueError):
-        _report(source="android")
+        _report(source="roku")
 
 
 def _open(blob):

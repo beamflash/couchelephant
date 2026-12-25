@@ -38,7 +38,7 @@ service cloud.firestore {
         // them later, with the time each was made.
         && d.created > request.time - duration.value(30, 'd')
         && d.created < request.time + duration.value(1, 'd')
-        && d.source in ['web', 'ios', 'ipados', 'tvos', 'server']
+        && d.source in ['web', 'ios', 'ipados', 'tvos', 'android', 'androidtv', 'server']
         && d.appVersion is string && d.appVersion.size() <= 64
         && d.keyId is string && d.keyId.size() <= 64
         && d.installId is string && d.installId.size() <= 64;

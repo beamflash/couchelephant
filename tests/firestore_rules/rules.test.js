@@ -78,10 +78,10 @@ test("size that does not match sealed is denied", async () => {
   await assertFails(setDoc(ref(), report({ size: 99 })));
 });
 test("a bad source is denied", async () => {
-  await assertFails(setDoc(ref(), report({ source: "android" })));
+  await assertFails(setDoc(ref(), report({ source: "roku" })));
 });
 test("every allowed source is accepted", async () => {
-  for (const [i, s] of ["web", "ios", "ipados", "tvos", "server"].entries()) {
+  for (const [i, s] of ["web", "ios", "ipados", "tvos", "android", "androidtv", "server"].entries()) {
     const id = String(i).repeat(32);
     await assertSucceeds(setDoc(ref(id), report({ reportId: id, source: s })));
   }
