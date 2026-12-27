@@ -40,6 +40,9 @@ services:
     # on a one-core server.)
     mem_limit: 1280m
     pids_limit: 200
+    # A health check that runs out of time leaves a dead process behind. Without
+    # an init nothing clears them, and in two days they fill the limit above.
+    init: true
     read_only: true
     tmpfs:
       - /tmp
