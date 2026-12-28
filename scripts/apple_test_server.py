@@ -762,8 +762,6 @@ def main():
             # One file per length: a later seed may ask for a longer one.
             plex_file = os.path.join(SCRATCH, f"long-{seconds}.ts")
             from app import ondemand
-            ondemand.forget(uid)
-            shutil.rmtree(recorder.rec_dir(uid), ignore_errors=True)
             if not os.path.exists(plex_file):
                 subprocess.run([recorder.FFMPEG, "-v", "error", "-f", "lavfi", "-i",
                                 "testsrc=size=320x180:rate=15", "-f", "lavfi", "-i",
@@ -772,6 +770,11 @@ def main():
             now = int(time.time())
             with db.tx() as c:
                 c.execute("DELETE FROM recordings WHERE uid = ?", (uid,))
+            # After the file is made, which can take a minute: until the row is
+            # gone the server still works on the last seed's copy.
+            ondemand.forget(uid)
+            shutil.rmtree(recorder.rec_dir(uid), ignore_errors=True)
+            with db.tx() as c:
                 cur = c.execute("""INSERT INTO recordings (uid, kind, state, title, show_title,
                                        section, channel_vcn, channel_title, begins_at, ends_at,
                                        position, plex_path, moved_at)
