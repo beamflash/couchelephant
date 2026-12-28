@@ -5,12 +5,12 @@ import time
 import urllib.parse
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .. import db, filters, passes, recorder, smartfilter
 from ..guides import SHOWN, no_guide, shown_ch
 from . import record
-from ._shared import _logo_map, page, templates, tz
+from ._shared import MayGoFile, _logo_map, page, templates, tz
 
 router = APIRouter()
 
@@ -466,8 +466,8 @@ def logo(vcn: str, v: str = ""):
         # An uploaded JPEG served as image/png renders as nothing in some
         # browsers, so the type follows the file.
         kind = _LOGO_TYPES.get(os.path.splitext(path)[1].lower(), "image/png")
-        return FileResponse(path, media_type=kind,
-                            headers={"Cache-Control": "public, max-age=604800"})
+        return MayGoFile(path, media_type=kind,
+                         headers={"Cache-Control": "public, max-age=604800"})
     return Response(_BLANK, media_type="image/png",
                     headers={"Cache-Control": "public, max-age=3600"})
 

@@ -641,3 +641,22 @@ def test_on_demand_segment_addresses_carry_the_version(od):
     assert f"seg00000.ts?v={ondemand.ENC_VERSION}" in text
     got = TestClient(app).get(f"/hls/{rec['uid']}/seg00000.ts?v={ondemand.ENC_VERSION}")
     assert got.status_code == 200
+
+
+def test_a_segment_deleted_as_it_is_sent_is_a_404(tmp_path, monkeypatch):
+    """The look says it is there, and it is gone when the answer starts: the
+    server used to say 500."""
+    from app import recorder
+    from app.routes import tv
+
+    uid = "ab" * 16
+    monkeypatch.setattr(recorder, "view_dir", lambda _uid: str(tmp_path))
+    monkeypatch.setattr(tv.ondemand, "begin_request", lambda *_a: None)
+    real = os.path.exists
+    monkeypatch.setattr(os.path, "exists", lambda p: str(p).endswith("seg00007.ts") or real(p))
+    c = TestClient(app)
+    assert c.get(f"/hls/{uid}/seg00007.ts").status_code == 404
+    (tmp_path / "seg00007.ts").write_bytes(b"0123456789")
+    assert c.get(f"/hls/{uid}/seg00007.ts").content == b"0123456789"
+    part = c.get(f"/hls/{uid}/seg00007.ts", headers={"Range": "bytes=2-4"})
+    assert (part.status_code, part.content) == (206, b"234")

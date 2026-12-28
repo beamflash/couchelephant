@@ -6,6 +6,8 @@ import os
 import time
 import zoneinfo
 
+import anyio
+from fastapi.responses import FileResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from .. import auth, cf_access, db, guides, health, passes, recorder, tunerbox
@@ -57,6 +59,21 @@ ZONES = ["UTC"] + sorted(z for z in zoneinfo.available_timezones() if "/" in z)
 
 
 # ---------- helpers ----------
+
+class MayGoFile(FileResponse):
+    """A file that can be deleted between the look at it and the answer: a
+    segment of a live copy, a picture of a recording, a logo.
+    Gone is a 404."""
+
+    async def __call__(self, scope, receive, send):
+        try:
+            self.stat_result = await anyio.to_thread.run_sync(os.stat, self.path)
+        except FileNotFoundError:
+            gone = Response(status_code=404, headers={"Cache-Control": "no-store"})
+            return await gone(scope, receive, send)
+        self.set_stat_headers(self.stat_result)
+        await super().__call__(scope, receive, send)
+
 
 def tz():
     try:

@@ -26,7 +26,6 @@ import segno
 from fastapi import APIRouter, Form, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import (
-    FileResponse,
     HTMLResponse,
     JSONResponse,
     RedirectResponse,
@@ -62,7 +61,7 @@ from ..guides import search as guide_search
 from . import guide as guide_routes
 from . import passes as pass_routes
 from . import record
-from ._shared import VERSION, _plex, current_user, page, plex_session
+from ._shared import VERSION, MayGoFile, _plex, current_user, page, plex_session
 
 router = APIRouter()
 log = logging.getLogger("couchelephant")
@@ -1119,8 +1118,8 @@ def recording_preview(rec_id: int, name: str):
     if not os.path.isfile(path):
         return Response(status_code=404, headers={"Cache-Control": "no-store"})
     # A picture never changes; a new run of the copy gets new addresses (?r=).
-    return FileResponse(path, media_type="image/jpeg",
-                        headers={"Cache-Control": "private, max-age=86400"})
+    return MayGoFile(path, media_type="image/jpeg",
+                     headers={"Cache-Control": "private, max-age=86400"})
 
 
 def _source_wait(rec_id: int) -> dict:
@@ -2932,5 +2931,5 @@ async def segment_(uid: str, segment: str, request: Request, e: str = ""):
         path = os.path.join(recorder.view_dir(uid), segment)
     if not os.path.exists(path):
         return Response(status_code=404)
-    return FileResponse(path, media_type="video/mp2t",
-                        headers={"Cache-Control": "max-age=86400"})
+    return MayGoFile(path, media_type="video/mp2t",
+                     headers={"Cache-Control": "max-age=86400"})

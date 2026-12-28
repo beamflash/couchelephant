@@ -1,5 +1,44 @@
 # Changelog
 
+## 1.5.103 - 2026-12-28
+
+Found while the Android apps were built and reviewed, and fixed in the iPhone,
+iPad and Apple TV apps.
+
+### Fixed
+
+- **Live TV comes back when you come back.** Return to the app while the server
+  or the network is not there yet, and the player stays open and keeps trying
+  until the channel is on. It used to try twice, close and show an alert.
+- After a channel's session has ended, Play or the same channel in the guide
+  tunes it again. The player had to be closed first. The message no longer
+  covers the Play button on an iPhone or iPad.
+- A recording resumed while the server is away keeps its place for as long as
+  that takes, and a stream that is lost no longer saves 0:00 as your place.
+- Unplugged headphones, a call or another app's sound can no longer end with
+  live TV playing through the speaker at the pause limit. The tuner goes back,
+  and Play tunes the channel again.
+- A device stays awake while a lost stream is tried again, for up to half an
+  hour.
+- Multiview: removing a tile while the last other one still tunes keeps that
+  channel. The sound of a tile the server refused goes to the nearest one left.
+  Unplugged headphones pause the tile with the sound, and the others play on.
+- Switching to another server closes the player, gives the tuner back to the
+  old server at once and drops the old server's lists. A refund closes the
+  player too.
+- The app no longer closes by itself when the server answers a player that has
+  just been closed.
+- A link to another server asks its question over the player too.
+- A pairing code that runs out after 10 minutes is replaced by a new one, and a
+  code still waiting no longer takes over the access code screen.
+- Guide on the Apple TV: Right on a channel whose listings end early keeps the
+  hours on the screen, so the highlight stays in view.
+- Guide on the iPhone and iPad: channels or hours that did not load at the edge
+  are asked for again without another scroll.
+- Schedules says why the list did not load, with Try again.
+- The server answers "not found", not an error, when a piece of video is
+  deleted just as it is asked for.
+
 ## 1.5.102 - 2026-12-25
 
 ### Fixed
