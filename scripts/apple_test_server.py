@@ -1345,6 +1345,19 @@ def main():
             return out
         return await call_next(request)
 
+    @web.app.middleware("http")
+    async def _live_log(request, call_next):
+        """What was asked about live sessions, when and for how long, in the
+        container's log: a test that finds one left over can be explained."""
+        path = request.url.path
+        if request.method != "POST" or not path.startswith("/api/tv/live/"):
+            return await call_next(request)
+        t0 = time.time()
+        out = await call_next(request)
+        print(f"LIVE {time.strftime('%H:%M:%S', time.gmtime(t0))}.{int(t0 % 1 * 1000):03d} "
+              f"{path} {out.status_code} {int((time.time() - t0) * 1000)} ms", flush=True)
+        return out
+
     @web.app.post("/test/oldserver")
     def _old_server(on: int = 1):
         """Test only: simulate an older server without layouts, live record

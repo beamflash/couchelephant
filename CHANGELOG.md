@@ -15,14 +15,15 @@ iPad and Apple TV apps.
   covers the Play button on an iPhone or iPad.
 - A recording resumed while the server is away keeps its place for as long as
   that takes, and a stream that is lost no longer saves 0:00 as your place.
-- Unplugged headphones, a call or another app's sound can no longer end with
-  live TV playing through the speaker at the pause limit. The tuner goes back,
-  and Play tunes the channel again.
+- After headphones are unplugged, or a call or another app takes the sound, live
+  TV no longer starts through the speaker by itself, at the pause limit or when
+  you come back to the app. The tuner goes back, and Play tunes the channel again.
 - A device stays awake while a lost stream is tried again, for up to half an
   hour.
 - Multiview: removing a tile while the last other one still tunes keeps that
   channel. The sound of a tile the server refused goes to the nearest one left.
   Unplugged headphones pause the tile with the sound, and the others play on.
+  Multiview opened from a channel whose session has ended tunes it again.
 - Switching to another server closes the player, gives the tuner back to the
   old server at once and drops the old server's lists. A refund closes the
   player too.
