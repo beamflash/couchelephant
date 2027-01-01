@@ -238,7 +238,7 @@ def test_adskip_final_triggers_recon_refine_and_never_clobbers_ai(tmp_path, monk
     ]
 
 
-def test_advision_skips_pass2_for_high_conf_recon_and_learns_on_done(tmp_path, monkeypatch):
+def test_a_known_ad_never_stands_in_for_an_edge_check_and_done_learns(tmp_path, monkeypatch):
     aiservices.save_provider("gemini", api_key="key-test")
     db.set_setting("adskip_ai_enabled", "1")
     db.set_setting("adskip_ai_recorded_provider", "gemini")
@@ -279,11 +279,12 @@ def test_advision_skips_pass2_for_high_conf_recon_and_learns_on_done(tmp_path, m
     rec = recorder.get(rec_id)
     advision._process_finished(rec, int(time.time()))
 
-    # One edge check, for the new break only: the known ad needs none.
-    assert len(pass2_prompts) == 1
+    # Both breaks are looked at. A fingerprint says an ad is there, never where
+    # its break starts or ends: it moved right edges by up to 20 s (2026-12-31).
+    assert len(pass2_prompts) == 2
     import re
-    shown = [float(x) for x in re.search(r"tiles are at: ([0-9., ]+) s\.", pass2_prompts[0]).group(1).split(",")]
-    assert min(shown) > 400
+    first = sorted(float(re.search(r"tiles are at: ([0-9.]+)", p).group(1)) for p in pass2_prompts)
+    assert first[0] < 130 and first[1] > 400
 
     stored = db.query(
         "SELECT start_s, end_s, source FROM ad_breaks WHERE recording_id = ? ORDER BY start_s",

@@ -139,6 +139,23 @@ def emit(row: dict) -> None:
     print(json.dumps(row), flush=True)
 
 
+# ---------- files: recordings the server no longer lists ----------
+
+def cmd_files(a):
+    """Put files in the test database as finished recordings: id=path,..."""
+    db.init()
+    for pair in a.map.split("|"):
+        rid, path = pair.split("=", 1)
+        name = os.path.basename(path)
+        with db.tx() as c:
+            c.execute("DELETE FROM recordings WHERE id = ?", (int(rid),))
+            c.execute("INSERT INTO recordings (id, uid, kind, state, recorded_by, title, show_title, "
+                      "section, library_path, ads_final) VALUES (?, ?, 'recording', 'finished', "
+                      "'couchelephant', ?, ?, ?, ?, 1)",
+                      (int(rid), f"file{rid}", name, name.split(" - ")[0],
+                       "sports" if "NFL" in name else "shows", path))
+
+
 # ---------- run: whole finished recordings ----------
 
 def cmd_run(a):
@@ -311,11 +328,14 @@ def main():
     s.add_argument("--at", type=float, required=True)
     s.add_argument("--span", type=float, default=30)
     s.add_argument("--step", type=float, default=2)
+    m = sub.add_parser("files")
+    m.add_argument("--map", required=True, help="id=path|id=path")
     p = sub.add_parser("report")
     p.add_argument("--truth", default="")
     a = ap.parse_args()
     db.init()
-    {"run": cmd_run, "follow": cmd_follow, "strip": cmd_strip, "report": cmd_report}[a.cmd](a)
+    {"run": cmd_run, "follow": cmd_follow, "strip": cmd_strip, "files": cmd_files,
+     "report": cmd_report}[a.cmd](a)
 
 
 if __name__ == "__main__":

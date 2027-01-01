@@ -102,12 +102,21 @@ Planned features (for both BYO AI Services and the optional hosted relay):
 - **Plain-English health diagnosis:** explains why a recording, tuner, or guide
   failed in one clear sentence with the exact fix step.
 
+## SiliconDust's DVR APIs (suggested by SiliconDust staff, 2026-12-31)
+
+They recommend their HDHomeRun DVR APIs, so people can record to a USB drive
+attached to the tuner. Not approved work; look at the APIs first.
+
 ## Open questions (owner, 2026-12-16)
 
-- **Where Skip ad lands.** On the first AI-confirmed live skip (1.5.91,
-  Robin Hood: Men in Tights) it landed 3 to 5 seconds before the end of the
-  last ad. The owner may like that small lead-in; undecided. Options: leave
-  it, land exactly on the show, or a setting.
+- **Where Skip ad lands.** From 1.5.105 it lands on the cut where the show
+  comes back, when the channel has one. Before, it landed 3 to 5 seconds early.
+  The owner may want that small lead-in back; undecided.
+- **The fingerprint hub does not exist yet.** `recon.couchelephant.app` has no DNS
+  record, so "share fingerprints" in Settings sends nothing and the daily check
+  for a shared list always fails quietly. The worker is written
+  (`deploy/recon-worker`). Put it up, or take the switch out. Known commercials
+  were recognized well in tests: 158 of 159 seconds claimed were really ads.
 
 ## Future features (owner, 2026-12-16)
 

@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.5.105 - 2026-12-31
+
+AI ad detection, measured again on recordings checked by hand. Break edges
+within one second of the real cut went from 54 of 116 to about 100 of 116, and
+the checks used about 14% fewer tokens.
+
+### Fixed
+
+- **Skip ad lands where the show comes back.** The pictures the AI looks at were
+  taken 7 to 9 seconds after the time printed on them, so breaks often started
+  too early and the exact edge was looked for in the wrong place.
+- **Breaks start and end on the real cut.** Most channels put a moment of black
+  and silence between the program and the ads. CouchElephant now finds it in the
+  recording itself, with no AI, and moves the edge there.
+- **A commercial heard before no longer moves a break.** Known commercials were
+  used to guess where a break starts and ends, which put right edges up to 20
+  seconds off.
+- **Commercial fingerprints no longer mark the program as ads.** Without AI, one
+  known commercial could mark minutes of the show after it. On one football game
+  that was 12 minutes. Now only the commercial itself counts.
+
+### Changed
+
+- When the standard detector and the cuts agree on a break the AI found, the AI
+  is not asked about its edges. That is where the tokens are saved.
+- Slips the AI makes now and then are put right from the cuts: an end far past
+  the show's return, a hole in the middle of a break, and a promo just before it.
+
 ## 1.5.104 - 2026-12-31
 
 Backups, exports and restores bring back more, and keep your keys to themselves.

@@ -770,3 +770,20 @@ def test_grader_ignores_immediate_keyframe_snap_under_1s():
     rows = _feedback_rows(rec_id)
     assert len(rows) == 1
     assert rows[0]["outcome"] == "clean_skip"
+
+
+def test_a_known_ad_claims_only_what_was_heard():
+    """Ads move between breaks. The middle of an old 3-minute break, heard
+    alone, used to claim 3 minutes from there: on football that was 12 minutes
+    of the game marked as ads (2026-12-31)."""
+    fp = _synth_fp(int(900.0 / audiomap.STEP), seed=77)
+    sigs = adrecon.extract_signatures(fp, [(100.0, 280.0)], kind="ad")
+    assert len(sigs) == 3
+    other = _synth_fp(int(900.0 / audiomap.STEP), seed=78).copy()
+    at = int(500.0 / audiomap.STEP)
+    mid = int(round(102.0 / audiomap.STEP)) + (int(round(278.0 / audiomap.STEP))
+                                               - int(round(102.0 / audiomap.STEP)) - adrecon.FP_WINDOW) // 2
+    other[at:at + adrecon.FP_WINDOW] = fp[mid:mid + adrecon.FP_WINDOW]
+    hits = adrecon.match_fingerprints(other, sigs)
+    assert len(hits) == 1
+    assert abs(hits[0]["start_s"] - 498.0) < 1.5 and hits[0]["end_s"] - hits[0]["start_s"] < 15.0

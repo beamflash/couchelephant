@@ -9,6 +9,7 @@ import json
 import logging
 import math
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -389,7 +390,11 @@ def _extract_frames(
         "-ss", f"{max(0.0, float(t0)):.3f}",
         "-t", f"{max(0.1, float(dur)):.3f}",
         "-i", src,
-        "-vf", f"fps=1/{float(step_s):g},scale={TILE_W}:{TILE_H}",
+        # round=up: a tile shows the last picture at or before its time. The
+        # default takes the one half a step later, so a 15 s tile showed what
+        # came 7 s after the time printed on it, and breaks started early.
+        "-vf", f"fps=fps=1/{float(step_s):g}:round=up:start_time=0,scale={TILE_W}:{TILE_H}",
+        "-frames:v", str(max(1, math.ceil(float(dur) / float(step_s) - 0.01))),
         "-q:v", "6",
         "-f", "image2pipe",
         "-vcodec", "mjpeg",
@@ -426,6 +431,60 @@ def _extract_frames(
         msg = (err or b"").decode("utf-8", "replace").strip()[-200:]
         raise RuntimeError(f"ffmpeg exited {proc.returncode}: {msg}")
     return frames
+
+
+_BLACK = re.compile(r"black_start:([\d.]+) black_end:([\d.]+)")
+_SILENCE = re.compile(r"silence_start: (-?[\d.]+)|silence_end: ([\d.]+)")
+
+
+def _cuts(rec_id: int, src: str, t0: float, t1: float) -> list[tuple[float, float]]:
+    """Every cut between two programs or ads in this stretch: where the picture
+    is black and the sound is silent together. Read from the file, no AI.
+
+    On a football game every break edge had one (2026-12-31), and a dark scene
+    or a pause in the talk alone is neither. An empty list when there is none,
+    or when the stretch cannot be read: the caller keeps what it had."""
+    t0 = max(0.0, float(t0))
+    prefix, extra = _low_priority()
+    cmd = [*prefix, recorder.FFMPEG, "-hide_banner", "-nostats", "-ss", f"{t0:.3f}",
+           "-t", f"{max(0.1, float(t1) - t0):.3f}", "-i", src,
+           "-map", "0:v:0", "-map", "0:a:0", "-sn", "-dn",
+           "-vf", "scale=320:180,blackdetect=d=0.03:pix_th=0.12:pic_th=0.95",
+           "-af", "silencedetect=n=-50dB:d=0.08", "-f", "null", "-"]
+    with _reading_file(rec_id):
+        try:
+            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                 errors="replace", timeout=FFMPEG_TIMEOUT_S, **extra)
+        except (OSError, subprocess.SubprocessError):
+            return []
+    black = [(float(a), float(b)) for a, b in _BLACK.findall(res.stderr)]
+    quiet: list[tuple[float, float]] = []
+    since = None
+    for a, b in _SILENCE.findall(res.stderr):
+        if a:
+            since = float(a)
+        elif since is not None:
+            quiet.append((since, float(b)))
+            since = None
+    if since is not None:
+        quiet.append((since, float(t1) - t0))
+    found: list[tuple[float, float]] = []
+    for a, b in black:
+        if not any(qa < b and qb > a for qa, qb in quiet):
+            continue
+        if found and t0 + a - found[-1][1] < 1.0:     # one cut that flickered
+            found[-1] = (found[-1][0], round(t0 + b, 2))
+        else:
+            found.append((round(t0 + a, 2), round(t0 + b, 2)))
+    return found
+
+
+def _cut_near(rec_id: int, src: str, t: float, reach: float | None = None) -> tuple[float, float] | None:
+    """The cut closest to `t`, or None when there is none within reach."""
+    reach = CUT_REACH_S if reach is None else reach
+    found = [(a, b) for a, b in _cuts(rec_id, src, t - reach - 1.0, t + reach + 1.0)
+             if a - reach <= t <= b + reach]
+    return min(found, key=lambda c: abs((c[0] + c[1]) / 2 - t), default=None)
 
 
 def _probe_duration(src: str) -> float | None:
@@ -515,6 +574,26 @@ def _provider_for(is_live: bool) -> tuple[str, str]:
 # which tiles show an ad. Pass 1 at 15 or 20 s a tile finds the breaks, then
 # one call per break looks at its two edges at 2 s a tile.
 EDGE_MARGIN_S = 4.0
+# An edge the AI read off 2 s tiles moves to the exact cut when one is this near.
+CUT_REACH_S = 4.0
+# How close the standard detector's edge must be to a cut to count as the same.
+STD_CUT_S = 3.0
+# An AI edge with no cut moves to the standard detector's edge when that one
+# has a cut and is this near. Further off, the two saw different things.
+SETTLE_S = 45.0
+# The same for an end that is too late, which would skip the program itself, on
+# a channel that always cuts (CUTS_SHARE).
+SETTLE_LATE_END_S = 90.0
+# A piece between two cuts just before a break, this short, is a promo. Made of
+# scenes from a show, it looks like the program. Program pieces are longer.
+PROMO_S = (4.0, 16.0)
+# A hole in a break shorter than this is ads the AI missed, not the program.
+HOLE_S = 60.0
+# When this share of the break edges has a cut, the channel always cuts so. Then
+# a short hit with no cut at either end is not a break, and a start with none is
+# inside a promo that began at the cut before it.
+CUTS_SHARE = 0.7
+CUTS_MIN_EDGES = 6
 
 TILES_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -615,32 +694,96 @@ def _best_edge(times: list[float], ads: set[float], ad_after: bool) -> float | N
     return best_t
 
 
-def _match_recon_candidate(c_start: float, c_end: float, ad_hits: list[dict[str, Any]],
-                           win_start: float, win_end: float, tol: float) -> tuple[float, float] | None:
-    """A known ad (its sound fingerprint matched with high confidence) that
-    covers this break: its edges stand in for an edge check, saving a call."""
-    c_dur = max(1e-6, c_end - c_start)
-    best: tuple[float, float, float] | None = None
-    for h in ad_hits:
-        conf = float(h.get("confidence", 0.0))
-        if h.get("kind") != "ad" or conf < 0.85:
+def _agreed_edges(rec_id: int, src: str, cand: tuple[float, float], step_s: float,
+                  std: list[tuple[float, float]], win_start: float,
+                  win_end: float) -> tuple[float, float] | None:
+    """The exact edges of a break the AI and the standard detector both found,
+    or None when they must be looked at. Pass 1 puts an edge within one tile.
+    It is certain when that stretch holds one cut and the standard detector
+    chose it too. Two cuts (a short ad first) leave a doubt, so the AI looks."""
+    def edge(c: float, side: int) -> tuple[float, float] | None:
+        lo, hi = c - step_s - STD_CUT_S, c + STD_CUT_S
+        picks = [b[side] for b in std if lo <= b[side] <= hi]
+        if len(picks) != 1:
+            return None
+        found = _cuts(rec_id, src, lo, hi)
+        if len(found) != 1 or not found[0][0] - STD_CUT_S <= picks[0] <= found[0][1] + STD_CUT_S:
+            return None
+        return found[0]
+
+    c0, c1 = cand
+    if c0 <= win_start:
+        start = c0
+    elif (cut := edge(c0, 0)) is not None:
+        start = cut[0]
+    else:
+        return None
+    if c1 >= win_end:
+        end = c1
+    elif (cut := edge(c1, 1)) is not None:
+        end = cut[1]
+    else:
+        return None
+    return (start, end) if end > start else None
+
+
+def _settle(rec_id: int, src: str, breaks: list[tuple[float, float]],
+            std: list[tuple[float, float]], win_start: float,
+            win_end: float) -> list[tuple[float, float]]:
+    """Put right what the AI gets wrong now and then, from the cuts in the file
+    and the standard detector's breaks. Measured on hand-checked recordings
+    (scripts/ai_eval.py, 2026-12-31)."""
+    def cut_at(t: float) -> tuple[float, float] | None:
+        return _cut_near(rec_id, src, t, reach=STD_CUT_S)
+
+    # Ads the AI missed inside a break the standard detector saw whole.
+    joined: list[tuple[float, float]] = []
+    for s, e in sorted(breaks):
+        if joined and s - joined[-1][1] < HOLE_S and any(
+                abs(a - joined[-1][0]) <= SETTLE_S and abs(b - e) <= SETTLE_S for a, b in std):
+            joined[-1] = (joined[-1][0], max(joined[-1][1], e))
+        else:
+            joined.append((s, e))
+
+    def share_ok(rows) -> bool:
+        edges = 2 * len(rows)
+        return edges >= CUTS_MIN_EDGES and sum(a + b for *_, a, b in rows) >= CUTS_SHARE * edges
+
+    seen = [(s, e, s <= win_start or cut_at(s) is not None,
+             e >= win_end or cut_at(e) is not None) for s, e in joined]
+    late = SETTLE_LATE_END_S if share_ok(seen) else SETTLE_S
+    out: list[tuple[float, float, bool, bool]] = []
+    for s, e, s_cut, e_cut in seen:
+        over = [(a, b) for a, b in std if a < e and b > s]
+        if not s_cut and over:
+            a = min((a for a, _ in over), key=lambda t: abs(t - s))
+            if abs(a - s) <= SETTLE_S and (cut := cut_at(a)):
+                s, s_cut = cut[0], True
+        if not e_cut and over:
+            b = min((b for _, b in over), key=lambda t: abs(t - e))
+            if b - e <= SETTLE_S and e - b <= late and (cut := cut_at(b)):
+                e, e_cut = cut[1], True
+        if e > s:
+            out.append((s, e, s_cut, e_cut))
+
+    always_cuts = share_ok(out)
+    kept = []
+    for s, e, s_cut, e_cut in out:
+        if always_cuts and not (s_cut or e_cut) and e - s < HOLE_S and not any(
+                a < e and b > s for a, b in std):
             continue
-        hs = max(win_start, float(h["start_s"]))
-        he = min(win_end, float(h["end_s"]))
-        h_dur = he - hs
-        if h_dur <= 0 or abs(hs - c_start) > tol or abs(he - c_end) > tol:
-            continue
-        overlap = max(0.0, min(c_end, he) - max(c_start, hs))
-        if overlap < 0.70 * max(c_dur, h_dur):
-            continue
-        if best is None or conf > best[0]:
-            best = (conf, round(hs, 2), round(he, 2))
-    return None if best is None else (best[1], best[2])
+        if s > win_start and (s_cut or always_cuts):
+            before = [c for c in _cuts(rec_id, src, s - PROMO_S[1] - 1.0, s - 1.0)
+                      if PROMO_S[0] <= s - c[1] <= PROMO_S[1]]
+            if before:
+                s = max(win_start, before[0][0])
+        kept.append((s, e))
+    return adskip.merge_breaks(kept, min_gap_s=MERGE_GAP_S)
 
 
 def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: float,
                 win_end: float, comskip_breaks: list[tuple[float, float]], title: str,
-                section: str, use_recon: bool = False) -> list[tuple[float, float]]:
+                section: str) -> list[tuple[float, float]]:
     rec_id = rec["id"]
     win_dur = win_end - win_start
     step_s = PASS1_STEP_LONG if win_dur > LONG_RECORDING_S else PASS1_STEP_SHORT
@@ -737,21 +880,20 @@ def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: f
     coarse = [(max(win_start, a), min(win_end, b)) for a, b in coarse]
     # One ad tile alone is almost always the program with a banner or a logo
     # on it (2026-12-16 tests), and an edge check costs a call: drop it,
-    # unless it touches the window's edge, where a break may go on.
-    coarse = [(a, b) for a, b in coarse if b - a > step_s or a <= win_start or b >= win_end]
-
-    recon_hits: list[dict[str, Any]] = []
-    if use_recon and coarse and adrecon.enabled() and adrecon.has_signatures():
-        try:
-            recon_hits = [h for h in adrecon.match_recording(_resolve_current_src(rec, src), rec_id=rec_id)
-                          if h.get("kind") == "ad"]
-        except Exception:  # noqa: BLE001
-            log.debug("adrecon.match_recording failed for rec_id=%s", rec_id, exc_info=True)
+    # unless it is at the window's edge, where a break may go on, or the
+    # standard detector saw ads there too.
+    coarse = [(a, b) for a, b in coarse
+              if b - a > step_s or a <= win_start + step_s or b >= win_end
+              or any(x < b and y > a for x, y in comskip_breaks)]
 
     # Pass 2: each break's two edges at 2 s a tile, in one call.
     def _edges(cand: tuple[float, float]) -> tuple[float, float] | None:
         c0, c1 = cand
-        known = _match_recon_candidate(c0, c1, recon_hits, win_start, win_end, tol=step_s + EDGE_MARGIN_S)
+        try:
+            known = _agreed_edges(rec_id, _resolve_current_src(rec, src), cand, step_s,
+                                  comskip_breaks, win_start, win_end)
+        except OSError:
+            known = None            # moved a moment ago; the check below says so
         if known is not None:
             return known
         s0 = max(win_start, c0 - step_s - EDGE_MARGIN_S)
@@ -782,6 +924,11 @@ def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: f
             return None     # no ad at either edge: Pass 1 was wrong
         s = c0 if new_s is None else new_s
         e = c1 if new_e is None else new_e
+        # Only an edge that was seen moves; the recording's own ends stay.
+        if new_s is not None and c0 > win_start and (cut := _cut_near(rec_id, cur, s)):
+            s = cut[0]
+        if new_e is not None and c1 < win_end and (cut := _cut_near(rec_id, cur, e)):
+            e = cut[1]
         return (round(s, 2), round(e, 2)) if e > s else None
 
     steps["total"] += len(coarse)
@@ -790,6 +937,11 @@ def _scan_tiles(rec, provider_id: str, chosen_model: str, src: str, win_start: f
     _check_steps()
 
     merged = adskip.merge_breaks(refined + kept, min_gap_s=MERGE_GAP_S)
+    try:
+        merged = _settle(rec_id, _resolve_current_src(rec, src), merged, comskip_breaks,
+                         win_start, win_end)
+    except OSError:
+        log.info("AI ad check, recording %s: edges not settled, the file moved", rec_id)
     # A short run that touches a live window's edge may be a break still
     # growing; the next window sees it whole.
     return [(s, e) for s, e in merged
@@ -858,7 +1010,7 @@ def scan_recording(
     ]
 
     merged = _scan_tiles(rec, provider_id, chosen_model, src, win_start, win_end,
-                         comskip_breaks, title, section, use_recon=live_window is None)
+                         comskip_breaks, title, section)
     total_ad = sum(e - s for s, e in merged)
     # A whole show is never mostly ads, but a 6-minute live piece can be
     # (a news break of 4 minutes was refused this way, 2026-12-16).

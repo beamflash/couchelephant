@@ -34,6 +34,8 @@ MIN_LEARN_BREAK_S = 15.0
 MAX_LEARN_BREAK_S = 360.0
 MAX_SIGNATURES = 20000
 MERGE_GAP_S = 15.0
+# Two known ads this close have another ad between them, not the program.
+AD_JOIN_S = 30.0
 PULL_INTERVAL_S = 24 * 3600
 PUSH_INTERVAL_S = 6 * 3600
 MAX_BUNDLE_BYTES = 8 * 1024 * 1024
@@ -527,7 +529,10 @@ def match_fingerprints(
         order = np.argsort(bers_v)
         suppressed = np.zeros(n_wins, dtype=bool)
         kind = sig.get("kind") or "ad"
-        dur = float(sig.get("duration_s") or win_s)
+        # An ad claims only what was heard. `duration_s` is the break it was
+        # learned from, and ads move: claiming that much from here ran into
+        # the program (12 minutes of a football game, 2026-12-31).
+        dur = win_s if kind == "ad" else float(sig.get("duration_s") or win_s)
         sig_id = str(sig.get("sig_id") or "")
         for pos_i in order:
             idx = int(cand_v[pos_i])
@@ -561,8 +566,9 @@ def match_fingerprints(
         cur_ber = khits[0]["ber"]
         cur_conf = khits[0]["confidence"]
         cur_sig = khits[0]["sig_id"]
+        join = AD_JOIN_S if kind == "ad" else 0.0
         for h in khits[1:]:
-            if h["t_hit"] <= cur_end:
+            if h["t_hit"] <= cur_end + join:
                 cur_end = max(cur_end, h["t_hit"] + win_s + 2.0)
                 if h["ber"] < cur_ber:
                     cur_ber = h["ber"]
