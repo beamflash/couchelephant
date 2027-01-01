@@ -5,8 +5,8 @@ A free, open source DVR server. Plex is optional.
 One container, one process, SQLite. Python 3.12, FastAPI, Jinja2 and
 httpx. No build step, no client framework, no message queue.
 
-The pages are server rendered and the interactive parts are plain JavaScript in
-the templates. That is a deliberate choice: this is a small app that has to be
+The pages are server rendered and the interactive parts are plain JavaScript, in
+`app/static/js/` and in some templates. That is a deliberate choice: this is a small app that has to be
 readable by whoever inherits it.
 
 ## Modules
@@ -81,8 +81,8 @@ in [Your data](DATA.md), including why the guide is never copied.
 
 ### CouchElephant DVR
 
-The name on the settings tab for CouchElephant's own recorder. The code calls
-it the recorder.
+The product name for CouchElephant's own recorder, set up under **Settings,
+Recording**. The code calls it the recorder.
 
 Off unless a recordings folder exists (`/recordings` in Docker). Nothing in it
 runs otherwise, and no page offers it. With no Plex it is the only recorder,
@@ -219,6 +219,7 @@ take the other with it.
 | `guide_sources` | Each place a guide comes from: Plex, an XMLTV file or link, or Schedules Direct |
 | `guide_channels` | The channels of a non-Plex guide, which tuner channels link to |
 | `playlists`, `playlist_channels` | M3U playlists and their entries |
+| `channel_genres`, `channels_fts`, `programs_fts` | Indexes for browsing and searching the guide, rebuilt from it |
 | `sd_days`, `sd_programs`, `sd_images` | What was read from Schedules Direct |
 | `expectations` | What a pass is still waiting for, see below |
 | `multiview_layouts` | Saved household multiview layouts |
@@ -653,7 +654,8 @@ would mean auditing all of those queries, forever, for a flag they could forget.
 
 ## Issue reports
 
-A person can send the owner a report from the web app or the Apple apps. Only
+A person can send the owner a report from the web app, the Apple apps or the
+Android apps. Only
 the owner can read it.
 
 - **Sealed.** `app/reportbuild.py` builds the report as JSON, gzips it and
@@ -672,8 +674,8 @@ the owner can read it.
   part adds the version, uptime, tuner and recorder state, passes, recent
   failures and disk space.
 - **Where it goes.** `app/reportsend.py` writes one document to Firestore
-  over its REST API, in the owner's project. The web app and the server
-  write to `beamflash-ce-reports-open`. The Apple apps write to
+  over its REST API, in the owner's project. The web app, the server and
+  the Android apps write to `beamflash-ce-reports-open`. The Apple apps write to
   `beamflash-ce-reports`, which enforces App Check. The document fields are
   in [API.md](API.md).
 - **Rules.** `firestore.rules` allows create only, with exactly the

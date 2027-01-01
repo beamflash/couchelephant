@@ -148,7 +148,7 @@ runs only while someone uses the demo, so an idle server earns its credits back.
    git clone https://github.com/beamflash/couchelephant.git
    cd couchelephant/deploy/demo
    cp .env.example .env
-   nano .env            # set DEMO_CODE to a long random string
+   nano .env            # set DEMO_CODE, see below
    ```
 
    It must be 12 to 16 lowercase letters and digits without 0, o, 1, l or i.

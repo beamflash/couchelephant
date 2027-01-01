@@ -71,9 +71,9 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
 <section class="card">
   <h2>The apps</h2>
   <p>The apps talk to your own CouchElephant server, on your network or at the address you give them. What you watch, your recordings and your guide pass between the app and your server, not through us.</p>
-  <p>The apps keep their settings on the device: the server address, a sign-in key for your server, and your choices. Deleting the app deletes them.</p>
+  <p>The apps keep their settings on the device: the server address, a sign-in key for your server, and your choices. Deleting the app deletes your choices. On Apple devices the server address and key can stay in the device's Keychain after that. Delete the device in your server's Settings, under Devices and remote access, and that key stops working.</p>
   <p><b>Android backup.</b> If backup is on for your Android device, Google's own backup keeps a copy of the app's settings and the date your free trial started in your Google Account. The sign-in key for your server is left out. We cannot see that backup.</p>
-  <p><b>Problem reports.</b> When you send a report from Report an issue or Report a problem, or say yes after a crash, the app sends a report. It holds your message, the reply email if you type one, the app and system versions, the device model, and recent logs from the app and your server. Before it leaves your device, the report is encrypted so only we can read it. It is stored in Google Cloud (Firestore), which Google runs for us. Nothing is sent unless you send it.</p>
+  <p><b>Problem reports.</b> When you send a report from Report an issue or Report a problem, or say yes after a crash, the app sends a report. It holds your message, a reply email if you leave one in, the app and system versions, the device model, and recent logs from the app and your server. It also holds your server's settings without passwords or keys, the names of the shows and teams you follow, the titles of recordings that failed, and details of your tuners and disk space. If your server uses Plex, the reply email is filled in with your Plex account's email, and you can change or clear it. Before it leaves your device, the report is encrypted so only we can read it. A random ID for the app or server, the kind of app, its version, the time and the size go with it, not encrypted. The Apple apps also use Google's App Check, which proves to Google that the report comes from the real app. It is stored in Google Cloud (Firestore), which Google runs for us. Nothing is sent unless you send it.</p>
   <p><b>Purchases.</b> The free trial and the unlock are handled by Apple through the App Store. On Android, Google Play handles the unlock, and the app keeps the date your trial started on the device. We do not see your name or card. Apple or Google tells the app only whether it is unlocked.</p>
 </section>
 
@@ -88,7 +88,7 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
     <li>TVmaze and TheSportsDB, to find air dates for shows and teams you follow, and TMDB if you add a key. They receive the name of the show, team or movie.</li>
     <li>An AI service, only if you set one up for ad detection. It receives still pictures and the program title from what you record or watch live, under your own account with that service.</li>
     <li>GitHub, to check for a new version.</li>
-    <li>recon.couchelephant.app, our address for a shared list of commercial sound fingerprints. The server checks it once a day for a new list. It sends fingerprints only if you turn on sharing, which is off at first. A fingerprint holds the sound pattern of a commercial and nothing about you or what you watch. To stop the daily check, turn off <b>Use commercial fingerprints to find breaks</b> in Settings.</li>
+    <li>recon.couchelephant.app, our address for a shared list of commercial sound fingerprints. The server checks it once a day for a new list. It sends fingerprints only if you turn on sharing, which is off at first. A fingerprint holds a sound pattern, its length, and a count of right and wrong skips. Most are commercials. One can also be a short piece of a program that was wrongly marked as a commercial. None holds your name, your address or a program title. To stop the daily check, turn off <b>Use commercial fingerprints to find breaks</b> in Settings.</li>
     <li>Let's Encrypt, only if you ask it for a certificate for your own domain name.</li>
   </ul>
   <p>Problem reports from the server's web pages work the same way as in the apps: only when you send one, and encrypted first.</p>
@@ -96,7 +96,7 @@ footer{text-align:center;color:var(--dim);font-size:.9rem;margin-top:32px}
 
 <section class="card">
   <h2>This website</h2>
-  <p>couchelephant.app has no cookies, analytics or ads. Cloudflare serves it and keeps the usual short-lived server logs. Downloads come from GitHub.</p>
+  <p>couchelephant.app has no cookies, analytics or ads. Cloudflare serves it and keeps the usual short-lived server logs. The home page asks GitHub for the latest version, and downloads come from GitHub.</p>
 </section>
 
 <section class="card">

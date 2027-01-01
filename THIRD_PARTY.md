@@ -12,8 +12,8 @@ elsewhere, with the license it came under.
 - **License:** MIT
 
 Used as the tab bar under the header: a sliding underline and an eight-spark
-burst. The original vanilla HTML/CSS/JS was adapted into the `.pt-*` rules and
-the tab script in `app/templates/base.html`. The underline and the sparks are
+burst. The original vanilla HTML/CSS/JS was adapted into the `.pt-*` rules in
+`app/static/css/app.css` and the tab script in `app/static/js/app.js`. The underline and the sparks are
 themed to CouchElephant's own palette, read from CSS custom properties so they
 follow the light and dark themes. The animation technique, per-particle
 trajectory through the `--dx` and `--dy` custom properties with the sparks
@@ -115,10 +115,14 @@ install folder's `bin/` as `LICENSE-ffmpeg.txt`, `LICENSE-comskip.txt` and
 - **ffmpeg and ffprobe**, static builds, GNU General Public License, version 3
   (the GPL builds, which include x264 and x265).
   Windows and Linux: BtbN's FFmpeg-Builds, release
-  `autobuild-2026-11-30-12-45` (FFmpeg development build N-129410-g7deb6639f9), https://github.com/BtbN/FFmpeg-Builds .
+  `autobuild-2026-11-30-12-45` (FFmpeg development build N-129410-g7deb6639f9), https://github.com/FFmpeg-Builds/FFmpeg-Builds .
   macOS: Martin Riedl's build server, version 9.0.2,
   https://ffmpeg.martin-riedl.de . Copyright (c) the FFmpeg developers,
   https://ffmpeg.org/legal.html .
+- **WinSW** 2.12.0, MIT License, in the Windows installer only. It runs the server
+  as a Windows service. https://github.com/winsw/winsw . Copyright (c) 2008-2020
+  Kohsuke Kawaguchi, Sun Microsystems, Inc., CloudBees, Inc., Oleg Nenashev and
+  other contributors.
 - **comskip**, GNU General Public License, version 2. Linux and macOS
   installers carry it built unmodified from the commit named above by
   `packaging/build_comskip.sh`. The Windows installer carries the upstream

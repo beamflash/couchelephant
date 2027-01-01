@@ -5,7 +5,7 @@ When one is built, move it into `CHANGELOG.md` and delete it here.
 
 ## Jellyfin integration (owner, 2026-11-27)
 
-Later, after the January launch. CouchElephant hands finished recordings to a
+Later. CouchElephant hands finished recordings to a
 Jellyfin library, as it does to Plex today, and maybe reads Jellyfin's live TV
 setup. Not designed yet; brainstorm with the owner first.
 
@@ -13,7 +13,7 @@ setup. Not designed yet; brainstorm with the owner first.
 
 - **Real Threadfin test.** The 2026-11-30 LAN test's Threadfin container
   streamed to no client at all (curl too). Try again with a known-good
-  Threadfin setup before launch; the emulator test covers the code path.
+  Threadfin setup; the emulator test covers the code path.
 
 ## Found during 1.5.60 (2026-12-06)
 
@@ -43,8 +43,8 @@ Known gaps, small:
   `isWaiting` and `reloads` are not behind `#if os(iOS)`, so tvOS redraws a
   little more on waits; the joined-recording background-pause test and the
   caption "gone, back, gone" test depend on timing (watch for flakes); caption
-  size is 5% of picture height times the system's relative size (38 pt on a
-  13 inch iPad in landscape), look at it on the device.
+  size is 5% of picture height times the system's relative size and the chosen
+  caption size (38 pt at Default on a 13 inch iPad in landscape), look at it on the device.
 - **Owner real-device checks for 1.5.64:** silent switch with Background play
   off, real background pause, the AirPlay note, caption style from Settings,
   VoiceOver order and escape.
@@ -65,14 +65,24 @@ Known gaps, small:
   spinner swapping Go's label. Not checked on a real iPad yet.
 
 
-## Android apps: Google TV, tablets, phones, foldables (owner, 2026-12-12)
+## Android apps: the public release (owner, 2026-12-12)
 
-Started 2026-12-25 on the owner's go, in the private repository
-`couchelephant-android` (cloned at `clients/android`; its `docs/DESIGN.md` has the
-decisions). One native Android app with the same experience as the Apple apps,
-own player controls on Media3. Plan, test approach and risks:
-`docs/specs/2026-12-12-android-apps-plan.md`.
+The Android and Google TV app is built, in the private repository
+`couchelephant-android`, and is in Google Play internal testing at 1.5.103. Left:
+the Play content forms, a closed test with at least 12 testers for 14 days, and
+Google's review. Until then every page says "coming soon", with no date.
 
+## Backups leave things out (found 2026-12-31)
+
+- **Keep rules are lost** on an export, an import and a database copy: `keep` and
+  `keep_n` are not in the `passes` columns of `app/dbstore.py`.
+- **Recordings booked with CouchElephant DVR** are not in an export, so a house
+  without Plex loses its one-off bookings.
+- **The TMDB and TheSportsDB keys** go into an export even with passwords and keys
+  left out. `app/reportscrub.py` already treats both as secrets.
+- **Restore ignores the database files** a scheduled backup holds.
+
+The help pages and `docs/DATA.md` say this today. Change them with the fix.
 
 ## Optional hosted AI add-on ($2.99/mo or $29.99/yr) and AI features (owner, 2026-12-14)
 

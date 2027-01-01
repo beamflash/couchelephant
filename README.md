@@ -18,7 +18,8 @@ hand finished recordings to your Plex library. Both ways are the same free
 server.
 
 - **Free and complete.** The server is MIT licensed. Every feature works from
-  its own web pages. Nothing on the server is locked or paid.
+  its own web pages, and nothing on the server is locked or paid. The one extra
+  in the apps today is multiview.
 - **Bring your own guide.** Your own Schedules Direct account, an XMLTV file or
   link, or your Plex DVR's guide.
 - **Bring your own tuners.** HDHomeRun boxes and emulators, and M3U playlists,
@@ -27,8 +28,9 @@ server.
 - **Optional apps.** The iPhone, iPad and Apple TV apps are on the
   [App Store](https://apps.apple.com/app/id6835290009). They are free for 30
   days, then one purchase unlocks them for good. The server never needs them.
-  On Apple TV and iPad, multiview plays up to 9 live channels at once (up to 4
-  on older models), with the sound on the one in focus.
+  Multiview plays up to 9 live channels at once on an Apple TV 4K (3rd
+  generation) or newer, and up to 4 on older Apple TVs and on iPad. Android and
+  Google TV apps are coming soon.
 
 Latest version and downloads: [releases](https://github.com/beamflash/couchelephant/releases/latest).
 Setup guides and help: the [CouchElephant wiki](https://couchelephant.app/wiki/).
@@ -42,8 +44,8 @@ Community and support: [CouchElephant Discord](https://discord.gg/BYN5ymSXc7).
   about 1,300 pro and college teams.
 - **Records by conditions, not only by name.** A smart filter can say "comedy or
   sci-fi, not rated TV-MA, first shown after 2015, in HD".
-- **Limits a rule to some networks or channels**, such as "only ABC, CBS and
-  FOX".
+- **Limits a rule to some channels**, or to networks such as "only ABC, CBS and
+  FOX" when Plex gives the guide.
 - **Waits for shows and games the guide does not list yet.** Guides reach about
   two weeks ahead. CouchElephant shows what it is waiting for, and books it when
   the guide lists a real airing.
@@ -151,8 +153,9 @@ the recording takes the real title.
 
 ### Adding a schedule
 
-Follow a team, a program, or a set of conditions. In a Plex house, a team or
-a program with no source limit becomes an ordinary Plex rule.
+Follow a team, a program, or a set of conditions. In a Plex house where
+Plex makes the recording, a team or a program with no source limit becomes an
+ordinary Plex rule.
 
 ![Add a schedule](docs/images/add-schedule.png)
 

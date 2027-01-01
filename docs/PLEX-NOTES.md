@@ -139,7 +139,7 @@ synthetic samples and `tests/fake_plex_dvr.py`):
 
 | Fact | Provisional default in use |
 | --- | --- |
-| DVR library item check (`is_dvr_item`) | First `Media.container` is `mpegts` and `Part.file` ends in `.ts` |
+| DVR library item check (`is_dvr_item`) | A `Media` entry with `origin` `dvr` and a file |
 | Commercial removal setting (`removal_on`) | DVR `comskipEnabled` setting read as true |
 | Subscription padding fields | `startOffsetMinutes` and `endOffsetMinutes` from the subscription's `Setting` list |
 | `.grab` file and folder names | Any `.ts` or MPEG-TS file under `.grab` at any depth that grew in the last 60 s; no naming convention assumed |

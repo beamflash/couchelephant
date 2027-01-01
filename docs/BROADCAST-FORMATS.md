@@ -26,6 +26,10 @@ tested with clips made from a real broadcast (see "Checking it again").
   segments, then four-second ones, so a channel change has video in about
   2.5 to 3 seconds.
 
+- **Remux.** A full-size copy of progressive H.264 (`yuv420p`), as many playlists
+  send, keeps its video as it is and only changes the container. Everything else,
+  and a smaller size, is re-encoded.
+
 - **Sound.** The first sound track is turned into stereo AAC, whatever it was.
   When it is AC-3 (every ATSC 1.0 station), it is also kept untouched, as the
   first track, ahead of the stereo one: an Apple TV passes 5.1 to a receiver,

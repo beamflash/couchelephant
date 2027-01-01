@@ -3,7 +3,7 @@
 #   docker compose up -d
 #
 # Then open http://<this-host>:8710. The Welcome page asks whether you use
-# Plex. With no Plex, add your tuners and an XMLTV guide there; uncomment the
+# Plex. With no Plex, add your tuners and a guide there; uncomment the
 # recordings folder below so CouchElephant DVR can record. Plex is optional.
 services:
   couchelephant:

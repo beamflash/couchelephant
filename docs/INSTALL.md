@@ -60,14 +60,13 @@ QR code show the right address. Type that address in the app. See
 
 ### On Unraid
 
-Search for **CouchElephant** in **Apps**. The template sets the port to 8710
-and the appdata path to `/mnt/user/appdata/couchelephant`, which is all it
-needs. For the apps to list it by name, set **Network Type** to **Host**;
-on the default bridge, type its address in the app. You configure everything
-else in the app.
+Search for **CouchElephant** in **Apps**. The template sets host networking, port
+8710, the appdata path `/mnt/user/appdata/couchelephant` and a recordings folder,
+which turns the recorder on. You configure everything else in the app.
 
-If CouchElephant DVR moves recordings into a Plex library, add two variables, **PUID** and **PGID**, and set
-them to the user and group Plex runs as (on Unraid usually `99` and `100`).
+If CouchElephant DVR moves recordings into a Plex library, check **PUID** and **PGID**.
+They must be the user and group Plex runs as. The Unraid template starts them at
+`99` and `100` (advanced view).
 Plex makes each show's folder as its own user, and CouchElephant can write
 into whatever Plex makes only when it runs as that same user. **Settings,
 Recording, Plex** says which user made your library's folders. If a folder still
@@ -84,8 +83,8 @@ is what Community Applications reads.
 Clone the repository and run `docker build -t couchelephant .`, then use
 `couchelephant` in place of the image name above.
 
-Everything it keeps lives in the one volume, so that is the only thing to back
-up.
+Settings, rules and accounts live in the data volume. Recordings are in the
+recordings folder (and, if you use it, the library folder), so back those up too.
 
 | Path in the volume | What it holds |
 | --- | --- |
@@ -99,15 +98,18 @@ up.
 | --- | --- | --- |
 | `COUCHELEPHANT_DATA` | `/data` in Docker | The data folder. The installers use `C:\ProgramData\CouchElephant` on Windows, `~/Library/Application Support/CouchElephant` on macOS and `/var/lib/couchelephant` on Linux |
 | `COUCHELEPHANT_PORT` | `8710` | The port it listens on |
-| `COUCHELEPHANT_DB` | `/data/couchelephant.db` | The main database |
+| `COUCHELEPHANT_DB` | `couchelephant.db` in the data folder | The main database |
 | `COUCHELEPHANT_AUTH_DB` | next to the main one | Accounts and sessions |
-| `COUCHELEPHANT_LOGOS` | `/data/logos` | Cached channel artwork |
+| `COUCHELEPHANT_LOGOS` | `logos` in the data folder | Cached channel artwork |
 | `COUCHELEPHANT_RECORDINGS` | `/recordings` in Docker; `recordings` in the data folder for the installers | Where CouchElephant DVR keeps its files. It is off unless this folder exists. **Settings, Recording, Storage** can pick another folder later, and the choice there wins |
-| `COUCHELEPHANT_LIBRARY` | `/library` in Docker | Plex houses only: the Plex library folder a finished recording is moved into. With no Plex, finished recordings go to `library/` inside the recordings folder |
+| `COUCHELEPHANT_LIBRARY` | `/library` in Docker | The Plex library folder a finished recording is moved into, in a Plex house or with **Also send recordings to Plex**. Without it, finished recordings go to `library/` inside the recordings folder |
 | `COUCHELEPHANT_ADDRESS` | none | The address of this machine on your home network, such as `192.168.1.20`. The QR code under Settings carries it. Set it when the container is on Docker's bridge network, where it cannot see that address itself. **Address the apps use** in **Settings, Devices and remote access, Devices** does the same and wins over this. With **Allow access from outside your home network** on, the QR code is an `https://` address |
 | `PUID`, `PGID` | none | Docker only. Run CouchElephant as this user and group, so it can write the folders Plex makes in your library. Set them to the user Plex runs as (on Unraid, usually `99` and `100`). Without them the container runs as root, as before. `PGID` defaults to `PUID`. The user keeps the group of every `/dev/dri` device, so hardware encoding still works. CouchElephant takes over only `/data` and `/recordings`, never the library |
 | `COUCHELEPHANT_FFMPEG`, `COUCHELEPHANT_FFPROBE`, `COUCHELEPHANT_COMSKIP`, `COUCHELEPHANT_FPCALC` | the bundled copy, else `PATH` | Use this program instead |
 | `COUCHELEPHANT_RECON_URL` | `https://recon.couchelephant.app` | The hub for [commercial fingerprints](../deploy/recon-worker/README.md) |
+| `COUCHELEPHANT_RELEASES_URL` | GitHub's latest release | Where it checks for a new version. Set it empty to turn the check off |
+| `COUCHELEPHANT_LOG_STDOUT` | `1` | `0` keeps the log out of `docker logs` |
+| `COUCHELEPHANT_AI_HOME` | a folder in the data folder | Where the AI service programs and their sign-ins live |
 | `TZ` | `UTC` | The container's clock |
 
 Everything else is a setting in the app, not an environment variable, because
@@ -182,7 +184,7 @@ The Apple TV app and the iPhone and iPad app play what CouchElephant
 records, tune live channels, show the guide, and record from it. They are
 free to download from the
 [App Store](https://apps.apple.com/app/id6835290009) (all countries except
-China mainland; the EU is waiting on Apple's trader review). They have a
+China mainland). They have a
 30-day free trial, then a one-time unlock.
 The first run lists every CouchElephant on your home network by name; pick
 yours. If none shows after a few seconds, or the app was not allowed to look
@@ -205,8 +207,8 @@ Open `http://your-host:8710` and pick **No Plex** on the welcome page.
    box or an emulator by address if it is not listed.
 2. **IPTV playlists.** Optional. Add an M3U playlist by link or file, with its
    own user agent, headers and stream limit.
-3. **Guide.** Add an XMLTV file or link. Channels link to the guide by
-   `tvg-id`, number or name. You can change any link under **Settings,
+3. **Guide.** Sign in to your Schedules Direct account, or add an XMLTV file or
+   link. Channels link to the guide by `tvg-id`, number (Schedules Direct) or name. You can change any link under **Settings,
    Guide, Channels**. A channel with no guide can still be watched live and recorded
    by time.
 
@@ -287,7 +289,7 @@ choices look right.
 
 Off for a new install. **Settings, Notifications.**
 
-Nothing is sent until you press **Add a notification**. Add as many as you like, name each
+Nothing is sent until you fill in **Add a notification** and press **Save**. Add as many as you like, name each
 one, pick its **Type**, and tick which events it carries (**Problems** and **Activity**), so faults can go to one channel and
 recordings to another.
 

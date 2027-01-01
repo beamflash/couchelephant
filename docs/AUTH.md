@@ -60,8 +60,9 @@ Switching to Cloudflare mode fetches your team's signing keys first and refuses
 the change if it cannot reach them. A typo in the team domain would otherwise
 lock everyone out of a box that may not be reachable another way.
 
-For the same reason, turning sign-in **off** is always allowed from inside. If
-Access breaks, reach the box on your own network and switch back.
+For the same reason, turning sign-in **off** is allowed from inside. If Access
+breaks, reach the box on your own network and switch back. With access from outside
+your home network on, turn that off first.
 
 ## Away from home
 

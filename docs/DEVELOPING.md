@@ -74,7 +74,8 @@ body does. A careless replace over the whole file puts your script in the
 
 `base.html` asks for the stylesheet and each script as
 `/static/js/ce.js?v={{ asset_v }}`, where
-`asset_v` is the version plus the newest modification time under `app/`. Drop
+`asset_v` is the version plus the newest modification time under `app/static/` and
+of the templates that carry their own script or style. Drop
 the query and a deploy stops reaching the browser: the server has the new file,
 the browser keeps yesterday's, and a fix you have shipped and tested looks like
 it was never made.

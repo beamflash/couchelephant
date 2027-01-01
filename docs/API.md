@@ -4,8 +4,9 @@ Everything the browser does, it does through these. There is no separate
 public API and no versioning: this is one app talking to itself, written down
 so you can drive it from a script if you want to.
 
-With sign-in on, every path except the sign-in screens and `/healthz` needs a
-session. An unauthenticated call to anything under `/api/` gets `401` with a
+With sign-in on, every path needs a session except the sign-in and first-run
+screens, `/healthz`, static files, `/api/tv/hello` and the two pairing calls. A
+paired device's key, or an `/hlsk/` pass for one recording, also gets in. An unauthenticated call to anything under `/api/` gets `401` with a
 JSON body rather than a redirect. A signed-in account without the `admin`
 role gets `403` on settings, accounts, backups, the database copy, and
 export/import. See [AUTH.md](AUTH.md).
@@ -14,7 +15,7 @@ export/import. See [AUTH.md](AUTH.md).
 
 | | |
 | --- | --- |
-| `GET /api/grid` | A window of the guide. `start`, `end`, `choffset`, `chlimit`, and `tab` (`favorites`, `news` or `sports`; left out means all), `since` (where the guide on screen begins: a tab picks its channels once, from there on, so paging stays steady) and `vcns` (more time for rows already drawn: only those channels come back). Returns channels (each with `favorite`) and airings for that window |
+| `GET /api/grid` | A window of the guide. `start`, `end`, `choffset`, `chlimit`, and `tab` (`favorites`, `news` or `sports`; left out means all), `since` (where the guide on screen begins: a tab picks its channels once, from there on, so paging stays steady) `vcns` (more time for rows already drawn: only those channels come back), `channel`, `sports`, and `f` and `x` (filters to include and exclude). Returns channels (each with `favorite`) and airings for that window |
 | `GET /api/program?airing_id=` | One program: every airing of it, which is live, the teams, and **why** it is being recorded if it is |
 | `GET /api/facets` | Counts for the secondary filter panel: kinds, genres and teams (omits the unbounded channels section). Lazy-loaded on the web guide when clicking **Filters** |
 | `GET /api/notices` | What is wrong with Plex right now, and how long it has been wrong |
@@ -71,7 +72,8 @@ other than `one` on a series pass, answers `400`.
 
 ## Guide sources, playlists and channels
 
-All of these need an administrator. A failure is `{ok: false, error}`.
+All of these need an administrator, except the two pictures (`/api/tv/art/...`),
+which any signed-in person or paired device may read. A failure is `{ok: false, error}`.
 
 | | |
 | --- | --- |
@@ -86,7 +88,7 @@ All of these need an administrator. A failure is `{ok: false, error}`.
 | `POST /api/channels/{vcn}` | `number` (like 7 or 7.1), `hidden`, `favorite`, `prefer` (`hdhr`, `iptv` or empty), `guide_channel_id` (an id, `none` for No guide, blank for automatic) |
 | `POST /api/prefer-kind` | `kind`: which tuner kind goes first when two carry a channel |
 | `GET /api/playlists` | Every playlist. Never a stream link |
-| `POST /api/playlists` | Add one: `name`, `location`, `hours` (1 to 168, 24), `max_streams` (1 to 16, 1), `user_agent`, `headers`, `number_start`, `number_from_name`, `ignore_tvg_chno` (`1` ignores the playlist's own numbers and counts up from `number_start`, which is then required). It is read first; answers `entries` and `big` (more than 500 entries: every channel starts off) |
+| `POST /api/playlists` | Add one: `name`, `location`, `hours` (1 to 168, 24), `max_streams` (1 to 16, 1), `user_agent`, `headers`, `live_buffer_seconds` (0 to 30, 10), `number_start`, `number_from_name`, `ignore_tvg_chno` (`1` ignores the playlist's own numbers and counts up from `number_start`, which is then required). It is read first; answers `entries` and `big` (more than 500 entries: every channel starts off) |
 | `POST /api/playlists/{id}` | Change any of those, and `enabled`. A new `location` is tried first, and nothing is saved if it fails. `clear_headers` drops the headers. With `ignore_tvg_chno` on, `tvg-chno`, `channel-number` and numbers in names are ignored: the enabled channels count up from `number_start` in playlist order, skipping numbers other sources hold. A channel keeps its number on later refreshes; a new one goes after the highest number this run handed out, so a removed channel's number is never handed on; your own number for a channel always wins. Turning it on or off, or changing `number_start` while on, renumbers once |
 | `POST /api/playlists/{id}/refresh` | Read it now |
 | `GET /api/playlists/{id}/groups` | The groups with their counts. With `group` (blank for none) and `q`, the channels in one, up to 200 |
@@ -122,7 +124,7 @@ Recorded list.
 | `POST /api/tv/pair/poll` | Open. `secret`. Answers `approved`, and the client's `key` exactly once |
 | `GET /api/tv/schedule` | Paired device. `offset`, `limit`, `start`, `end`. The schedule the web Agenda and Calendar draw: bookings and failed ones, with `more` for paging |
 | `GET /api/tv/expectations` | Paired device. What every pass is still waiting for, with `when` worded at the guide's precision |
-| `GET /api/tv/recordings/<id>/stream` | Paired device. The playlist address to play from, asked for when play starts. With sign-in on it is `/hlsk/<pass>/<uid>/master.m3u8`, a pass for one recording (24 hours, signed with a server secret kept outside the database, ends when the device is deleted or re-keyed), for a TV that fetches the stream itself over AirPlay; the segments inherit the pass from the path |
+| `GET /api/tv/recordings/<id>/stream` | Paired device. The playlist address to play from, asked for when play starts. With sign-in on it is `/hlsk/<pass>/<uid>/master.m3u8`, a pass for one recording (24 hours, signed with a server secret kept outside the database, ends when the device is deleted or re-keyed), for a TV that fetches the stream itself over AirPlay; the segments inherit the pass from the path. `cut=1` returns Plex's cut version when one is held |
 | `GET /api/tv/devices` | Administrators. Paired televisions, and codes waiting |
 | `POST /api/tv/devices/approve` | Administrators. `code`. Lets that television in |
 | `POST /api/tv/devices/{id}/delete` | Administrators. Locks that television out |
@@ -132,21 +134,21 @@ Recorded list.
 | `GET /api/tv/recordings/{id}/previews` | The small pictures along a recording or a live channel, for the preview over a scrub bar: `every` (seconds between pictures, 10), `count` (made so far), `done`, and `url` with `{n}` for picture n, which is at n times `every` seconds of player time. Ask again every 20 seconds or so until `done` |
 | `GET /api/tv/recordings/{id}/previews/{n}.jpg` | One picture, 320 pixels wide. 404 while it is not made yet: show the time alone. Never made on the request |
 | `GET /api/tv/recordings/{id}/now` | The guide program on screen at `seconds` into a recording or a live channel. For a live session (`kind` `live`), and for a recording a live tune joined when asked with `live=1`, the answer also has `scrub`, what the bottom bar draws: the program's own window, where the player is in it, and which slices the live copy holds. It comes from the copy itself (each segment's write time), not from the session's start, so it stays right after the copy restarts from the broadcast's end or the tuner stalls. Ask again every 10 seconds so `captured` keeps growing, and at once when the position passes `duration` or goes below 0. Every field but the epoch ones is seconds from the program's start. `fallback` (bool): the guide has no program, so the window is the time on the channel (`begins_at` the oldest captured picture, `ends_at` the newest, and it grows). `title`. `begins_at`, `ends_at` (epoch seconds), `duration`. `position`: where `seconds` is. `captured`: `[[start, end], ...]`, the unbroken slices the copy holds, clipped to the program. `player_captured`: the same slices in player time, one to one with `captured`; program position = `captured[i][0] + (t - player_captured[i][0])`, and the player seeks to `player_captured[i][0] + (p - captured[i][0])`. A hole means the tuner sent nothing there; the copy has no hole, so player time is continuous across it. `player_offset`: program seconds at player time 0 by the newest slice, a single-number shortcut when there is one slice. `started_at`: epoch at player time 0 by the newest slice. `live_edge`: the newest captured second. Past a program's end, asking with the new `seconds` returns the next program with its own window. The web, iPad, iPhone and Apple TV players all draw their own bar from `scrub`. Example: `{"fallback": false, "title": "News at Ten", "begins_at": 1800000000, "ends_at": 1800001800, "duration": 1800, "position": 540, "player_offset": 480, "started_at": 1799999520, "captured": [[480.0, 520.0], [540.0, 600.0]], "player_captured": [[0.0, 40.0], [40.0, 100.0]], "live_edge": 600.0}` |
-| `POST /api/tv/recordings/{id}/position` | `seconds`. Where the player is. Also the "somebody is watching" signal that holds back the move to Plex. Optional `epoch` form field (defaults to `-1`): for Plex rows, maps `seconds` from that epoch to the current one and returns `{"ok": true, "switch": {"epoch": n, "position": q, "removed_break": bool, "banner": "..."}}` when a newer epoch is active. Sending `cut=1` or `uid=<cut_uid>` marks a held cut version as played without storing a resume position |
+| `POST /api/tv/recordings/{id}/position` | `seconds`. Where the player is. Also the "somebody is watching" signal that holds back the move to Plex. Optional `epoch` form field (defaults to `-1`): for Plex rows, maps `seconds` from that epoch to the current one and returns `{"ok": true, "switch": {"epoch": n, "position": q, "removed_break": bool, "banner": "..."}}` when a newer epoch is active. Sending `cut=1` or `uid=<cut_uid>` marks a held cut version as played without storing a resume position. Optional `event` tells commercial fingerprints about a skip or a rewind |
 | `POST /api/tv/live/{vcn}` | Watch a channel now. Joins a recording of that channel if there is one (at the recording's own size), or a live session of it at the same size, so no second tuner is used. `height` (240 to 1080) asks for a smaller copy: it rounds up to 360, 540 or 720, and above 720 is full size, as is no `height`. A second size of a channel already on follows that session's capture and takes no tuner. `409 {"ok": false, "no_tuner": true, "error": "No free tuner for 41.1. Every tuner is in use."}` at once when no tuner is free and nothing can be joined; `409 {"ok": false, "no_tuner": false, "error": "This server is already making N live channels. Remove a tile first."}` past the `live_copies_max` setting (a join never counts); `400` for a bad `height` or a channel that cannot be watched. A recording in the answer carries `height` (lines high, `null` for full size). An optional `token` (any text of the app's own, new for each start) names the start so it can be taken back with `/api/tv/live/cancel`; a start canceled before it answered says `410 {"ok": false, "error": "That start was canceled."}` |
 | `POST /api/tv/live/cancel` | The player left before the start it named with `token` played. The session that start made ends at once, or as soon as the start finishes when it is still under way (a cancel is remembered for two minutes). A session another player joined is never ended by it, and a start that only joined something is left alone. Always `{ok: true}`; an older server answers `404` or refuses it, which an app can ignore |
 | `POST /api/tv/live/{id}/stop` | The player closed. Gives the tuner back at once. A session other sizes follow keeps its capture for them and ends with the last of them |
-| `POST /api/tv/live/{id}/keepalive` | Still watching. Live viewing nobody keeps alive is closed after a minute and its tuner given back. `404` once it has ended (also for a session stopped while other sizes still follow it: its capture runs on for them, under their sessions in `/api/tv/tuners`), with the server's reason as `error` for ten minutes: "Ended: a recording of {title} needed this tuner.", "Ended: nobody was watching it." or "Ended: live TV stops after 12 hours."; after that, or for a session the player stopped itself, "That session has ended." |
+| `POST /api/tv/live/{id}/keepalive` | Still watching. Form `paused` (`1` or `0`). A session whose last keepalive said `paused=0` is closed after a minute of silence and its tuner given back. One that said `paused=1`, or never said, is held for the pause limit (`live_pause_minutes`, 30), unless another channel needs the tuner. `404` once it has ended (also for a session stopped while other sizes still follow it: its capture runs on for them, under their sessions in `/api/tv/tuners`), with the server's reason as `error` for ten minutes: "Ended: a recording of {title} needed this tuner.", "Ended: nobody was watching it." or "Ended: live TV stops after 12 hours."; after that, or for a session the player stopped itself, "That session has ended." |
 | `POST /api/tv/live/{id}/record` | Record the broadcast currently airing on that live session's channel using CouchElephant's recorder, taking over the active capture on the same tuner without interrupting the viewer. Answers `{ok: true, airing}` on success, or `{ok: false, error}` (`400`, `404`, `409`) if the channel has no guide data, is encrypted, is already recording, or the recorder is off |
 | `GET /api/tv/multiview/layouts` | Every saved household multiview layout, newest `updated_at` first: `{ok: true, layouts: [{id, name, channels: [{number, name, missing?}], focus, featured, updated_at}]}` |
 | `POST /api/tv/multiview/layouts` | Save a named multiview layout: form `name` (1 to 40 characters, unique case-insensitively), `channels` (JSON array of 2 to 9 channel numbers), `focus`, optional `featured`, and optional `replace=1` to overwrite an existing name. Answers `409 {ok: false, exists: true, error}` on name collision without `replace=1`, and caps the house at 30 layouts |
 | `POST /api/tv/multiview/layouts/{id}/rename` | Rename a saved multiview layout (`name` form field). Answers `409` on name collision and `404` when gone |
 | `POST /api/tv/multiview/layouts/{id}/delete` | Delete a saved multiview layout. Answers `404` when gone |
-| `GET /api/tv/tuners`, `POST /api/tv/tuners`, `POST /api/tv/tuners/{id}`, `DELETE /api/tv/tuners/{id}` | HDHomeRun boxes: list with what each tuner does, add by `address`, turn on or off with `enabled`, remove. Administrators change them. A playlist is changed under Playlists instead. Each `ours` tuner line names the `session` (the row id, as a string), its `vcn` and its `kind` (`live` or `recording`). `feeds` is the `live_copies_max` setting when it is 1 to 8, else `null`. With `channels=1` it adds `free_by_channel`, `{vcn: free tuners on the boxes that carry it}`, from one status read of every box |
+| `GET /api/tv/tuners`, `POST /api/tv/tuners`, `POST /api/tv/tuners/{id}`, `DELETE /api/tv/tuners/{id}` | HDHomeRun boxes: list with what each tuner does, add by `address`, turn on or off with `enabled`, set `live_buffer_seconds` (0 to 30, 0), remove. Administrators change them. A playlist is changed under Playlists instead. Each `ours` tuner line names the `session` (the row id, as a string), its `vcn` and its `kind` (`live` or `recording`). `feeds` is the `live_copies_max` setting when it is 1 to 8, else `null`. With `channels=1` it adds `free_by_channel`, `{vcn: free tuners on the boxes that carry it}`, from one status read of every box |
 | `GET /api/tv/guide/meta` | Filter bar setup for `source` (`all`, `antenna`, `m3u:<id>`): `version`, `guide_start`, `guide_end`, `favorites_count`, `total_channels`, `sources`, `curated_genres`, `groups` (IPTV groups capped at 250 for `all` or 500 for one playlist), and `groups_truncated` |
 | `GET /api/tv/guide/groups` | Search IPTV `group_title` values for large playlists: `source`, `q`, `limit` (1 to 500, default 100). Answers `groups`, `total`, and `truncated` |
 | `GET /api/tv/guide` | Keyset-paginated grid when any pagination or filter parameter (`paged`, `limit`, `cursor`, `direction`, `anchor`, `vcns`, `start`, `source`, `category`, `category_kind`, `favorites`) is passed: `limit` (1 to 100, default 60), `cursor` (`vcn_major:vcn_minor:vcn`), `direction` (`after`, `before`, `around`), `anchor`, `vcns` (comma-separated, max 60 VCNs for horizontal time-chunk fetches; `400` above 60), `start`, `hours` (1 to 24, default 6), `source`, `category`, `category_kind` (`genre` or `group`), `favorites` (`0` or `1`), `f`, `x`, `tab`. Answers `applied_filter` (including `fallback_applied`), `prev_cursor`, `next_cursor`, `has_prev`, `has_next`, `guide_start`, `guide_end`, and `channels`. Without those parameters, falls back to the legacy unpaged window capped at 500 channels (favorites and Antenna first) |
-| `GET /api/tv/guide/jump` | Jump directly to `vcn` (also checks `<n>.1` when no dot is given; `404` if not shown). Takes `source`, `category`, `category_kind`, `favorites`, `start`, `hours` (default 6), `limit` (default 60), `f`, `x`. Answers `target_vcn`, `filter_cleared`, `cleared_reason`, and `window` centered around the channel, temporarily clearing active filters if the channel is outside them |
+| `GET /api/tv/guide/jump` | Jump directly to `vcn` (also checks `<n>.1` when no dot is given; `404` if not shown). Without `vcn`, `position` (`top`, `q1`, `half`, `q3`, `bottom`) or `fraction` (0 to 1) jumps that far down the filtered list. Takes `source`, `category`, `category_kind`, `favorites`, `start`, `hours` (default 6), `limit` (default 60), `f`, `x`. Answers `target_vcn`, `filter_cleared`, `cleared_reason`, and `window` centered around the channel, temporarily clearing active filters if the channel is outside them |
 | `GET /api/tv/guide/search` | Split `Channels \| Programs` search: `q`, `source`, `category`, `category_kind`, `favorites`, `scope` (`filtered` or `all`, default `filtered`), `ch_limit`, `ch_offset`, `prog_limit`, `prog_offset` (1 to 100, default 50). Answers `default_tab` (`channels` or `programs`), `channels_count`, `programs_count`, `recordings_count`, `programs_total`, `channels_has_more`, `programs_has_more`, `channels` (with `on_now`), `airings`, and `recordings` (unscoped across all recordings) |
 | `GET /api/tv/search?q=` | Legacy guide search: `airings` whose title, show, description or channel match, soonest first, then `recordings` whose title matches. `limit` caps the airings (60), and `tab` narrows airings and recordings. Uses FTS5 for queries of 3 or more characters |
 | `GET /api/tv/guide/facets` | The `/api/facets` counts, for paired apps |
@@ -165,7 +167,7 @@ Recorded list.
 | `GET /api/tv/schedule/failure?airing_id=` and `POST /api/tv/schedule/retry` | Why a booking failed, and try it again now. The same answers as `/api/schedule/failure` and `/api/schedule/retry` below |
 | `POST /api/tv/record/cancel` | Cancel one booking, with either recorder. `airing_id` |
 | `GET /api/tv/recordings` | `upcoming`: what is set to record, each with `booked_by` and `recorder`. `recorded`: everything recorded, each with `group` and `category` (`sports`, `tv`, `movies`). `passes`: every pass and Plex rule, each with `tab` (`sports` or `season`) and `upcoming`, how many of its bookings have not started. A pass that was deleted with recordings left booked is one more row with `who` `orphan`, titled "Title (pass deleted)", `lost_id`, `upcoming` and `can_follow` |
-| `POST /api/tv/passes/{id}` | Change a pass from a television. Any of `recorder`, `enabled`, `networks` (JSON), `start_minutes`, `end_minutes`. Only what is sent is changed |
+| `POST /api/tv/passes/{id}` | Change a pass from a television. Any of `recorder`, `enabled`, `networks` (JSON), `start_minutes`, `end_minutes`, `channels_per_game`. Only what is sent is changed |
 | `POST /api/tv/passes/{id}/delete` | Stop following. `who`: `ce` for a pass, `plex` for a Plex rule. `cancel_upcoming` (`1` or `0`, default `0`): `1` also cancels what the pass booked and has not started, with either recorder, and the answer has `cancelled`. Recording, finished and moved recordings are never touched. If Plex cannot cancel, nothing changes and the answer is `502` |
 | `GET /api/tv/passes/lost` | Passes that were deleted with recordings left booked, one per lost pass: `lost_id`, `title`, `upcoming`, `can_follow` |
 | `POST /api/tv/passes/lost/{lost_id}/cancel` | Cancel every upcoming booking of a lost pass |
@@ -173,7 +175,7 @@ Recorded list.
 | `POST /api/tv/record/move` | Hand one booked broadcast to the other recorder. `airing_id`, `recorder` |
 | `POST /api/tv/recordings/{id}/retry` | Give a finished recording to Plex again now, instead of waiting for the automatic try. Answers `outcome` and a `message`: `started`, `queued` (another is being copied first), `copying` (already is), `converting` (the viewing copy is still being made) or `watched` (somebody watched it a moment ago). `409` unless it is finished or moving. `GET /api/tv/recordings` gives such a row `handover_error` (the reason, in words) and `retry_in` (seconds to the automatic try) |
 | `POST /api/tv/recordings/{id}/delete` | Delete for good, from Plex too. `403` unless this television's Allow delete is on. Optional `in_plex` form field (`"1"` or `"0"`): on a Plex recording, overrides the `plexrec_delete_in_plex` setting; omitted follows the setting |
-| `POST /api/tv/devices/{id}/settings` | Administrators. `allow_delete` for one television |
+| `POST /api/tv/devices/{id}/settings` | Administrators. `allow_delete` and `allow_settings` for one television. Only what is sent is changed |
 | `GET /hls/{uid}/index.m3u8` | The viewing copy, as an HLS playlist. `?start=0` marks it to open at its first second, which is how a player starts a recording that is still growing from the beginning. `?e=<epoch>` checks `source_epoch` on Plex rows (or rows with `source_epoch > 0`) and returns `404` on mismatch |
 | `GET /hls/{uid}/master.m3u8` | The same, as a master playlist (carries `?e=<epoch>` when present) |
 | `GET /hls/{uid}/seg00000.ts` ... | Its segments (inherit `?e=<epoch>` from the playlist) |
@@ -216,10 +218,10 @@ Each recording object in `/api/tv/home`, `/api/tv/recordings` and
 
 | | |
 | --- | --- |
-| `GET /api/rules` | Every rule, ours and Plex's own, with what it follows and where it may record from, and `upcoming` for each of ours. Lost passes come last as `who` `orphan` |
+| `GET /api/rules` | Every rule, ours and Plex's own, with what it follows and where it may record from, and for each of ours `upcoming`, `keep`, `keep_n`, `keep_next` (what the keep rule deletes next) and `keep_all`. Lost passes come last as `who` `orphan` |
 | `GET /api/rules/options` | Plex's own choices for a rule. `kind` (`team`/`series`), `team_id` or `series` |
-| `POST /api/rules` | Create one. `kind` is `team`, `series` or `smart`. With no source limit a team or series rule becomes a plain Plex rule instead; a smart one is always ours. `channels_per_game` (below) makes a team pass ours too |
-| `POST /api/rules/{id}` | Change a pass: `networks`, `channels`, `enabled`, `settings`, `channels_per_game`, and for a smart pass `filter` and `name` |
+| `POST /api/rules` | Create one. `kind` is `team`, `series` or `smart`. A team or series rule becomes a plain Plex rule only when Plex is the recorder, Plex guides the program, and there is no source limit and no `channels_per_game` (below). Every other one is a CouchElephant pass, and a smart one is always ours |
+| `POST /api/rules/{id}` | Change a pass: `networks`, `channels`, `enabled`, `settings`, `channels_per_game`, `keep` (`all`, `last_n` or `days_after_watched`) with `keep_n` (1 to 3650), and for a smart pass `filter` and `name` |
 | `GET /api/filter/fields` | What a smart filter can ask about: fields, the comparisons each kind accepts, the values in your guide, and how much of it carries a content rating |
 | `POST /api/filter/preview` | Count what a filter would record before creating it. `filter` (JSON tree), `networks`, `channels`. Returns the count, a sample, and a warning when it is loose |
 | `GET /api/rules/{id}/upcoming` | What that pass will record next, and why it chose each broadcast |
@@ -410,19 +412,21 @@ reports a day leave one install.
 The document written to Firestore has exactly these fields, and the rules
 refuse anything else: `reportId` (32 hex, also the document id), `sealed`
 (bytes, at most 900,000), `size`, `created` (a timestamp up to 30 days old),
-`source` (`web`, `ios`, `ipados`, `tvos` or `server`), `appVersion`, `keyId`
+`source` (`web`, `ios`, `ipados`, `tvos`, `android`, `androidtv` or `server`), `appVersion`, `keyId`
 and `installId` (random, made once). Nothing in it is readable without the
 owner's private key.
 
 ## Health
 
 `GET /healthz` needs no sign-in and returns whether it is configured, whether
-preview mode is on, the last sync, and how many airings and passes it holds.
+preview mode is on, the last sync, how many airings and passes it holds, and how many channels have a
+logo. The public demo answers only `ok`.
 Useful as a container health check.
 
 ## Shapes
 
-Everything under `/api/` answers JSON. Success is `{"ok": true, ...}`. Failure
+Calls under `/api/` answer JSON, except pictures, the QR code and downloads.
+Success is mostly `{"ok": true, ...}`. Failure
 is `{"ok": false, "error": "..."}` with a matching status code, and the error
 is a sentence meant for a person, not a code.
 

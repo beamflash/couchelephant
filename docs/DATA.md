@@ -10,7 +10,7 @@ What cannot be rebuilt is what you decided:
 | | |
 | --- | --- |
 | Passes | teams, programs, smart filters, their source limits and Plex settings |
-| Recordings you booked | and which pass booked each one |
+| Recordings booked in Plex | and which pass booked each one |
 | Channel artwork | the images you supplied, and the files themselves |
 | Channel languages | the language you set by hand on a channel |
 | Favorite channels | the channels you starred, one list for the whole house |
@@ -18,6 +18,10 @@ What cannot be rebuilt is what you decided:
 | Accounts | local users, their preferences, and Cloudflare identities |
 | Multiview layouts | the saved household layouts |
 | Notifications | where notifications go, and which events each one carries |
+
+Three things are not in an export or a database copy: the keep rule of a pass, the
+recordings CouchElephant DVR has booked (passes book theirs again), and your guide
+sources, playlists and channel links.
 
 Three ways to protect it, under **Settings, Backup**. They guard
 against different accidents, so having more than one is not redundant.
@@ -51,7 +55,8 @@ database copy passwords, and the Discord webhook and Telegram or Notifiarr key o
 each notification are all credentials, and an export is a file that ends up
 in an email. A Discord webhook URL in particular is a bearer credential: whoever
 holds it can post into your channel. Tick the box if you are moving to a new
-machine and want them to come too.
+machine and want them to come too. The TMDB and TheSportsDB keys and the hashed
+account passwords are in the file either way, so keep it private.
 
 A notification without its password or key still travels, carrying its name, its kind and
 its event list, so a restore shows you what to paste back in rather than losing

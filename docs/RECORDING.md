@@ -1,7 +1,7 @@
 # How recording works
 
 CouchElephant records on its own, from HDHomeRun boxes, emulators and M3U
-playlists, with an XMLTV guide. Plex is optional. The parts below that name
+playlists, with a guide from Schedules Direct or XMLTV. Plex is optional. The parts below that name
 Plex apply only to a house that connects Plex's DVR.
 
 ## The problem
@@ -22,6 +22,10 @@ CouchElephant groups every airing of the same program, then picks one:
 2. Of what is left, prefer the airings flagged as a premiere.
 3. Among those, take the earliest.
 4. With no premiere flag anywhere, take the earliest usable airing and say so.
+
+Two settings can change the pick. When a game airs in several languages a few
+hours apart, your preferred language wins. When an antenna and a playlist carry
+the same channel, your tuner preference decides.
 
 The reason is kept with the choice, in those words, and shown in the app. If
 every airing is encrypted it says that rather than silently doing nothing.
@@ -61,7 +65,7 @@ declined and why. Open a pass to see what it will record next.
 
 ### Which teams you can follow
 
-Plex only knows the teams playing inside the guide it holds, about eleven days.
+Plex only knows the teams playing inside the guide it holds, about twelve days.
 On a real server that was **76 teams**: whoever happens to be on this week. You
 could not follow your team in the off-season, and a college side whose season
 starts in November was simply absent in August.
@@ -73,7 +77,7 @@ you pick from is the union of that and whatever Plex currently knows.
 | --- | --- |
 | NFL, NBA, MLB, NHL, WNBA, MLS, NWSL | every side |
 | NCAA | 929 schools, across football, both basketballs, baseball and hockey |
-| Premier League, La Liga, Serie A, Bundesliga, Ligue 1, Liga MX, and their second tiers | every side |
+| Premier League, La Liga, Serie A and Bundesliga, with their second tiers; Ligue 1 and Liga MX | every side |
 
 1,310 in total. Rebuild it with `python3 scripts/build_teams.py`.
 
@@ -176,7 +180,8 @@ and then finding it disallowed. When nothing qualifies it says so, by name:
 Networks come from Plex's own guide. It names a channel `41.1 KQGGDT (NBC)`,
 and that trailing parenthetical is the only affiliation Plex exposes; the
 tuner's channel list carries none. The name is used as it appears, without
-aliasing, so the picker shows exactly what your guide says.
+aliasing, so the picker shows exactly what your guide says. With an XMLTV or
+Schedules Direct guide there are no networks, so limit a pass by channel instead.
 
 ## Who owns a rule
 
@@ -190,8 +195,8 @@ Two systems can hold a recording rule, and the app always says which one will.
 | Can limit to several networks | yes | no |
 | Always takes the live broadcast | yes | no |
 
-The rule is simple. If nothing you set needs CouchElephant, it becomes an
-ordinary Plex rule and Plex takes it from there. Set a source limit on a
+The rule is simple. When Plex makes the recording and nothing you set needs
+CouchElephant, it becomes an ordinary Plex rule and Plex takes it from there. Set a source limit on a
 recurring choice and Plex cannot express it, so CouchElephant keeps the rule and
 books each airing itself.
 
@@ -202,8 +207,8 @@ updates as you change the options.
 
 Separate from who holds the rule is who records. With no Plex,
 CouchElephant always does, also when it [sends its recordings to a Plex
-server](#also-sending-recordings-to-plex-with-no-plex-house). In a Plex house Plex does by default, and nothing
-below applies to you unless you choose otherwise.
+server](#also-sending-recordings-to-plex-with-no-plex-house). In a Plex house CouchElephant does by
+default wherever CouchElephant DVR is on, and Plex does everywhere else.
 
 Plex has one fault no client can work around: a recording cannot be played
 from its start while it is still being made. Come home an hour into a game
@@ -213,8 +218,8 @@ carries one choice:
 
 | Recorded by | What happens |
 | --- | --- |
-| Plex (default) | Plex records it, pinned by CouchElephant, exactly as before |
-| CouchElephant | CouchElephant records it from the tuner. It plays from its first second while it is still recording, on the **Home** page and in the Apple TV app |
+| Plex | Plex records it, pinned by CouchElephant, exactly as before |
+| CouchElephant (default when it can record) | CouchElephant records it from the tuner. It plays from its first second while it is still recording, on the **Home** page and in the Apple TV, iPhone and iPad apps |
 
 The choice only appears in a Plex house, and only where the recorder can run,
 which means a recordings folder (`/recordings` in Docker) exists. See [Install](INSTALL.md#couchelephant-dvr).
