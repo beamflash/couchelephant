@@ -9,7 +9,8 @@ CouchElephant is a free, open source DVR server. It records live TV from an
 antenna tuner (HDHomeRun, or an emulator such as Threadfin or Dispatcharr) or
 an IPTV playlist (M3U). It reads the guide, follows your teams and shows, picks
 the live broadcast rather than the repeat, and plays recordings in its own web
-pages, even while they are still recording.
+pages, even while they are still recording. HDHomeRun owners get SiliconDust's free
+guide with one press.
 
 **Plex is not required.** CouchElephant runs on its own, with its own guide,
 its own recorder and its own library. If you already use Plex's DVR, you can
@@ -47,8 +48,8 @@ Community and support: [CouchElephant Discord](https://discord.gg/BYN5ymSXc7).
   sci-fi, not rated TV-MA, first shown after 2015, in HD".
 - **Limits a rule to some channels**, or to networks such as "only ABC, CBS and
   FOX" when Plex gives the guide.
-- **Waits for shows and games the guide does not list yet.** Guides reach about
-  two weeks ahead. CouchElephant shows what it is waiting for, and books it when
+- **Waits for shows and games the guide does not list yet.** Most guides reach
+  about two weeks ahead, the free HDHomeRun guide 2 days. CouchElephant shows what it is waiting for, and books it when
   the guide lists a real airing.
 - **Records from several tuners at once.** Antenna and playlist channels share
   one guide. A game on two channels is booked once.
@@ -85,7 +86,7 @@ keeps those rules itself and books each airing as it comes.
 
 It also tells you when Plex stops updating its guide.
 
-You can add an XMLTV guide or a playlist next to Plex. Plex channels stay with
+You can add the HDHomeRun guide, an XMLTV guide or a playlist next to Plex. Plex channels stay with
 Plex.
 
 ## What it looks like

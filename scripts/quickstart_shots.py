@@ -222,7 +222,7 @@ def main():
         page.click("#sdopen")
         page.fill("#sduser", "your-sd-username")
         page.fill("#sdpass", "invented-password")
-        shot(card, "qs-noplex-03-sd-signin")
+        shot(card, "qs-noplex-03-guide-step")
         page.click("#sdsignin")
         page.wait_for_selector("#sdfind", state="visible", timeout=20000)
         page.fill("#sdpostal", "66101")
@@ -232,7 +232,7 @@ def main():
         page.wait_for_selector("#sdmine .tbox", timeout=30000)
         page.wait_for_function("() => (document.querySelector('#sdverdict .vtext') || {})"
                                ".textContent", timeout=30000)
-        shot(card, "qs-noplex-04-sd-lineup")
+        shot(card, "qs-noplex-04-lineup-added")
         page.click("#sddone")
         page.wait_for_selector("#nstep3", state="visible", timeout=30000)
         shot(card, "qs-noplex-05-folder")

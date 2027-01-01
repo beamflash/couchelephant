@@ -180,8 +180,8 @@ and then finding it disallowed. When nothing qualifies it says so, by name:
 Networks come from Plex's own guide. It names a channel `41.1 KQGGDT (NBC)`,
 and that trailing parenthetical is the only affiliation Plex exposes; the
 tuner's channel list carries none. The name is used as it appears, without
-aliasing, so the picker shows exactly what your guide says. With an XMLTV or
-Schedules Direct guide there are no networks, so limit a pass by channel instead.
+aliasing, so the picker shows exactly what your guide says. With the
+HDHomeRun guide, an XMLTV file or Schedules Direct there are no networks, so limit a pass by channel instead.
 
 ## Who owns a rule
 

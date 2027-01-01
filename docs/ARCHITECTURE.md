@@ -27,7 +27,7 @@ readable by whoever inherits it.
 | `app/tuner.py` | Which tuner a recording uses: picking one, holding it, giving it back |
 | `app/playlist.py` | M3U playlists as tuners: read the list, number the channels, keep them |
 | `app/streamfeed.py` | Reads a playlist stream and hands the bytes to ffmpeg, so a stream login never shows on a command line |
-| `app/guides/` | **Where the guide comes from.** `__init__.py` runs each guide source on its schedule. `plex.py`, `xmltv.py` and `sd.py` (Schedules Direct) are the kinds. `linking.py` links each tuner channel to a guide channel. `keys.py` names a program by its source |
+| `app/guides/` | **Where the guide comes from.** `__init__.py` runs each guide source on its schedule. `plex.py`, `xmltv.py`, `hdhr.py` (SiliconDust's own guide, an XMLTV file with its own key and timing) and `sd.py` (Schedules Direct) are the kinds. `linking.py` links each tuner channel to a guide channel. `keys.py` names a program by its source |
 | `app/guides/index.py` | Materializes channel filter and VCN sort columns, maintains the 24-hour `channel_genres` bitmask table, and rebuilds `channels_fts` and `programs_fts` |
 | `app/guides/query.py` | Keyset-paginated `GET /api/tv/guide`, filter metadata (`guide_meta`), IPTV group search (`guide_groups`), and channel `guide_jump` queries |
 | `app/guides/search.py` | FTS5 split `Channels \| Programs` search (`search_guide`) and FTS5-backed legacy `search_legacy` |
@@ -256,8 +256,8 @@ install. The list is the mechanism, not a convenience.
 
 ## The sync loop
 
-A background task started at boot. Each guide source (Plex, an XMLTV file or
-link, or Schedules Direct) is a row in `guide_sources` with its own interval, and `guides.run_due`
+A background task started at boot. Each guide source (Plex, the HDHomeRun
+guide, an XMLTV file or link, or Schedules Direct) is a row in `guide_sources` with its own interval, and `guides.run_due`
 runs the ones that are due, one at a time, and refreshes playlists that are
 due. An XMLTV source reads its file, writes guide channels, programs and
 airings, and the linker then ties each tuner channel to a guide channel. With

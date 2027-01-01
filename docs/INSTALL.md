@@ -9,7 +9,7 @@
 - Either the installer for your system from [couchelephant.app](https://couchelephant.app), or Docker.
 
 **Plex is not required.** If you already run Plex's DVR, you can use Plex as
-the tuner and guide instead, or mix Plex with playlists and XMLTV guides.
+the tuner and guide instead, or mix Plex with playlists, the HDHomeRun guide and XMLTV guides.
 CouchElephant does not need to run on the same machine as Plex, and it never
 touches your media files.
 
