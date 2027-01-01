@@ -224,7 +224,7 @@ def _files(sid, urls, lib_keys=()) -> None:
         if root.exists():
             failed += 1
     # A download left behind by a run, when no other file source needs the folder.
-    if not db.one("SELECT 1 FROM guide_sources WHERE kind = 'xmltv'"):
+    if not db.one("SELECT 1 FROM guide_sources WHERE kind IN ('xmltv', 'hdhomerun')"):
         tmp = paths.data_dir() / "xmltv-tmp"
         if tmp.is_dir():
             for old in tmp.iterdir():

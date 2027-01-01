@@ -1336,7 +1336,9 @@ def _seed_guide_sources(conn):
                  "ON guide_sources(kind) WHERE kind = 'plex'")
     conn.commit()
     guides.ensure_plex_source()
-    conn.execute("UPDATE guide_sources SET next_run_at = 0")
+    # SiliconDust asks for a day between downloads, so a restart is no reason.
+    conn.execute("UPDATE guide_sources SET next_run_at = 0 "
+                 "WHERE kind != 'hdhomerun' OR last_ok_at IS NULL")
 
 
 def _heal_tuner_boxes(conn):

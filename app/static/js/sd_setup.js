@@ -19,6 +19,30 @@
     return fetch(url, opt).then(CE.readJson);
   }
 
+  // SiliconDust's own guide: one press, nothing to type.
+  function hdhrSetup(root) {
+    var box = root.querySelector('#hdhrchoice');
+    if (!box || box.dataset.wired) return;
+    box.dataset.wired = '1';
+    var v = box.querySelector('#hdhrverdict');
+    function say(kind, text) {
+      v.hidden = false;
+      v.className = 'verdict ' + kind;
+      v.querySelector('.vtext').textContent = text;
+    }
+    box.querySelector('#hdhradd').addEventListener('click', function () {
+      var b = this;
+      b.disabled = true;
+      say('busy', 'Asking your tuner...');
+      call('POST', '/api/guide-sources', {kind: 'hdhomerun'}).then(function (d) {
+        b.disabled = false;
+        if (!d.ok) { say('bad', d.error || 'Did not work.'); return; }
+        say('ok', 'Added. The guide loads in a few minutes.');
+        box.dispatchEvent(new CustomEvent('hdhr-added', {bubbles: true}));
+      }, function () { b.disabled = false; say('bad', 'Did not work.'); });
+    });
+  }
+
   function sdSetup(root) {
     var box = root.querySelector('#sdchoice');
     if (!box || box.dataset.wired) return;
@@ -176,5 +200,6 @@
   }
 
   CE.sdSetup = sdSetup;
-  document.addEventListener('DOMContentLoaded', function () { sdSetup(document); });
+  CE.hdhrSetup = hdhrSetup;
+  document.addEventListener('DOMContentLoaded', function () { sdSetup(document); hdhrSetup(document); });
 })(window);

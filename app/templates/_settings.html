@@ -352,7 +352,7 @@
       </section>
 
       <section data-sec="sources" data-tab="sources" data-tab-label="Guide data" hidden>
-        <div id="gsources" data-find="guide data sources remove xmltv schedules direct">
+        <div id="gsources" data-find="guide data sources remove xmltv schedules direct hdhomerun silicondust">
           <h2>Guide data</h2>
           <div id="gsrclist" class="tunerlist"></div>
           <div class="field" data-find="add xmltv guide url file">
@@ -370,6 +370,7 @@
             </div>
             <span class="help">Use a time correction only if every program shows at the wrong hour.</span>
           </div>
+          {% include "_hdhr_choice.html" %}
           {# The Schedules Direct form goes here. Off, nothing renders. #}
           {% include "_sd_choice.html" %}
           <span class="help bad" id="gsrcerr"></span>

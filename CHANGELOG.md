@@ -2,11 +2,23 @@
 
 ## 1.5.105 - 2026-12-31
 
-AI ad detection, measured again on recordings checked by hand. Break edges
+### Added
+
+- **The HDHomeRun guide, with one press.** SiliconDust, the maker of HDHomeRun,
+  gives its owners a free guide. Press **Use the HDHomeRun guide** on the setup page
+  or in Settings, Channel sources, Guide data. There is no account and nothing to
+  type. It lists the next 2 days, or 14 with SiliconDust's own DVR guide
+  subscription, so passes and bookings see only that far ahead.
+- **XMLTV guides that mark a program live or new** now use it: the live game is
+  picked over its replay. Only the older "premiere" mark was read before.
+
+### AI ad detection
+
+Measured again on recordings checked by hand. Break edges
 within one second of the real cut went from 54 of 116 to about 100 of 116, and
 the checks used about 14% fewer tokens.
 
-### Fixed
+#### Fixed
 
 - **Skip ad lands where the show comes back.** The pictures the AI looks at were
   taken 7 to 9 seconds after the time printed on them, so breaks often started
@@ -21,7 +33,7 @@ the checks used about 14% fewer tokens.
   known commercial could mark minutes of the show after it. On one football game
   that was 12 minutes. Now only the commercial itself counts.
 
-### Changed
+#### Changed
 
 - When the standard detector and the cuts agree on a break the AI found, the AI
   is not asked about its edges. That is where the tokens are saved.

@@ -88,3 +88,31 @@ def test_a_hand_set_link_to_a_dropped_row_still_shows_in_the_picker(page):
     page.wait_for_selector('.cnrow[data-vcn="902.1"] .cnlink:has-text("Beta Guide (Cable)")')
     assert db.one("SELECT guide_link_by FROM channels WHERE vcn = '902.1'")[0] == "user"
     assert page.csp_violations == []
+
+
+def test_one_press_adds_the_hdhomerun_guide(page, no_plex, monkeypatch):
+    from app.guides import hdhr
+    monkeypatch.setattr(hdhr, "device_auth", lambda: "KEY")
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="sources"]')
+    page.click('#settabs .tab[data-tab="sources"]')
+    assert "2 days" in page.locator("#hdhrchoice").inner_text()
+    page.click("#hdhradd")
+    row = page.locator('#gsrclist .tbox:has-text("HDHomeRun guide")')
+    row.wait_for()
+    assert "Once a day, at a random time" in row.inner_text()
+    page.click("#hdhradd")
+    page.wait_for_selector('#hdhrverdict.bad:has-text("already set up")')
+    assert page.csp_violations == []
+
+
+def test_no_hdhomerun_is_said_where_the_button_is(page, no_plex, monkeypatch):
+    from app.guides import hdhr
+    monkeypatch.setattr(hdhr, "device_auth", lambda: "")
+    page.goto("/settings")
+    page.wait_for_selector("#setnav .nav-item")
+    page.click('.nav-item[data-sec="sources"]')
+    page.click('#settabs .tab[data-tab="sources"]')
+    page.click("#hdhradd")
+    page.wait_for_selector('#hdhrverdict.bad:has-text("No HDHomeRun answered")')

@@ -78,7 +78,7 @@ which any signed-in person or paired device may read. A failure is `{ok: false, 
 | | |
 | --- | --- |
 | `GET /api/guide-sources` | Every guide source |
-| `POST /api/guide-sources` | Add one. `kind` is `xmltv` (the default; with `name`, `location`, `hours` 1 to 168, `offset_hours` -24 to 24). The guide is read first, and a guide that cannot be read is not saved. `kind=sd` (with `username`, `password`) adds a Schedules Direct source (unavailable in public demo mode or when `SD_ENABLED` is false) |
+| `POST /api/guide-sources` | Add one. `kind` is `xmltv` (the default; with `name`, `location`, `hours` 1 to 168, `offset_hours` -24 to 24). The guide is read first, and a guide that cannot be read is not saved. `kind=hdhomerun` takes nothing else and adds SiliconDust's guide, once, when a tuner gives its key. `kind=sd` (with `username`, `password`) adds a Schedules Direct source (unavailable in public demo mode or when `SD_ENABLED` is false) |
 | `POST /api/guide-sources/{id}` | Change `name`, `enabled`, and for XMLTV `hours`, `offset_hours`, `location` (blank keeps the one held). Plex cannot be turned off here |
 | `POST /api/guide-sources/{id}/refresh` | Read it now. `409` while another read runs |
 | `GET /api/guide-sources/{id}/remove-preview` | What removing it would take with it |

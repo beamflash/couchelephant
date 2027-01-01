@@ -20,8 +20,9 @@ server.
 - **Free and complete.** The server is MIT licensed. Every feature works from
   its own web pages, and nothing on the server is locked or paid. The one extra
   in the apps today is multiview.
-- **Bring your own guide.** Your own Schedules Direct account, an XMLTV file or
-  link, or your Plex DVR's guide.
+- **A guide with one press, or your own.** HDHomeRun owners get SiliconDust's free
+  guide (2 days ahead). For more, use your own Schedules Direct account, an XMLTV
+  file or link, or your Plex DVR's guide.
 - **Bring your own tuners.** HDHomeRun boxes and emulators, and M3U playlists,
   as many of each as you like. CouchElephant ships no channel lists and no
   stream links.
@@ -249,8 +250,8 @@ long, and, in a Plex house, which DVR makes new recordings (**Default DVR**).
 ## Getting started
 
 You need a tuner (an HDHomeRun, an emulator such as Threadfin or Dispatcharr,
-or an M3U playlist) and a guide (a Schedules Direct account, or an XMLTV file or
-link). If you already run Plex's DVR, Plex is enough.
+or an M3U playlist) and a guide. An HDHomeRun comes with one that lists 2
+days. A Schedules Direct account or an XMLTV file or link usually lists more. If you already run Plex's DVR, Plex is enough.
 
 The easiest way to install is the download page at
 [couchelephant.app](https://couchelephant.app), with installers for Windows,
@@ -283,8 +284,8 @@ and run `docker build -t couchelephant .`
 Open `http://your-host:8710`. The Welcome page asks whether you use Plex.
 
 - **No Plex:** CouchElephant finds HDHomeRun boxes on your network, or takes
-  one by address. Add a playlist if you have one, then a Schedules Direct or XMLTV
-  guide.
+  one by address. Add a playlist if you have one, then the HDHomeRun guide,
+  Schedules Direct or an XMLTV guide.
 - **Plex:** sign in with Plex, or put in your server address and token. The
   address has to work from inside the container, so `127.0.0.1` only works if
   Plex runs in it too.

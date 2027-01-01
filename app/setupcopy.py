@@ -152,7 +152,8 @@ def _guides(c, copy, missing):
         if need and not theirs.get(need):
             missing.append(row["name"])
         ids[row["id"]] = _put(c, "guide_sources", row, here)
-    c.execute("UPDATE guide_sources SET next_run_at = 0")
+    c.execute("UPDATE guide_sources SET next_run_at = 0 "
+              "WHERE kind != 'hdhomerun' OR last_ok_at IS NULL")
     return ids
 
 

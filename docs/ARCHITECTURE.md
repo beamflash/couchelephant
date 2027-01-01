@@ -216,7 +216,7 @@ take the other with it.
 | `ad_breaks` | Where the ads are in a recording |
 | `tv_devices` | Paired phones and televisions, with their hashed keys |
 | `tuner_boxes` | HDHomeRun boxes and emulators, and one row for each playlist |
-| `guide_sources` | Each place a guide comes from: Plex, an XMLTV file or link, or Schedules Direct |
+| `guide_sources` | Each place a guide comes from: Plex, SiliconDust's HDHomeRun guide, an XMLTV file or link, or Schedules Direct |
 | `guide_channels` | The channels of a non-Plex guide, which tuner channels link to |
 | `playlists`, `playlist_channels` | M3U playlists and their entries |
 | `channel_genres`, `channels_fts`, `programs_fts` | Indexes for browsing and searching the guide, rebuilt from it |

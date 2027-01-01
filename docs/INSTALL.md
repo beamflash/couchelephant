@@ -4,7 +4,8 @@
 
 - A tuner: an HDHomeRun box, an emulator such as Threadfin or Dispatcharr, or
   an M3U playlist from your own IPTV provider. Any number of each.
-- A guide: an XMLTV file or link, or your own Schedules Direct account.
+- A guide: SiliconDust's free guide for HDHomeRun owners (2 days ahead), an XMLTV
+  file or link, or your own Schedules Direct account.
 - Either the installer for your system from [couchelephant.app](https://couchelephant.app), or Docker.
 
 **Plex is not required.** If you already run Plex's DVR, you can use Plex as
@@ -207,8 +208,9 @@ Open `http://your-host:8710` and pick **No Plex** on the welcome page.
    box or an emulator by address if it is not listed.
 2. **IPTV playlists.** Optional. Add an M3U playlist by link or file, with its
    own user agent, headers and stream limit.
-3. **Guide.** Sign in to your Schedules Direct account, or add an XMLTV file or
-   link. Channels link to the guide by `tvg-id`, number (Schedules Direct) or name. You can change any link under **Settings,
+3. **Guide.** Press **Use the HDHomeRun guide** (free, 2 days ahead), sign in to your
+   Schedules Direct account, or add an XMLTV file or link. Channels link to the guide
+   by `tvg-id`, number (HDHomeRun guide and Schedules Direct) or name. You can change any link under **Settings,
    Guide, Channels**. A channel with no guide can still be watched live and recorded
    by time.
 

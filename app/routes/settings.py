@@ -40,8 +40,8 @@ from .. import (
     tuner,
     tunerbox,
 )
+from ..guides import hdhr, linking, plex_set_up, sd, sd_client, xmltv
 from ..guides import index as guide_index
-from ..guides import linking, plex_set_up, sd, sd_client, xmltv
 from ..plex import Plex, PlexError
 from ._shared import ZONES, current_user, page
 from .tv import _delete_words, _names, app_address, device_for
@@ -505,6 +505,12 @@ def guide_source_add(request: Request, kind: str = Form("xmltv"), name: str = Fo
         sha1 = sd_client.sha1_of(password) if password else ""
         password = ""
         return _sd_add(username.strip(), sha1)
+    if kind == "hdhomerun":
+        try:
+            sid = hdhr.add()
+        except ValueError as e:
+            return _no(str(e))
+        return JSONResponse({"ok": True, "source": _source_out(_source_row(sid))})
     if kind != "xmltv":
         return _no("Only XMLTV guides can be added here.")
     try:
@@ -745,7 +751,7 @@ def guide_source_edit(request: Request, source_id: int, name: str | None = Form(
         if changed or sets.get("enabled") == 1:
             sets["next_run_at"] = 0
     elif hours is not None or offset_hours is not None or location is not None:
-        what = "Schedules Direct" if row["kind"] == "sd" else "Plex"
+        what = {"sd": "Schedules Direct", "hdhomerun": "The HDHomeRun guide"}.get(row["kind"], "Plex")
         return _no(f"{what} has no settings here.")
     if sets:
         with db.tx() as c:

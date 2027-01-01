@@ -97,6 +97,14 @@ def _section(cats):
     return "shows"
 
 
+def _first_showing(el) -> int:
+    """1 for the airing to record: live, new or a premiere. A file that says
+    nothing of the kind gives 0 for all, and the earliest one wins."""
+    if el.find("live") is not None or el.find("premiere") is not None:
+        return 1
+    return 1 if el.find("new") is not None and el.find("previously-shown") is None else 0
+
+
 def _programme(el, offset_hours):
     """One <programme> as a dict, or None when it cannot be used."""
     start = _time(el.get("start"), offset_hours)
@@ -131,7 +139,7 @@ def _programme(el, offset_hours):
         "rating": _text(el.find("rating"), "value") if el.find("rating") is not None else None,
         "date": f"{date[:4]}-{date[4:6]}-{date[6:8]}" if re.fullmatch(r"\d{8}.*", date) else None,
         "year": int(date[:4]) if re.match(r"\d{4}", date) else None,
-        "premiere": 1 if el.find("premiere") is not None else 0,
+        "premiere": _first_showing(el),
     }
 
 

@@ -141,6 +141,11 @@ class Source:
     def interval_seconds(self, row) -> int:
         return 3600
 
+    def rested(self, row) -> bool:
+        """False when its maker asked for more time between two downloads, so
+        "refresh everything" and a restart leave it out."""
+        return True
+
     def after_run(self, row, ok: bool, detail: str, wait: int) -> int:
         """Seconds until the next run, once this one is done."""
         return wait
@@ -265,7 +270,7 @@ def refresh_all() -> list[tuple[int, bool, str]]:
         out = []
         for row in sources(enabled_only=True):
             cls = KINDS.get(row["kind"])
-            if cls is None or not cls().active(row):
+            if cls is None or not cls().active(row) or not cls().rested(row):
                 continue
             ok, detail = _run_row(row, int(time.time()), cls().interval_seconds(row))
             out.append((row["id"], ok, detail))
@@ -321,4 +326,4 @@ def _run_due(now):
     return out
 
 
-from . import index, plex, sd, xmltv  # noqa: E402,F401  (registers the plex, sd and xmltv kinds)
+from . import hdhr, index, plex, sd, xmltv  # noqa: E402,F401  (registers the kinds)

@@ -157,6 +157,7 @@
 
     <div class="setblock" id="nstep2" hidden>
       <h3>2. Guide</h3>
+      {% include "_hdhr_choice.html" %}
       {# The Schedules Direct choice goes here. Off, nothing renders. #}
       {% include "_sd_choice.html" %}
       <div class="field">
@@ -366,6 +367,7 @@
     });
   });
   $('nskip2').addEventListener('click', function () { show(3); });
+  $('hdhrchoice').addEventListener('hdhr-added', function () { show(3); });
   // Schedules Direct: its own Done goes on to the next step.
   if ($('sdchoice')) $('sdchoice').addEventListener('sd-done', function () { show(3); });
 

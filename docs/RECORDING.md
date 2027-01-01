@@ -1,7 +1,7 @@
 # How recording works
 
 CouchElephant records on its own, from HDHomeRun boxes, emulators and M3U
-playlists, with a guide from Schedules Direct or XMLTV. Plex is optional. The parts below that name
+playlists, with a guide from SiliconDust, Schedules Direct or XMLTV. Plex is optional. The parts below that name
 Plex apply only to a house that connects Plex's DVR.
 
 ## The problem
@@ -314,7 +314,7 @@ for movies, the same fields a Plex house uses, and press **Save**.
 
 | Stays as it was | Is added |
 | --- | --- |
-| The guide (Schedules Direct, XMLTV, playlists). Plex is never a guide source | Each finished recording moves into the Plex folder for its kind and Plex scans that library |
+| The guide (HDHomeRun guide, Schedules Direct, XMLTV, playlists). Plex is never a guide source | Each finished recording moves into the Plex folder for its kind and Plex scans that library |
 | CouchElephant makes every recording. Plex is never offered as the recorder | The same move, retries, folder checks, notices and **Retry now** as a Plex house |
 | Passes are CouchElephant's. Nothing is booked in Plex | Deleting a recording that is in Plex asks Plex to delete it too |
 
@@ -510,7 +510,8 @@ its program, which is why recording either of them counts as covering it.
 
 Plex's guide reaches about twelve days ahead. **No guide source anywhere
 reaches much further.** Schedules Direct is the licensed Gracenote reseller and
-accepts a request for at most 21 days; free XMLTV feeds do 7 to 14. This is not
+accepts a request for at most 21 days; free XMLTV feeds do 7 to 14, and the
+HDHomeRun guide does 2 (14 with SiliconDust's DVR guide subscription). This is not
 a licensing problem to spend money on: in August no broadcaster has decided
 what airs next March, so there is nothing to sell.
 

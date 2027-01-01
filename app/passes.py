@@ -193,7 +193,7 @@ def _channel_guide(vcn: str) -> str:
                "JOIN guide_sources s ON s.id = g.source_id WHERE c.vcn = ?", (vcn,))
     if not r:
         return "plex"
-    return f"xmltv:{r['sid']}" if r["kind"] == "xmltv" else r["kind"]
+    return f"xmltv:{r['sid']}" if r["kind"] in ("xmltv", "hdhomerun") else r["kind"]
 
 
 def guide_changed(rule) -> bool:

@@ -227,8 +227,11 @@ def _by_tvg_id(ch, gcs):
 
 
 def _by_number(ch, gcs):
-    """Rule 2: an SD lineup number is the box's GuideNumber."""
-    hits = [g["id"] for g in gcs if g["kind"] == "sd" and g["number_hint"] == ch["vcn"]]
+    """Rule 2: an SD lineup number is the box's GuideNumber. SiliconDust's own
+    guide is made for this house's boxes, so a playlist channel that happens to
+    have the number is not in it."""
+    kinds = ("sd",) if ch["made_by"] == "m3u" else ("sd", "hdhomerun")
+    hits = [g["id"] for g in gcs if g["kind"] in kinds and g["number_hint"] == ch["vcn"]]
     return hits[0] if len(hits) == 1 else None
 
 

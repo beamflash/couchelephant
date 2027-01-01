@@ -80,11 +80,11 @@
           var xml = s.kind === 'xmltv';
           return '<div class="tbox' + (s.enabled ? '' : ' off') + '" data-id="' + s.id +
             '" data-name="' + CE.esc(s.name) + '"><div class="tbhead"><b>' + CE.esc(s.name) +
-            '</b> <span class="dim">' + CE.esc(s.kind) + '</span>' +
+            '</b> <span class="dim">' + CE.esc(s.kind === 'hdhomerun' ? 'from SiliconDust' : s.kind) + '</span>' +
             (s.enabled ? '' : '<span class="pill">off</span>') +
             '<span class="tbact">' +
             (s.enabled ? '<button type="button" class="tiny" data-act="gsrc-refresh">Refresh now</button>' : '') +
-            (xml ? '<button type="button" class="tiny" data-act="gsrc-toggle">' +
+            (xml || s.kind === 'hdhomerun' ? '<button type="button" class="tiny" data-act="gsrc-toggle">' +
               (s.enabled ? 'Turn off' : 'Turn on') + '</button>' : '') +
             (s.removable
               ? '<button type="button" class="tiny danger" data-act="gsrc-remove">Remove</button>'
@@ -94,7 +94,8 @@
             (s.lineups ? '<div class="help">' + s.lineups.used + ' of ' + s.lineups.max +
               ' lineups used. ' + s.lineups.adds_left_today +
               (s.lineups.adds_left_today === 1 ? ' add' : ' adds') + ' left today.</div>' : '') +
-            '<div class="help">Every ' + s.interval_hours + ' hours' +
+            '<div class="help">' + (s.kind === 'hdhomerun' ? 'Once a day, at a random time'
+              : 'Every ' + s.interval_hours + ' hours') +
             (s.next_run_at ? ', next ' + CE.esc(when(s.next_run_at)) : '') + '</div>' +
             (s.removable || !CE.plex() ? '' : '<div class="help">Remove Plex in Settings, Channel sources, Plex server.</div>') +
             (xml ? '<details class="gsedit"><summary>Edit</summary>' +
@@ -168,6 +169,7 @@
       }, function () { add.disabled = false; say.textContent = 'Did not work.'; });
     });
     root.addEventListener('sd-changed', draw);
+    root.addEventListener('hdhr-added', draw);
     draw();
   }
 
