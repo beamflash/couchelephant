@@ -9,8 +9,8 @@ What cannot be rebuilt is what you decided:
 
 | | |
 | --- | --- |
-| Passes | teams, programs, smart filters, their source limits and Plex settings |
-| Recordings booked in Plex | and which pass booked each one |
+| Passes | teams, programs, smart filters, their source limits, keep rules and Plex settings |
+| Recordings you booked | with Plex or with CouchElephant DVR, and which pass booked each one |
 | Channel artwork | the images you supplied, and the files themselves |
 | Channel languages | the language you set by hand on a channel |
 | Favorite channels | the channels you starred, one list for the whole house |
@@ -19,9 +19,10 @@ What cannot be rebuilt is what you decided:
 | Multiview layouts | the saved household layouts |
 | Notifications | where notifications go, and which events each one carries |
 
-Three things are not in an export or a database copy: the keep rule of a pass, the
-recordings CouchElephant DVR has booked (passes book theirs again), and your guide
-sources, playlists and channel links.
+Your tuners, guide sources, playlists, AI services and channel links are not in an
+export or a database copy. A scheduled backup that includes the database files
+holds them too, and restoring it brings them back. Recordings that a pass booked
+with CouchElephant DVR are not carried: the pass books them again.
 
 Three ways to protect it, under **Settings, Backup**. They guard
 against different accidents, so having more than one is not redundant.
@@ -51,12 +52,12 @@ A backup only its own program can read is not much of a backup, and being able
 to look at what you are about to restore is worth more than a clever format.
 
 **Passwords and keys are left out unless you ask (Include passwords and keys).** The Plex token, the Cloudflare AUD, the
-database copy passwords, and the Discord webhook and Telegram or Notifiarr key on
+database copy passwords, the TMDB and TheSportsDB keys, and the Discord webhook and Telegram or Notifiarr key on
 each notification are all credentials, and an export is a file that ends up
 in an email. A Discord webhook URL in particular is a bearer credential: whoever
 holds it can post into your channel. Tick the box if you are moving to a new
-machine and want them to come too. The TMDB and TheSportsDB keys and the hashed
-account passwords are in the file either way, so keep it private.
+machine and want them to come too. The hashed account passwords are in the
+file either way, so keep it private.
 
 A notification without its password or key still travels, carrying its name, its kind and
 its event list, so a restore shows you what to paste back in rather than losing

@@ -22,7 +22,7 @@ import sqlite3
 import time
 import zipfile
 
-from . import db, paths, portable
+from . import db, paths, portable, setupcopy
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS backup_jobs (
@@ -132,6 +132,9 @@ def _strip_secrets(path):
         con.execute("UPDATE playlists SET location = '', headers = '{}'")
         con.execute("UPDATE playlist_channels SET url = ''")
         con.execute("UPDATE destinations SET webhook = NULL, token = NULL")
+        con.execute("UPDATE ai_providers SET api_key = ''")
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'backup_jobs'").fetchone():
+            con.execute("UPDATE backup_jobs SET passphrase = NULL")
         for row_id, raw in con.execute("SELECT id, settings FROM guide_sources").fetchall():
             try:
                 got = json.loads(raw or "{}")
@@ -301,8 +304,18 @@ def read_archive(dest: str, name: str, passphrase: str = "") -> bytes:
 
 def restore(dest: str, name: str, passphrase: str = "", replace: bool = True,
             version: str = "") -> dict:
-    """Put an archive back, after taking a safety copy of what is here now."""
+    """Put an archive back, after taking a safety copy of what is here now.
+
+    The export inside it holds the decisions. The database copy, when it has
+    one, also brings back the tuners, playlists, guide sources, AI services and
+    the choices made on channels (app/setupcopy.py)."""
     data = read_archive(dest, name, passphrase)
+    # A damaged copy or a running refresh is refused before anything changes.
+    with setupcopy.opened(data) as copy, setupcopy.no_refresh():
+        return _restore(dest, data, copy, replace, version)
+
+
+def _restore(dest, data, copy, replace, version):
     safety = None
     try:
         safety_dir = os.path.join(dest, "before-restore")
@@ -316,6 +329,7 @@ def restore(dest: str, name: str, passphrase: str = "", replace: bool = True,
         # A safety copy that cannot be written must not stop the restore the
         # user asked for; it is said in the answer instead.
         safety = None
-    report = portable.import_bytes(data, replace=replace, include_secrets=True)
+    report = portable.import_bytes(data, replace=replace, include_secrets=True, limit=False)
+    report["missing_links"] = setupcopy.bring_back(copy) if copy else []
     report["safety_copy"] = os.path.basename(safety) if safety else None
     return report

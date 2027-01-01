@@ -34,6 +34,7 @@ FOUR RULES, each of them a bug somewhere else first:
 import hashlib
 import json
 import os
+import time
 
 from . import auth, db, paths
 
@@ -56,7 +57,8 @@ STORES = {
         "table": "passes", "key": ("uid",), "pk": ("uid",), "db": "main",
         "cols": ("uid", "kind", "team_id", "team_name", "series_guid",
                  "series_title", "networks", "channels", "prefs", "filter",
-                 "label", "enabled", "recorder", "channels_per_game", "created_at"),
+                 "label", "enabled", "recorder", "channels_per_game", "keep", "keep_n",
+                 "created_at"),
         "label": "Passes",
     },
     "our_grabs": {
@@ -64,6 +66,21 @@ STORES = {
         "cols": ("airing_id", "program_guid", "title", "channel_vcn",
                  "begins_at", "source", "subscription", "pass_uid", "created_at"),
         "label": "Recordings we booked",
+    },
+    "bookings": {
+        # Single recordings booked with CouchElephant's own recorder that have
+        # not started. A pass books its own again, and a recording that has
+        # started is a file on this machine, so neither travels.
+        "table": "recordings", "key": ("uid",), "pk": ("uid",), "db": "main",
+        "cols": ("uid", "airing_id", "program_guid", "title", "show_title", "ptype",
+                 "season", "episode", "year", "section", "summary", "content_rating",
+                 "teams", "genres", "channel_vcn", "channel_title", "begins_at",
+                 "ends_at", "starts_at", "stops_at", "source", "created_at"),
+        "where": "kind = 'recording' AND state = 'scheduled' "
+                 "AND recorded_by = 'couchelephant' AND COALESCE(source, '') != 'pass'",
+        # The rows are the store's own, so removing one deletes it.
+        "whole_rows": True,
+        "label": "Recordings booked with CouchElephant DVR",
     },
     "channel_art": {
         # Only the artwork you supplied. The rest of the row is guide data.
@@ -126,7 +143,8 @@ STORES = {
 
 # Kept out of an export unless the user asks. A token in a file is a token in
 # whatever the file lands in.
-SECRET_SETTINGS = frozenset(("plex_token", "cf_aud", "pg_password", "my_password"))
+SECRET_SETTINGS = frozenset(("plex_token", "cf_aud", "pg_password", "my_password",
+                             "tmdb_key", "sportsdb_key"))
 
 # Never durable, whoever asks. These describe what this machine last did, not
 # anything anybody decided. `backingstore_status` in particular is written by
@@ -264,7 +282,9 @@ def remove_row(con, spec, key_cols, parts) -> None:
     languages) clears those columns instead: deleting the row would delete the
     whole channel, which the guide owns."""
     where = " AND ".join(f"{c} = ?" for c in key_cols)
-    if spec.get("where"):
+    if spec.get("whole_rows"):
+        con.execute(f"DELETE FROM {spec['table']} WHERE {where} AND {spec['where']}", parts)
+    elif spec.get("where"):
         clear = [c for c in spec["cols"] if c not in spec["pk"]]
         old = None
         if "custom_logo" in clear:
@@ -278,16 +298,67 @@ def remove_row(con, spec, key_cols, parts) -> None:
         con.execute(f"DELETE FROM {spec['table']} WHERE {where}", parts)
 
 
-def apply(name: str, rows: list[dict], delete_missing: bool = False) -> tuple[int, int]:
+def _apply_bookings(con, rows) -> int:
+    """Book again what the rows name. One whose time has passed is left out, a
+    recording that has started is never touched, and a slot already booked here
+    is not booked twice."""
+    spec = STORES["bookings"]
+    now, written = int(time.time()), 0
+    for rec in rows:
+        rec = {k: v for k, v in rec.items() if k in spec["cols"]}
+        if not rec.get("uid") or not rec.get("starts_at") or (rec.get("stops_at") or 0) <= now:
+            continue
+        here = con.execute("SELECT state FROM recordings WHERE uid = ?",
+                           (rec["uid"],)).fetchone()
+        cols = sorted(rec)
+        if here:
+            if here["state"] != "scheduled":
+                continue
+            con.execute("UPDATE recordings SET " + ", ".join(f"{c} = ?" for c in cols)
+                        + ", updated_at = ? WHERE uid = ? AND state = 'scheduled'",
+                        [*(rec[c] for c in cols), now, rec["uid"]])
+        else:
+            if con.execute(
+                    "SELECT 1 FROM recordings WHERE kind = 'recording' AND state != 'failed' "
+                    "AND recorded_by = 'couchelephant' AND channel_vcn = ? AND begins_at = ?",
+                    (rec.get("channel_vcn"), rec.get("begins_at"))).fetchone():
+                continue
+            con.execute(f"INSERT INTO recordings (kind, state, updated_at, {', '.join(cols)}) "
+                        f"VALUES ('recording', 'scheduled', ?, {', '.join('?' * len(cols))})",
+                        [now, *(rec[c] for c in cols)])
+        written += 1
+    return written
+
+
+def apply(name: str, rows: list[dict], delete_missing: bool = False,
+          has_secrets: bool = True) -> tuple[int, int]:
     """Write records into a store. Returns (written, deleted).
 
     `delete_missing` removes local rows the incoming set does not carry, which
     is what a restore wants and what a merge must be told explicitly.
+    `has_secrets` False says the rows were written without secrets, so a secret
+    they lack is one they never held, and the one here stays.
     """
     spec = STORES[name]
     con = _con(spec["db"])
     have = {r[1] for r in con.execute(f"PRAGMA table_info({spec['table']})")}
     ids = _ids() if name in ("user_prefs", "email_map") else {}
+
+    def drop_missing():
+        if not delete_missing:
+            return 0
+        keep = {_key(spec, dict(r)) for r in rows}
+        gone = [k for k in read(name, include_secrets=has_secrets) if k not in keep]
+        for k in gone:
+            remove_row(con, spec, spec["key"], k.split("\x1f"))
+        return len(gone)
+
+    if name == "bookings":
+        # Dropped first: a slot held by a booking that is going is free.
+        deleted = drop_missing()
+        written = _apply_bookings(con, rows)
+        con.commit()
+        return written, deleted
 
     written = 0
     for rec in rows:
@@ -320,13 +391,7 @@ def apply(name: str, rows: list[dict], delete_missing: bool = False) -> tuple[in
         con.execute(sql, [rec[c] for c in cols])
         written += 1
 
-    deleted = 0
-    if delete_missing:
-        keep = {_key(spec, dict(r)) for r in rows}
-        for k in list(read(name, include_secrets=True)):
-            if k not in keep:
-                remove_row(con, spec, spec["key"], k.split("\x1f"))
-                deleted += 1
+    deleted = drop_missing()
     con.commit()
     return written, deleted
 

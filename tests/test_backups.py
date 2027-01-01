@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from app import backups, db, portable
+from app import backups, db, guides, portable, setupcopy
 from app.routes import record as record_routes
 
 
@@ -217,3 +217,163 @@ def test_a_backup_with_secrets_keeps_them(synced):
     _seed_secrets()
     raw = _archive_db(backups.build(raw_db=True, with_secrets=True))
     assert b"PLEXTOKEN123" in raw and b"STREAMKEY77" in raw
+
+
+# ---- restoring also brings the sources back from the database copy (1.5.104) ----
+
+def _seed_sources():
+    """A tuner, a playlist, a guide, and the choices made on channels."""
+    _seed_secrets()
+    with db.tx() as c:
+        c.execute("INSERT INTO tuner_boxes (device_id, address, name, found_by, enabled) "
+                  "VALUES ('ABCD1234', '192.0.2.10', 'Attic', 'typed', 1)")
+        sid = c.execute("SELECT id FROM guide_sources WHERE kind = 'xmltv'").fetchone()[0]
+        gid = c.execute("INSERT INTO guide_channels (source_id, ext_id, name) "
+                        "VALUES (?, 'news.example', 'News')", (sid,)).lastrowid
+        c.execute("INSERT INTO channels (vcn, title, guide_channel_id, guide_link_by, "
+                  "hidden, prefer) VALUES ('900.1', 'News', ?, 'user', 0, 'iptv')", (gid,))
+        c.execute("INSERT INTO channels (vcn, title, hidden) VALUES ('900.2', 'Shop', 1)")
+        c.execute("INSERT INTO ai_providers (id, api_key) VALUES ('openai', 'AIKEY22')")
+
+
+def _wipe_sources():
+    with db.tx() as c:
+        for t in ("tuner_boxes", "playlists", "playlist_channels", "guide_sources",
+                  "guide_channels", "ai_providers"):
+            c.execute(f"DELETE FROM {t}")
+        c.execute("DELETE FROM channels WHERE vcn LIKE '900.%'")
+
+
+def _link(vcn):
+    return db.one("SELECT g.ext_id, s.name FROM channels ch "
+                  "JOIN guide_channels g ON g.id = ch.guide_channel_id "
+                  "JOIN guide_sources s ON s.id = g.source_id WHERE ch.vcn = ?", (vcn,))
+
+
+def test_a_restore_brings_back_the_sources_and_channel_choices(dest):
+    _seed_sources()
+    out = backups.run_job(_job(dest, raw_db=True, with_secrets=True))
+    _wipe_sources()
+    # Something else took the first row number meanwhile, as on a new machine.
+    with db.tx() as c:
+        c.execute("INSERT INTO guide_sources (kind, name) VALUES ('xmltv', 'Newer')")
+        c.execute("INSERT INTO playlists (name, location) VALUES ('Newer', 'http://n.example/a')")
+    report = backups.restore(dest, out["file"])
+    assert report["ok"]
+    assert db.one("SELECT address FROM tuner_boxes WHERE device_id = 'ABCD1234'")
+    pl = db.one("SELECT * FROM playlists WHERE name = 'Mine'")
+    assert "hunter2" in pl["location"]
+    assert db.one("SELECT url FROM playlist_channels WHERE playlist_id = ?",
+                  (pl["id"],))["url"].endswith("STREAMKEY77.ts")
+    assert db.one("SELECT 1 FROM tuner_boxes WHERE kind = 'm3u' AND address = ?",
+                  (f"playlist:{pl['id']}",)), "the playlist has its tuner row"
+    assert dict(_link("900.1")) == {"ext_id": "news.example", "name": "G"}
+    assert db.one("SELECT prefer FROM channels WHERE vcn = '900.1'")["prefer"] == "iptv"
+    assert db.one("SELECT hidden FROM channels WHERE vcn = '900.2'")["hidden"] == 1
+    assert db.one("SELECT api_key FROM ai_providers WHERE id = 'openai'")["api_key"] == "AIKEY22"
+    assert report["missing_links"] == []
+    # What was added since stays.
+    assert db.one("SELECT 1 FROM playlists WHERE name = 'Newer'")
+    assert db.one("SELECT 1 FROM guide_sources WHERE name = 'Newer'")
+
+
+def test_a_restore_onto_the_same_server_undoes_a_channel_change_and_adds_no_twins(dest):
+    _seed_sources()
+    out = backups.run_job(_job(dest, raw_db=True, with_secrets=True))
+    with db.tx() as c:
+        c.execute("UPDATE channels SET guide_channel_id = NULL, hidden = 1 WHERE vcn = '900.1'")
+        c.execute("UPDATE playlists SET hours = 99")
+    backups.restore(dest, out["file"])
+    assert _link("900.1")["ext_id"] == "news.example"
+    assert db.one("SELECT hidden FROM channels WHERE vcn = '900.1'")["hidden"] == 0
+    assert [r["hours"] for r in db.query("SELECT hours FROM playlists")] == [24]
+    for table in ("playlist_channels", "guide_channels"):
+        assert db.one(f"SELECT COUNT(*) n FROM {table}")["n"] == 1, table
+    assert db.one("SELECT COUNT(*) n FROM guide_sources WHERE kind = 'xmltv'")["n"] == 1
+    assert db.one("SELECT COUNT(*) n FROM tuner_boxes WHERE kind = 'hdhr'")["n"] == 1
+
+
+def test_a_restore_without_secrets_keeps_the_links_held_here(dest):
+    _seed_sources()
+    out = backups.run_job(_job(dest, raw_db=True, with_secrets=False))
+    report = backups.restore(dest, out["file"])
+    assert "hunter2" in db.one("SELECT location FROM playlists")["location"]
+    assert "HEADERTOKEN99" in db.one("SELECT headers FROM playlists")["headers"]
+    assert "STREAMKEY77" in db.one("SELECT url FROM playlist_channels")["url"]
+    assert "XMLTVKEY55" in db.one("SELECT settings FROM guide_sources "
+                                  "WHERE kind = 'xmltv'")["settings"]
+    assert db.one("SELECT api_key FROM ai_providers")["api_key"] == "AIKEY22"
+    assert report["missing_links"] == []
+
+
+def test_a_restore_without_secrets_on_a_new_server_says_what_to_type_again(dest):
+    _seed_sources()
+    out = backups.run_job(_job(dest, raw_db=True, with_secrets=False))
+    _wipe_sources()
+    report = backups.restore(dest, out["file"])
+    assert report["missing_links"] == ["G", "Mine"]
+
+
+def test_a_restore_of_an_archive_with_no_database_copy_leaves_the_sources_alone(dest):
+    _seed_sources()
+    out = backups.run_job(_job(dest, raw_db=False))
+    report = backups.restore(dest, out["file"])
+    assert report["ok"]
+    assert "hunter2" in db.one("SELECT location FROM playlists")["location"]
+
+
+def test_a_damaged_database_copy_is_refused_before_anything_changes(dest, client, synced):
+    client.post("/api/pass", data={"team_id": "236"})
+    os.makedirs(dest, exist_ok=True)
+    blob = portable.export_bytes()
+    with zipfile.ZipFile(os.path.join(dest, "couchelephant-bad.zip"), "w") as z:
+        with zipfile.ZipFile(io.BytesIO(blob)) as src:
+            z.writestr(portable.MANIFEST, src.read(portable.MANIFEST))
+        z.writestr("sqlite/couchelephant.db", b"this is not a database" * 500)
+    with db.tx() as c:
+        c.execute("DELETE FROM passes")
+    with pytest.raises(portable.ImportError_):
+        backups.restore(dest, "couchelephant-bad.zip")
+    assert not db.query("SELECT 1 FROM passes")
+
+
+def test_an_archive_larger_than_an_upload_may_be_still_restores(dest, monkeypatch, synced):
+    """The limit is for a file somebody uploads. A big guide's own archive is
+    larger, and it is already on this server."""
+    out = backups.run_job(_job(dest, raw_db=True))
+    monkeypatch.setattr(portable, "MAX_IMPORT", 100)
+    assert backups.restore(dest, out["file"])["ok"]
+
+
+def test_a_backup_without_secrets_hides_the_ai_keys_and_backup_passphrases(dest):
+    with db.tx() as c:
+        c.execute("INSERT INTO ai_providers (id, api_key) VALUES ('openai', 'AIKEY22')")
+    _job(dest, passphrase="open sesame")
+    raw = _archive_db(backups.build(raw_db=True, with_secrets=False))
+    assert b"AIKEY22" not in raw
+    assert b"open sesame" not in raw
+    assert db.one("SELECT api_key FROM ai_providers")["api_key"] == "AIKEY22"
+
+
+def test_two_playlists_with_one_name_both_come_back(dest):
+    with db.tx() as c:
+        for n in ("a", "b"):
+            c.execute("INSERT INTO playlists (name, location) VALUES ('IPTV', ?)",
+                      (f"http://iptv.example/{n}",))
+    out = backups.run_job(_job(dest, raw_db=True, with_secrets=True))
+    _wipe_sources()
+    backups.restore(dest, out["file"])
+    assert sorted(r["location"] for r in db.query("SELECT location FROM playlists")) == [
+        "http://iptv.example/a", "http://iptv.example/b"]
+
+
+def test_a_restore_during_a_guide_refresh_changes_nothing_and_says_so(
+        dest, client, synced, monkeypatch):
+    client.post("/api/pass", data={"team_id": "236"})
+    out = backups.run_job(_job(dest, raw_db=True))
+    with db.tx() as c:
+        c.execute("DELETE FROM passes")
+    monkeypatch.setattr(setupcopy, "LOCK_WAIT", 0.05)
+    with guides.RUN_LOCK, pytest.raises(portable.ImportError_, match="guide refresh"):
+        backups.restore(dest, out["file"])
+    assert not db.query("SELECT 1 FROM passes")

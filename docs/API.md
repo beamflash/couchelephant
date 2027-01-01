@@ -436,7 +436,7 @@ See [Your data](DATA.md).
 
 | | |
 | --- | --- |
-| `GET /api/export` | Download everything you decided, as a zip. `secrets=1` includes the Plex token |
+| `GET /api/export` | Download everything you decided, as a zip. `secrets=1` includes the Plex token and the other keys |
 | `POST /api/import/inspect` | What is in an uploaded export, without writing anything. Multipart, field `file` |
 | `POST /api/import` | Read an export back in. `file`, `replace`, `secrets` |
 | `GET /api/backups/jobs` | Every scheduled backup job. A stored passphrase is reported as `encrypted`, never returned |
@@ -444,7 +444,7 @@ See [Your data](DATA.md).
 | `POST /api/backups/jobs/{id}/run` | Run it now |
 | `POST /api/backups/jobs/{id}/delete` | Remove it |
 | `GET /api/backups/archives?dest=` | Archives in a folder, newest first |
-| `POST /api/backups/restore` | Put one back. `dest`, `name`, `passphrase`, `replace`. Copies the current state to `before-restore/` first |
+| `POST /api/backups/restore` | Put one back. `dest`, `name`, `passphrase`, `replace`. Copies the current state to `before-restore/` first. When the archive holds the database files, the tuners, playlists, guide sources, AI services and channel choices come back too. `missing_links` names the playlists and guides whose link or sign-in the backup was made without. `400` while a guide refresh runs |
 | `GET /api/backingstore/config` | Backends, their fields, the current settings and the last run. Passwords are masked |
 | `POST /api/backingstore/config` | Save it. A masked password means "leave it alone" |
 | `POST /api/backingstore/test` | Connect and touch a store |

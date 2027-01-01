@@ -2,11 +2,12 @@
 import io
 import json
 import os
+import time
 import zipfile
 
 import pytest
 
-from app import auth, db, dbstore, portable
+from app import auth, backingstore, db, dbstore, portable, recorder
 from app.routes import record as record_routes
 
 
@@ -275,3 +276,178 @@ def _zip(files):
         for name, data in files.items():
             z.writestr(name, data)
     return buf.getvalue()
+
+
+# ---- what an export used to lose, or leak (1.5.104) ----
+
+def _book(title="One Off", start=3600, **cols):
+    """A single recording booked with CouchElephant's own recorder."""
+    now = int(time.time())
+    rec_id = recorder.book_by_time("41.1", now + start, now + start + 1800, title)
+    if cols:
+        with db.tx() as c:
+            c.execute("UPDATE recordings SET " + ", ".join(f"{k} = ?" for k in cols)
+                      + " WHERE id = ?", [*cols.values(), rec_id])
+    return rec_id
+
+
+def _booked_titles():
+    return [r["title"] for r in db.query(
+        "SELECT title FROM recordings WHERE state = 'scheduled' ORDER BY title")]
+
+
+def test_a_keep_rule_survives_an_export_and_an_import(client, synced):
+    client.post("/api/pass", data={"team_id": "236"})
+    with db.tx() as c:
+        c.execute("UPDATE passes SET keep = 'last_n', keep_n = 5")
+    blob = portable.export_bytes()
+    with db.tx() as c:
+        c.execute("DELETE FROM passes")
+    portable.import_bytes(blob)
+    row = db.one("SELECT keep, keep_n FROM passes")
+    assert (row["keep"], row["keep_n"]) == ("last_n", 5)
+
+
+def test_an_export_from_before_keep_rules_leaves_the_rule_here_alone(client, synced):
+    """An older file says nothing about keeping, which is not 'keep all'."""
+    client.post("/api/pass", data={"team_id": "236"})
+    rows = [{k: v for k, v in r.items() if k not in ("keep", "keep_n")}
+            for r in dbstore.read("passes").values()]
+    with db.tx() as c:
+        c.execute("UPDATE passes SET keep = 'last_n', keep_n = 5")
+    dbstore.apply("passes", rows)
+    assert db.one("SELECT keep FROM passes")["keep"] == "last_n"
+
+
+def test_a_one_off_recording_survives_an_export_and_an_import():
+    _book()
+    before = dict(db.one("SELECT * FROM recordings"))
+    blob = portable.export_bytes()
+    with db.tx() as c:
+        c.execute("DELETE FROM recordings")
+    portable.import_bytes(blob)
+    after = dict(db.one("SELECT * FROM recordings"))
+    for col in ("uid", "title", "channel_vcn", "starts_at", "stops_at", "state",
+                "kind", "source", "recorded_by"):
+        assert after[col] == before[col], col
+
+
+def test_only_bookings_still_to_come_travel():
+    """A finished recording is a file, and a pass books its own again."""
+    _book("Waiting")
+    _book("Done", state="finished")
+    _book("Running", state="recording")
+    _book("From A Pass", source="pass")
+    assert [r["title"] for r in dbstore.read("bookings").values()] == ["Waiting"]
+
+
+def test_a_booking_whose_time_has_passed_is_not_brought_back():
+    _book("Yesterday", start=-90000)
+    rows = list(dbstore.read("bookings").values())
+    assert rows, "it is in the file"
+    with db.tx() as c:
+        c.execute("DELETE FROM recordings")
+    dbstore.apply("bookings", rows)
+    assert _booked_titles() == []
+
+
+def test_an_import_never_sends_a_started_recording_back_to_waiting():
+    rec_id = _book()
+    blob = portable.export_bytes()
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET state = 'recording' WHERE id = ?", (rec_id,))
+    portable.import_bytes(blob, replace=True)
+    rows = db.query("SELECT state FROM recordings")
+    assert [r["state"] for r in rows] == ["recording"]
+
+
+def test_an_import_does_not_book_the_same_slot_twice():
+    rec_id = _book()
+    blob = portable.export_bytes()
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET uid = 'another' WHERE id = ?", (rec_id,))
+    portable.import_bytes(blob)
+    assert _booked_titles() == ["One Off"]
+
+
+def test_replacing_keeps_one_booking_of_a_slot_booked_under_another_name():
+    rec_id = _book()
+    blob = portable.export_bytes()
+    with db.tx() as c:
+        c.execute("UPDATE recordings SET uid = 'another' WHERE id = ?", (rec_id,))
+    portable.import_bytes(blob, replace=True)
+    assert _booked_titles() == ["One Off"]
+
+
+def test_replacing_drops_a_booking_the_file_does_not_carry_and_nothing_else():
+    _book("Kept")
+    blob = portable.export_bytes()
+    _book("Extra", start=9000)
+    _book("Finished", start=-9000, state="finished")
+    portable.import_bytes(blob, replace=True)
+    assert _booked_titles() == ["Kept"]
+    assert db.one("SELECT 1 FROM recordings WHERE title = 'Finished'"), "a file is never dropped"
+
+
+def test_replacing_with_an_older_export_keeps_the_bookings_here():
+    blob = portable.export_bytes()
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        manifest = json.loads(z.read(portable.MANIFEST))
+    manifest["stores"].pop("bookings")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr(portable.MANIFEST, json.dumps(manifest))
+    _book()
+    portable.import_bytes(buf.getvalue(), replace=True)
+    assert _booked_titles() == ["One Off"]
+
+
+def test_the_lookup_keys_stay_behind_unless_asked():
+    db.set_setting("tmdb_key", "TMDBKEY44")
+    db.set_setting("sportsdb_key", "SPORTSKEY55")
+    plain = zipfile.ZipFile(io.BytesIO(portable.export_bytes())).read(portable.MANIFEST)
+    assert b"TMDBKEY44" not in plain and b"SPORTSKEY55" not in plain
+    asked = zipfile.ZipFile(io.BytesIO(
+        portable.export_bytes(include_secrets=True))).read(portable.MANIFEST)
+    assert b"TMDBKEY44" in asked and b"SPORTSKEY55" in asked
+
+
+def test_every_secret_setting_is_left_out_of_a_plain_export():
+    """One list of secrets, so a new one cannot be missed here again."""
+    secret = {k for k in ("plex_token", "tmdb_key", "sportsdb_key", "cf_aud")} \
+        | set(backingstore.SECRET_KEYS)
+    assert secret <= set(dbstore.SECRET_SETTINGS)
+
+
+def test_replacing_from_a_file_without_secrets_keeps_the_secrets_here():
+    """The file left them out. That is not the same as having none."""
+    db.set_setting("plex_token", "PLEXTOKEN123")
+    db.set_setting("tmdb_key", "TMDBKEY44")
+    portable.import_bytes(portable.export_bytes(), replace=True)
+    assert db.get_setting("plex_token") == "PLEXTOKEN123"
+    assert db.get_setting("tmdb_key") == "TMDBKEY44"
+
+
+def test_every_store_key_is_unique_in_the_database():
+    """An upsert on a column with no unique index is an error, so an import
+    died on the first notification anybody had set up."""
+    for name, spec in dbstore.STORES.items():
+        if name == "bookings":
+            continue            # written by its own code, not by an upsert
+        con = dbstore._con(spec["db"])
+        info = list(con.execute(f"PRAGMA table_info({spec['table']})"))
+        unique = [{r[1] for r in info if r[5]}]
+        for i in con.execute(f"PRAGMA index_list({spec['table']})").fetchall():
+            if i[2]:
+                unique.append({r[2] for r in con.execute(f"PRAGMA index_info({i[1]})")})
+        assert set(spec["pk"]) in unique, name
+
+
+def test_a_notification_survives_an_export_and_an_import():
+    with db.tx() as c:
+        c.execute("INSERT INTO destinations (uid, name, kind, webhook, enabled) "
+                  "VALUES ('u1', 'House', 'discord', 'https://hook.example/1', 1)")
+    blob = portable.export_bytes()
+    portable.import_bytes(blob, replace=True)
+    row = db.one("SELECT name, webhook FROM destinations WHERE uid = 'u1'")
+    assert (row["name"], row["webhook"]) == ("House", "https://hook.example/1")

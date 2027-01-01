@@ -1156,6 +1156,8 @@ def init() -> None:
     # After the migration and the backfill, not inside SCHEMA: on an existing
     # install the column does not exist until _migrate has run.
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS passes_uid ON passes(uid)")
+    # An import upserts on it. Without it, one notification stopped the import.
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS destinations_uid ON destinations(uid)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_recordings_grab ON recordings(plex_grab_id)")
     # Whether a recording's file is there (source_found) was looked up for
     # the paths it had then: a new path is looked at afresh, by every writer.

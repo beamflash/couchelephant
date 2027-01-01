@@ -210,3 +210,25 @@ def test_reconciling_sends_the_passes(data, tmp_path, client, synced):
         "() => /Sent /.test(document.getElementById('bsstatus').textContent)",
         timeout=30000)
     assert backingstore.chosen().read_all("passes")
+
+
+def test_restoring_says_which_links_to_type_again(data, tmp_path):
+    """A backup without keys has no playlist link to bring back. The page used
+    to reload without a word."""
+    from app import backups, db
+    with db.tx() as c:
+        c.execute("INSERT INTO playlists (name, location) VALUES ('Mine', 'http://x.example/1')")
+    out = backups.run_job(backups.save_job(name="N", dest_path=str(tmp_path), raw_db=True))
+    assert out["ok"], out
+    with db.tx() as c:
+        c.execute("DELETE FROM playlists")
+    page = _open(data, "snapshot")
+    page.fill("#bkdest", str(tmp_path))
+    page.click("#bklist")
+    said = []
+    page.on("dialog", lambda d: (said.append(d.message), d.accept()))
+    page.click("[data-arch]")
+    page.wait_for_selector('#setnav .nav-item[data-sec="data"]')
+    page.wait_for_function("() => performance.getEntriesByType('navigation')[0].type === 'reload'")
+    assert db.one("SELECT 1 FROM playlists WHERE name = 'Mine'")
+    assert any("Mine" in m and "type" in m.lower() for m in said), said

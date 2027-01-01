@@ -1752,7 +1752,16 @@ window.wireSettings = function (root) {
               fetch('/api/backups/restore', {method: 'POST', body: body})
                 .then(CE.readJson).then(function (d2) {
                   b.disabled = false;
-                  if (d2.ok) { location.reload(); return; }
+                  if (d2.ok) {
+                    // A backup made without keys cannot bring these back.
+                    if ((d2.missing_links || []).length) {
+                      alert('Restored. This backup was made without passwords and keys, ' +
+                            'so type the link or sign-in again in Settings for: ' +
+                            d2.missing_links.join(', ') + '.');
+                    }
+                    location.reload();
+                    return;
+                  }
                   alert(d2.error || 'That did not work.');
                 });
             });

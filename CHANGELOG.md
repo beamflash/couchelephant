@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.5.104 - 2026-12-31
+
+Backups, exports and restores bring back more, and keep your keys to themselves.
+
+### Fixed
+
+- **Restoring a backup without keys no longer signs the server out of Plex.** A
+  restore, or an import with "Replace everything", removed the Plex token and
+  other keys held here when the file had been made without them. They now stay.
+- **An import or a restore works when you have a notification set up.** It stopped
+  with an error partway through.
+- **Keys no longer leave in a plain export.** The TMDB and TheSportsDB keys were in
+  every export, and the database file in a scheduled backup also held the AI
+  services' API keys and the passphrases of other backup jobs, even with
+  "Include passwords and keys" off. An export or backup you made earlier still
+  holds them, so keep those files private or delete them.
+- **A pass keeps its keep rule** ("keep the last 5") through an export, an import
+  and a database copy.
+- **Single recordings you booked with CouchElephant DVR** are in exports, backups
+  and the database copy. One whose time has passed is not booked again.
+- **Restoring a scheduled backup brings back your tuners, playlists, guides, AI
+  services and channel choices** (guide links, hidden channels, numbers) when it
+  holds the database files. It used to ignore them. What you added since stays.
+  If the backup was made without keys, the page names the playlists and guides
+  whose link or sign-in you have to type again.
+- A scheduled backup larger than 64 MB can be restored. A damaged one is refused
+  before anything changes.
+
 ## 1.5.103 - 2026-12-28
 
 Found while the Android apps were built and reviewed, and fixed in the iPhone,

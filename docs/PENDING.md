@@ -72,18 +72,6 @@ The Android and Google TV app is built, in the private repository
 the Play content forms, a closed test with at least 12 testers for 14 days, and
 Google's review. Until then every page says "coming soon", with no date.
 
-## Backups leave things out (found 2026-12-31)
-
-- **Keep rules are lost** on an export, an import and a database copy: `keep` and
-  `keep_n` are not in the `passes` columns of `app/dbstore.py`.
-- **Recordings booked with CouchElephant DVR** are not in an export, so a house
-  without Plex loses its one-off bookings.
-- **The TMDB and TheSportsDB keys** go into an export even with passwords and keys
-  left out. `app/reportscrub.py` already treats both as secrets.
-- **Restore ignores the database files** a scheduled backup holds.
-
-The help pages and `docs/DATA.md` say this today. Change them with the fix.
-
 ## Optional hosted AI add-on ($2.99/mo or $29.99/yr) and AI features (owner, 2026-12-14)
 
 Future, not scheduled yet; upfront, cancel-anytime subscription with no lock-in.

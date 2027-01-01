@@ -12,8 +12,8 @@ The guide is not in it. Programs, airings, channels and Plex's own schedule
 are a cache that rebuilds from your server in seconds, so carrying a stale copy
 would be larger, slower and wrong.
 
-The Plex token is not in it either, unless you ask. It is a credential, and an
-export is a file that ends up in an email.
+The Plex token and the other keys are not in it either, unless you ask. They are
+credentials, and an export is a file that ends up in an email.
 """
 import io
 import json
@@ -78,8 +78,8 @@ def describe(blob: bytes) -> dict:
     }
 
 
-def _manifest(blob):
-    if len(blob) > MAX_IMPORT:
+def _manifest(blob, limit=True):
+    if limit and len(blob) > MAX_IMPORT:
         raise ImportError_(f"that file is larger than the {MAX_IMPORT // 1048576}MB "
                            "limit. An export is normally a few kilobytes.")
     try:
@@ -103,16 +103,21 @@ def _manifest(blob):
     return manifest
 
 
-def import_bytes(blob: bytes, replace: bool = False, include_secrets: bool = True) -> dict:
+def import_bytes(blob: bytes, replace: bool = False, include_secrets: bool = True,
+                 limit: bool = True) -> dict:
     """Read an export back in.
 
     `replace` deletes what the file does not carry, so the result is exactly
     what was exported. Off, it merges: everything in the file is written and
     anything else here is left alone.
 
+    `limit` False is for an archive this server already holds: one with a big
+    guide's database in it is larger than an upload may be.
+
     Returns a per-store report.
     """
-    manifest = _manifest(blob)
+    manifest = _manifest(blob, limit)
+    has_secrets = bool(manifest.get("includes_secrets")) and include_secrets
     stores = manifest["stores"]
 
     report, unknown = {}, []
@@ -126,7 +131,8 @@ def import_bytes(blob: bytes, replace: bool = False, include_secrets: bool = Tru
             raise ImportError_(f"the {name} section of that export is damaged.")
         if name == "settings" and not include_secrets:
             rows = [r for r in rows if r.get("key") not in dbstore.SECRET_SETTINGS]
-        written, deleted = dbstore.apply(name, rows, delete_missing=replace)
+        written, deleted = dbstore.apply(name, rows, delete_missing=replace,
+                                         has_secrets=has_secrets)
         report[name] = {"written": written, "deleted": deleted}
 
     # The artwork files, then the rows that point at them.
@@ -138,7 +144,7 @@ def import_bytes(blob: bytes, replace: bool = False, include_secrets: bool = Tru
 
     return {"ok": True, "stores": report, "logos": written_logos,
             "unknown_stores": unknown,
-            "secrets": bool(manifest.get("includes_secrets")) and include_secrets}
+            "secrets": has_secrets}
 
 
 def _restore_logos(blob):
